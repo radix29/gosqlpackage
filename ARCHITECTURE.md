@@ -1,0 +1,80 @@
+# Architecture
+
+```text
+cmd/gosqlpackage     main: hands the process's streams to internal/cli
+internal/cli         the reader of Microsoft's command line (read.go) over its
+                     tables of parameters and properties (params.go,
+                     properties.go), help, Main (cli.go) and the actions
+internal/output      result, error codes, the text and JSON renderers
+internal/version     build version
+dac/…                the engine, public: see below
+```
+
+One command line, one action, one exit code. `cli.Main` reads the line, runs
+the action under a context that Ctrl+C cancels, and renders what it answers; an
+action never writes to stdout. An action is a row in `actions` (params.go),
+whose `run` is nil until it is built.
+
+`dac` imports gosmo (`tsql` today) and gokit. `internal` is the program; nothing
+in `dac` imports it.
+
+## Data-tier packages (`dac`, `dac/dacpac`, `dac/model`, `dac/bcp`, `dac/ddl`)
+
+The container of a DACPAC or BACPAC, read and written without a server or the
+driver: `dacpac.Open` lists the parts and the tables' data files, reads
+`DacMetadata.xml` and `Origin.xml`, and gives out the model only after its
+checksum; `dacpac.NewWriter` writes a package that Microsoft's sqlpackage reads,
+taking data files compressed in parallel (`dacpac.Compress`). `dacpac.Limits` and
+the checks in `Open` are for packages from untrusted places.
+
+`model.Read` turns `model.xml` into a graph of elements and `Model.Write` writes it
+back, byte for byte as Microsoft does, elements of unknown types included.
+`model.View[model.Table](e)` gives an element as a struct with its defaults filled
+in, and fails on anything it does not know; `Model.Check` lists all of that at
+once. `Model.Index` follows references.
+
+```go
+r, err := p.OpenModel() // p is a *dacpac.Package
+m, err := model.Read(r)
+for _, e := range m.Elements {
+    if e.Type == "SqlTable" {
+        t, err := model.View[model.Table](e)
+        // t.Name, t.Schema.Name, t.IsMemoryOptimized, t.Columns …
+    }
+}
+```
+
+`bcp` reads and writes the row files. `Reader` cuts a file into values, checked
+against the columns that `Index.DataColumns` gives; `Layout.Decode` and `Encode`
+turn a value into a Go one and back without loss, and `Layout.AppendRow` writes
+rows as Microsoft's tool does.
+
+```go
+columns, err := m.Index().DataColumns(table) // table is a *model.Element
+cols := make([]bcp.Column, len(columns))
+for i, c := range columns {
+    cols[i] = bcp.Column(c)
+}
+layout, err := bcp.NewLayout(cols)
+r := bcp.NewReader(file, layout)
+r.OpenFile = func(id string) (io.ReadCloser, error) { // a large varbinary(max)
+    if part := data.Blob(id); part != nil { // data is the table's *dacpac.TableData
+        return part.Open()
+    }
+    return nil, nil
+}
+for {
+    row, err := r.Read() // io.EOF after the last row
+    v, err := layout.Decode(0, row[0])
+}
+```
+
+`ddl.New(m, target).Create(e)` gives the batches that create one element on a
+version of SQL Server: schemas, types, tables, constraints, indexes, partitioning
+and filegroups so far. It refuses with `ddl.ErrUnsupported` what it cannot write in
+full, an attribute as much as an object. The order is the caller's.
+
+`dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every
+row, every other part to its end. It lists the damage it finds, what of the model is
+not known, and the rows of each table.
+

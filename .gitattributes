@@ -1,0 +1,3 @@
+# Byte-exact fixtures.
+/dac/testdata/packages/** binary
+/dac/**/testdata/** -text

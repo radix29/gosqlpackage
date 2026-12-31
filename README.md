@@ -1,0 +1,45 @@
+# gosqlpackage
+
+A portable command-line reimplementation of Microsoft's
+[SqlPackage](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage)
+in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
+SqlPackage's command line and works with its DACPAC and BACPAC files.
+
+**Early development.** Today only `/Action:Inspect` runs; Extract, Export,
+Import, Publish and the rest are planned (`docs/plan.md`). There are no releases
+yet.
+
+```sh
+gosqlpackage /Action:Inspect /SourceFile:app.bacpac
+gosqlpackage /a:Inspect /sf:app.dacpac /OutputFormat:json
+gosqlpackage /?
+```
+
+## Building
+
+Go 1.27, with [gosmo](https://github.com/radix29/gosmo) and
+[gokit](https://github.com/radix29/gokit) checked out beside this repository
+(`go.mod` replaces them during development).
+
+```sh
+go build ./cmd/gosqlpackage
+scripts/build.sh            # every target, into dist/
+```
+
+Targets: `linux`, `darwin` and `windows`, each `amd64` and `arm64`.
+
+## Documentation
+
+| Document | What |
+|---|---|
+| `docs/cli.md` | command line, output, exit codes |
+| `docs/plan.md` | features, design, phases |
+| `docs/format.md` | what DACPAC and BACPAC files are |
+| `ARCHITECTURE.md` | packages |
+| `CONTRIBUTING.md` | checks and pull requests |
+
+## Licence
+
+GPL-3.0-or-later. See `LICENSE`.
+
+Not affiliated with Microsoft.

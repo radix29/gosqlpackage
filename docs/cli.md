@@ -1,0 +1,75 @@
+# Command line
+
+`gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
+which works there works with `gosqlpackage` in its place. Today the only action
+is `Inspect`, which is ours; the others are read and checked in full, then
+refused (exit 2) until their step of `docs/plan.md`.
+
+## Syntax
+
+- A parameter is `/Name:value`, `-Name:value` or `--Name:value`, by its name or
+  short name, in any case. The dashes are for Git Bash on Windows, which rewrites
+  a word that starts with a slash as a path. A switch is `:True` or `:False`,
+  alone for true, or `/Quiet+` and `/Quiet-`.
+- `/p:Name=Value` is a property, `/v:Name=Value` a SQLCMD variable. Of a variable
+  given twice the first value counts, as with Microsoft's, with a warning; any
+  other parameter given twice is an error, as is an unknown one.
+- What gosqlpackage knows but does not support is accepted at its default and refused at
+  any other value. `/ThreadMaxStackSize:` and `/p:Storage=` are accepted
+  without effect, with a warning.
+- `@file` (or `/@file`) is a response file in Microsoft's form: words are parted by white space, `"…"` around those that hold any,
+  `#` at the start of a word for a comment. A backslash is only a backslash. A file
+  can name another, relative to the working directory.
+- `/?` is help, `/Action:Inspect /?` that of an action, `/version` the version.
+- Ours: `/OutputFormat:text|json`; `/SourceProfile:`, `/TargetProfile:`;
+  `/SourcePasswordEnv:<VAR>`, `/SourcePasswordStdin` and the same for the target;
+  `/ConfirmDatabase:`; `/p:AllowUnsupportedObjects`, `/p:SnapshotIsolation`.
+- **Secrets.** `/SourcePassword:`, `/TargetPassword:`, `/AccessToken:` and a
+  connection string with a password are accepted, with a warning on stderr. No
+  message shows one, nor the text after one that was cut at a space. The password
+  from a variable or from the first line of stdin is the better way.
+
+## Inspect
+
+`gosqlpackage /Action:Inspect /SourceFile:<file>`: a DACPAC or BACPAC, offline.
+
+Record: `file`, `name`, `version`, `description`, `platform`, `schemaVersion`,
+`collationLcid`, `caseSensitive`, `containsData`, `created`, `createdBy`,
+`sourceServer`, `modelChecksum` (`ok`, `wrong`), `rows`, `dataBytes`, `sound`.
+Sets: `objects` (`type`, `count`), `tables` with rows (`schema`, `table`,
+`rows`, `files`, `large_values`, `bytes`), `parts` (`name`, `bytes`,
+`compressed_bytes`), and when there are any `unknown` (`type`, `object`,
+`problem`) and `damage` (`problem`).
+
+**Inspect** reads the whole package: the checksum of the model, every row against
+its table's columns, and every part to its end. A damaged one is `GENERAL_ERROR`,
+exit 1, with what could be read still shown, `sound` false and all the damage in
+its set. A model element that gosqlpackage does not know, or a row count other than that
+of `Origin.xml` (the source catalog's count), is a warning.
+
+## Output
+
+`/OutputFormat:text` (default) is `KEY: value` lines and `=== RESULT n: name (r
+rows) ===` tables; `/Quiet` leaves out the header. `json` is one object:
+`schemaVersion`, `status` (`ok`, `error`, `blocked`, `cancelled`), `command`
+(the action), `durationMs`, `data` (the record), `resultSets` (`name`,
+`columns`, `rows`, `rowCount`), `warnings`, `errors` (`code`, `message`,
+`hint`). Errors also go to stderr, one line.
+
+## Exit codes
+
+| Exit | Code | Meaning |
+|---|---|---|
+| 0 | `OK` | Success |
+| 1 | `GENERAL_ERROR` | Unexpected or internal error |
+| 2 | `USAGE_ERROR` | Invalid or unknown arguments |
+| 3 | `CONNECTION_FAILED` | Server unreachable, TLS or network error |
+| 4 | `AUTH_FAILED` | Login failed or credentials are missing |
+| 5 | `SQL_ERROR` | The server returned an error (severity 11 or higher) |
+| 6 | `TIMEOUT` | Command or connect timeout |
+| 7 | `BLOCKED` | Refused by a safeguard or a missing confirmation |
+| 8 | `NOT_FOUND` | Connection, database or object does not exist |
+| 9 | `PERMISSION_DENIED` | The login lacks the required permission |
+| 10 | `PARTIAL` | Some batches succeeded and some failed |
+| 11 | `UNSUPPORTED` | The server's version or edition does not support the operation |
+| 130 | `CANCELLED` | Ctrl+C or SIGINT |

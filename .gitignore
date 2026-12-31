@@ -1,0 +1,16 @@
+# Build output
+dist/
+/gosqlpackage
+gosqlpackage.exe
+*.log
+*.test
+coverage.out
+coverage.html
+
+# IDE and OS
+.vscode/
+.idea/
+*.swp
+*~
+.claude/
+.DS_Store

@@ -111,8 +111,9 @@ type Synonym struct {
 	ForObject       Entry
 }
 
-// Rule is an element of type SqlRule, of CREATE RULE. ExpressionScript is the
-// whole statement.
+// Rule is an element of type SqlRule, of CREATE RULE. ExpressionScript is what
+// follows AS. BoundTargets are columns and alias types; a column that has it from
+// its type is there too.
 type Rule struct {
 	*Element
 	Schema           Reference `dac:"required"`
@@ -137,6 +138,7 @@ type SQLView struct {
 	Columns                   []ComputedColumn
 	QueryDependencies         []Entry
 	IsAnsiNullsOn             bool
+	IsQuotedIdentifierOn      bool `dac:"default=True"`
 	IsSchemaBound             bool
 	IsMetadataReported        bool
 	IsWithCheckOption         bool
@@ -264,8 +266,9 @@ type DatabaseTrigger struct {
 }
 
 // TriggerEvent is an element of type SqlTriggerEventTypeSpecifier. EventType is
-// a number of EventType in Microsoft.SqlServer.Dac.Model, 21 for CREATE_TABLE.
+// the number in sys.trigger_event_types, 21 for CREATE_TABLE.
 type TriggerEvent struct {
 	*Element
 	EventType int `dac:"required"`
+	Order     TriggerOrder
 }

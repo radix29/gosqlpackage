@@ -23,8 +23,11 @@ type Statement struct {
 	// settings are those every driver starts with, ANSI_PADDING ON among them.
 	Settings model.ScriptSettings
 	// AfterRows marks a batch for when the tables have their rows. A table whose
-	// clustered index is disabled takes none.
+	// clustered index is disabled takes none, and a trigger would fire.
 	AfterRows bool
+	// Last marks a batch, also AfterRows, for when nothing else is left to do: it
+	// switches on a trigger of the database, which later statements would fire.
+	Last bool
 }
 
 // Generator writes the statements for the elements of one model.
@@ -43,7 +46,8 @@ func New(m *model.Model, target model.Platform) *Generator {
 // Create gives the batches that create an element of [model.Model.Elements], in
 // their order. There is none for a part of another element's text, such as a
 // default in the table that a function returns. The current value of an identity
-// column is left to whoever loads the rows.
+// column is left to whoever loads the rows, that of a sequence to
+// [Generator.Advance].
 //
 // An element that cannot be written in full gives no batch, and an error that
 // names everything in the way; what is not supported is an [ErrUnsupported].
@@ -84,11 +88,39 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 		create(b, b.spatialIndex)
 	case "SqlStatistic":
 		create(b, b.statistic)
+	case "SqlView":
+		create(b, b.view)
+	case "SqlProcedure":
+		create(b, b.procedure)
+	case "SqlScalarFunction":
+		create(b, b.scalarFunction)
+	case "SqlInlineTableValuedFunction":
+		create(b, b.inlineFunction)
+	case "SqlMultiStatementTableValuedFunction":
+		create(b, b.tableFunction)
+	case "SqlDmlTrigger":
+		create(b, b.trigger)
+	case "SqlDatabaseDdlTrigger":
+		create(b, b.databaseTrigger)
+	case "SqlSequence":
+		create(b, b.sequence)
+	case "SqlSynonym":
+		create(b, b.synonym)
+	case "SqlXmlSchemaCollection":
+		create(b, b.xmlSchemaCollection)
+	case "SqlRule":
+		create(b, b.rule)
+	case "SqlDefault":
+		create(b, b.defaultObject)
 	default:
 		b.unsupported("an object of this type")
 	}
+	return b.result("create")
+}
+
+func (b *builder) result(action string) ([]Statement, error) {
 	if len(b.problems) > 0 {
-		return nil, fmt.Errorf("ddl: create %s: %w", label(e), errors.Join(b.problems...))
+		return nil, fmt.Errorf("ddl: %s %s: %w", action, label(b.element), errors.Join(b.problems...))
 	}
 	return b.out, nil
 }

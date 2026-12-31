@@ -3,7 +3,7 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06 (`dac/ddl`) the same day. Next: W07, then W43, W08,
+and with them phase 1; W06 and W07 (`dac/ddl`) the same day. Next: W43, then W08,
 W09, W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
@@ -311,12 +311,12 @@ reader.
 
 ### Phase 1: read any package, offline
 
-- **W01 (M)** Test corpus and **strict oracle** (§ Verification): source databases
+- **W01 (M)** Done. Test corpus and **strict oracle** (§ Verification): source databases
   on 2016, 2017, 2025; small MS-made packages checked in, extracted, exported and
   built from SQL projects (S5); the comparisons; and a
   mutation test that removes each element and property type in turn from a
   package and requires the oracle to notice.
-- **W02 (S)** `dacpac`: open, list, checksum, metadata, create; size and path
+- **W02 (S)** Done. `dacpac`: open, list, checksum, metadata, create; size and path
   limits against hostile files.
 - **W03 (M)** Done. `model`: graph, XML both ways, defaults table, typed views. Test:
   read and rewrite an MS model, MS sees no difference. The views list what is
@@ -342,13 +342,15 @@ package decodes with row counts equal to `Origin.xml`.
   of one element, unordered, and refuses an attribute that belongs to a later step.
   A batch that disables an index is marked `AfterRows`. Test: MS extracts what we
   created, on all three versions, and the models are equal.
-- **W07 (M)** `ddl`: views, procedures, functions, DML and database triggers with
+- **W07 (M)** Done. `ddl`: views, procedures, functions, DML and database triggers with
   their order and disabled state, sequences, synonyms, XML schemas, rules, defaults
   and their bindings. Module text is `Element.ModuleText`; without it, refused.
   Triggers are `AfterRows`: the staging path of W11 inserts with `INSERT … SELECT`,
   which fires them, and a database trigger would fire on our own `CREATE`s.
-  To observe first: what MS writes for a module renamed with `sp_rename`, whose text has
-  the old name, and for the order of database triggers, which the corpus lacks.
+  Bindings are too: a rule would refuse old rows. A database trigger is switched on in a
+  batch marked `Last`. `Generator.Advance` takes a sequence to its last value, apart
+  from `Create` for `/p:RestoreSequenceCurrentValue`. What MS writes for a renamed module
+  and for trigger order: `docs/format.md`.
 - **W43 (M)** `ddl`: temporal, graph (edge constraints too), row-level security. A
   table is created without its period, which would refuse the rows of the period columns;
   period, `HIDDEN` and versioning are `AfterRows`, as in MS's Import

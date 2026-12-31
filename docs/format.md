@@ -176,6 +176,21 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   source spells it otherwise. [O]
 - **An absent `Scale` is 0**, not the type's default: `datetime2` has `Scale="7"`,
   `datetime2(0)` has none. [O]
+- **A module that was renamed, or moved to another schema, has its present name in
+  `HeaderContents`**, which the server's own text does not: `dbo.[NewProc]`, and
+  `[s].P` for one made without a schema in another than `dbo`. So has a trigger the
+  present name of its table. A name without a schema stays so in `dbo`. [O]
+- The order of a database trigger is an `Order` for each event (1 first, 2 last),
+  that of a DML trigger `InsertOrderRestriction` and its like. An event has its number
+  in `sys.trigger_event_types`; Extract leaves out those from 297 on, without a word. [O]
+- `BoundTargets` of a rule or a default has every column that has the binding, also
+  one that took it over from its type. A comment after the expression is lost, and so
+  is whether `QUOTED_IDENTIFIER` was off. [O]
+- A sequence that was used has a `[LastUsedValue]` beside its `[CurrentValue]`, but not
+  on 2016. Unused, its current value is its start value. MS's Import and Publish carry
+  it over, but leave an exhausted sequence unused. [O]
+- A numbered procedure (`dbo.P;2`) is an `SqlProcedure` `[dbo].[P].[2]` with a
+  `ParentProc`. [O]
 - An absent sequence `StartValue` is the server's default, the lowest value of an
   ascending sequence and the highest of a descending one. [O]
 - An automatic spatial grid has no `Tessellation` and four densities of 0; a

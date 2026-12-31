@@ -71,3 +71,113 @@ GO
 CREATE TABLE dbo.TextJson (id int NULL, big json NULL) ON fg2 TEXTIMAGE_ON [PRIMARY];
 CREATE TABLE dbo.NoTextVector (id int NULL, v vector(3) NULL) ON fg2;
 GO
+CREATE SCHEMA other;
+GO
+-- Modules that were renamed, moved, or made without a schema.
+CREATE PROCEDURE dbo.OldProc @a int = 1 AS SELECT 1 AS x;
+GO
+EXEC sys.sp_rename N'dbo.OldProc', N'New ]Proc';
+GO
+CREATE VIEW dbo.OldView AS SELECT id, a FROM dbo.Offs;
+GO
+EXEC sys.sp_rename N'dbo.OldView', N'NewView';
+GO
+CREATE FUNCTION dbo.OldFn () RETURNS int AS BEGIN RETURN 1 END
+GO
+EXEC sys.sp_rename N'dbo.OldFn', N'NewFn';
+GO
+CREATE PROCEDURE dbo.Moved AS SELECT 1 AS x;
+GO
+ALTER SCHEMA other TRANSFER dbo.Moved;
+GO
+-- A comment that says CREATE PROCEDURE x
+CREATE PROCEDURE Bare AS SELECT 1 AS x;
+GO
+CREATE USER other_user WITHOUT LOGIN WITH DEFAULT_SCHEMA = other;
+ALTER ROLE db_owner ADD MEMBER other_user;
+GO
+EXECUTE AS USER = N'other_user';
+GO
+CREATE PROCEDURE BareOther AS SELECT 1 AS x;
+GO
+REVERT;
+GO
+CREATE TABLE dbo.OldName (id int NULL);
+CREATE TABLE other.Fired (id int NULL);
+GO
+CREATE TRIGGER dbo.OldTr ON dbo.OldName AFTER INSERT AS RETURN;
+GO
+EXEC sys.sp_rename N'dbo.OldTr', N'NewTr';
+EXEC sys.sp_rename N'dbo.OldName', N'NewName';
+GO
+CREATE TRIGGER BareTr ON other.Fired AFTER INSERT, UPDATE, DELETE AS RETURN;
+GO
+EXEC sys.sp_settriggerorder N'other.BareTr', N'First', N'INSERT';
+EXEC sys.sp_settriggerorder N'other.BareTr', N'Last', N'UPDATE';
+DISABLE TRIGGER other.BareTr ON other.Fired;
+GO
+CREATE TRIGGER dbo.TrView ON dbo.NewView INSTEAD OF INSERT, DELETE NOT FOR REPLICATION AS RETURN;
+GO
+DISABLE TRIGGER dbo.TrView ON dbo.NewView;
+GO
+-- Bindings: of columns that do not have their type's, and the reverse.
+CREATE TYPE dbo.Ruled FROM int NULL;
+CREATE TYPE dbo.Later FROM int NULL;
+GO
+CREATE TABLE dbo.Binds (a dbo.Ruled, b dbo.Ruled, c int NULL, d dbo.Later, e dbo.Later);
+INSERT dbo.Binds (a, c, d) VALUES (-1, -1, -1);
+GO
+CREATE RULE dbo.[R ']]1] AS @x > 0 -- comment
+GO
+CREATE DEFAULT dbo.D1 AS 5
+GO
+CREATE DEFAULT dbo.Unbound AS 'x'
+GO
+EXEC sys.sp_bindrule N'dbo.[R '']]1]', N'dbo.Ruled';
+EXEC sys.sp_unbindrule N'dbo.Binds.b';
+EXEC sys.sp_bindrule N'dbo.[R '']]1]', N'dbo.Later', N'futureonly';
+EXEC sys.sp_bindefault N'dbo.D1', N'dbo.Ruled';
+EXEC sys.sp_unbindefault N'dbo.Binds.a';
+EXEC sys.sp_bindefault N'dbo.D1', N'dbo.Binds.c';
+GO
+CREATE SYNONYM dbo.Far FOR [srv].[db].[sc].[ob'j];
+CREATE SYNONYM dbo.Near FOR db..ob;
+CREATE SYNONYM other.Gone FOR nowhere;
+GO
+CREATE XML SCHEMA COLLECTION other.Two AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:a"><xsd:element name="é漢" type="xsd:int"/></xsd:schema><xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:b''q"><xsd:element name="o" type="xsd:string"/></xsd:schema>';
+GO
+CREATE SEQUENCE dbo.Fresh AS int START WITH 3;
+CREATE SEQUENCE dbo.Round AS tinyint START WITH 250 INCREMENT BY 3 CYCLE CACHE 5;
+CREATE SEQUENCE dbo.Down AS smallint START WITH 1 INCREMENT BY -1 MINVALUE -3 MAXVALUE 5 CYCLE NO CACHE;
+CREATE SEQUENCE dbo.Empty AS tinyint START WITH 254;
+CREATE SEQUENCE dbo.OfType AS dbo.Later START WITH 1;
+CREATE SEQUENCE dbo.Low AS bigint;
+GO
+DECLARE @first sql_variant;
+EXEC sys.sp_sequence_get_range N'dbo.Round', 4, @first OUTPUT;
+EXEC sys.sp_sequence_get_range N'dbo.Down', 7, @first OUTPUT;
+EXEC sys.sp_sequence_get_range N'dbo.Empty', 2, @first OUTPUT;
+EXEC sys.sp_sequence_get_range N'dbo.OfType', 5, @first OUTPUT;
+EXEC sys.sp_sequence_get_range N'dbo.Low', 3, @first OUTPUT;
+GO
+-- Triggers of the database that are on, with an order, and that would refuse what
+-- is made after them.
+CREATE TRIGGER TR_Refuse ON DATABASE FOR DDL_TRIGGER_EVENTS, CREATE_SYNONYM AS ROLLBACK;
+GO
+DISABLE TRIGGER TR_Refuse ON DATABASE;
+GO
+CREATE TRIGGER TR_Second ON DATABASE FOR DDL_SYNONYM_EVENTS AS RETURN;
+GO
+CREATE TRIGGER TR_Off ON DATABASE FOR CREATE_SYNONYM AS RETURN;
+GO
+EXEC sys.sp_settriggerorder N'TR_Refuse', N'First', N'CREATE_SYNONYM', N'DATABASE';
+EXEC sys.sp_settriggerorder N'TR_Second', N'Last', N'DROP_SYNONYM', N'DATABASE';
+DISABLE TRIGGER TR_Off ON DATABASE;
+ENABLE TRIGGER TR_Refuse ON DATABASE;
+GO
+SET QUOTED_IDENTIFIER OFF;
+GO
+CREATE RULE dbo.Quoted AS @x <> "a'b";
+GO
+SET QUOTED_IDENTIFIER ON;
+GO

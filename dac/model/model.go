@@ -152,7 +152,8 @@ func (e *Element) InlineName() (name string, inline bool) {
 }
 
 // CurrentValue is the last value an identity column or a sequence gave when the
-// package was made; false when the file does not say.
+// package was made, or the start value of a sequence that was not used (see
+// [Element.LastUsedValue]); false when the file does not say.
 func (e *Element) CurrentValue() (Number, bool) {
 	a := e.Annotation(annOnline)
 	if a == nil {
@@ -163,6 +164,20 @@ func (e *Element) CurrentValue() (Number, bool) {
 		return "", false
 	}
 	return Number(p.Value), true
+}
+
+// LastUsedValue is the value a sequence gave last; false when it was never used,
+// and in every package from SQL Server 2016, which does not know it.
+func (e *Element) LastUsedValue() (Number, bool) {
+	for _, a := range e.Annotations {
+		if a.Type != annOnline || a.Name != "[LastUsedValue]" {
+			continue
+		}
+		if p := a.Property("Value"); p != nil && Number(p.Value).valid() {
+			return Number(p.Value), true
+		}
+	}
+	return "", false
 }
 
 // ModuleText is the CREATE statement of a view, procedure, function or trigger

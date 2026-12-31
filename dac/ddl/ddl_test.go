@@ -41,6 +41,8 @@ var written = []string{
 	"SqlSchema", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlUserDefinedDataType", "SqlTableType", "SqlTable",
 	"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint",
 	"SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic",
+	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
+	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault",
 }
 
 func text(out []Statement) string {
@@ -53,7 +55,10 @@ func text(out []Statement) string {
 		if !x.Settings.QuotedIdentifiers {
 			sql = "QUOTED_IDENTIFIER OFF: " + sql
 		}
-		if x.AfterRows {
+		switch {
+		case x.Last:
+			sql = "last: " + sql
+		case x.AfterRows:
 			sql = "after rows: " + sql
 		}
 		s = append(s, sql)
@@ -141,6 +146,37 @@ func TestCreate(t *testing.T) {
 			DECLARE @folder nvarchar(max) = CONVERT(nvarchar(max), SERVERPROPERTY('InstanceDefaultDataPath')), @db nvarchar(max) = DB_NAME();
 			DECLARE @sql nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = N''' + REPLACE(@db, N'''', N'''''') + N'_fg_fg2'', FILENAME = N''' + REPLACE(@folder + @db, N'''', N'''''') + N'_fg_fg2.ndf'') TO FILEGROUP [fg2];';
 			EXEC (@sql);`},
+		{"17/schema", "[sales].[ByCustomer]", `CREATE FUNCTION sales.ByCustomer (@c int) RETURNS TABLE WITH SCHEMABINDING AS RETURN (SELECT id, placed FROM sales.[Order] WHERE customer = @c);`},
+		{"17/schema", "[dbo].[Checked]", `-- Text kept as written: comments before the head, odd spacing, WITH CHECK OPTION.
+			/* leading */ create VIEW dbo.Checked (a, [b c]) WITH VIEW_METADATA AS SELECT id, name FROM sales.Customer WHERE id > 0 WITH CHECK OPTION -- trailing`},
+		{"17/schema", "[dbo].[OldSettings]", `QUOTED_IDENTIFIER OFF: ANSI_NULLS OFF: CREATE PROCEDURE dbo.OldSettings AS SELECT "text" AS a WHERE NULL = NULL;`},
+		{"17/options", "[dbo].[NoAnsiNulls]", `ANSI_NULLS OFF: CREATE PROCEDURE dbo.NoAnsiNulls AS SELECT 1 AS one;`},
+		{"17/options", "[dbo].[ViewQuoted]", `QUOTED_IDENTIFIER OFF: CREATE VIEW dbo.ViewQuoted AS SELECT "abc" AS c;`},
+		{"17/options", "[dbo].[FnQuoted]", `QUOTED_IDENTIFIER OFF: CREATE FUNCTION dbo.FnQuoted () RETURNS int AS BEGIN RETURN LEN("abc") END`},
+		{"17/schema", "[sales].[TR_Order2]", `after rows: CREATE TRIGGER sales.TR_Order2 ON sales.[Order] WITH EXECUTE AS CALLER FOR INSERT NOT FOR REPLICATION AS RETURN;
+			after rows: EXEC sys.sp_settriggerorder N'[sales].[TR_Order2]', N'First', N'INSERT';`},
+		{"17/schema", "[sales].[TR_Order3]", `after rows: CREATE TRIGGER sales.TR_Order3 ON sales.[Order] AFTER DELETE AS RETURN;
+			after rows: DISABLE TRIGGER [sales].[TR_Order3] ON [sales].[Order];`},
+		{"17/options", "[dbo].[TR_Order]", `after rows: CREATE TRIGGER dbo.TR_Order ON dbo.Keys WITH EXECUTE AS OWNER AFTER UPDATE, DELETE AS SELECT 1;
+			after rows: EXEC sys.sp_settriggerorder N'[dbo].[TR_Order]', N'First', N'UPDATE';
+			after rows: EXEC sys.sp_settriggerorder N'[dbo].[TR_Order]', N'Last', N'DELETE';`},
+		{"17/options", "[TR_DatabaseOrder]", `after rows: CREATE TRIGGER TR_DatabaseOrder ON DATABASE FOR CREATE_XML_SCHEMA_COLLECTION, DROP_XML_SCHEMA_COLLECTION AS RETURN;
+			after rows: DISABLE TRIGGER [TR_DatabaseOrder] ON DATABASE;
+			after rows: DECLARE @event sysname = (SELECT type_name FROM sys.trigger_event_types WHERE type = 177);
+			EXEC sys.sp_settriggerorder N'[TR_DatabaseOrder]', N'First', @event, N'DATABASE';
+			after rows: DECLARE @event sysname = (SELECT type_name FROM sys.trigger_event_types WHERE type = 179);
+			EXEC sys.sp_settriggerorder N'[TR_DatabaseOrder]', N'Last', @event, N'DATABASE';`},
+		{"17/schema", "[sales].[OrderNo]", `CREATE SEQUENCE [sales].[OrderNo] AS bigint INCREMENT BY 5 MINVALUE 100 MAXVALUE 100000 CYCLE CACHE 20;`},
+		{"17/schema", "[dbo].[Plain]", `CREATE SEQUENCE [dbo].[Plain] AS tinyint START WITH 1 INCREMENT BY 1 NO CACHE;`},
+		{"17/options", "[dbo].[Up]", `CREATE SEQUENCE [dbo].[Up] AS int INCREMENT BY 1;`},
+		{"17/schema", "[dbo].[Cust]", `CREATE SYNONYM [dbo].[Cust] FOR [sales].[Customer];`},
+		{"17/schema", "[dbo].[Orders]", `CREATE XML SCHEMA COLLECTION [dbo].[Orders] AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:o" targetNamespace="urn:o">
+			<xsd:element name="o" type="xsd:int" /> </xsd:schema>';`},
+		{"17/server", "[dbo].[Positive]", `CREATE RULE [dbo].[Positive] AS @x > 0;
+			after rows: EXEC sys.sp_bindrule N'[dbo].[Positive]', N'[dbo].[Bound].[a]';
+			after rows: EXEC sys.sp_bindrule N'[dbo].[Positive]', N'[dbo].[Amount]', N'futureonly';`},
+		{"17/server", "[dbo].[Zero]", `CREATE DEFAULT [dbo].[Zero] AS 0;
+			after rows: EXEC sys.sp_bindefault N'[dbo].[Zero]', N'[dbo].[Placed].[id]';`},
 		{"projects/shop", "[stock].[Part].[IX_kind]", `CREATE NONCLUSTERED INDEX [IX_kind] ON [stock].[Part] ([kind]) INCLUDE ([qty]) WHERE kind is not null and qty > 5;`},
 	} {
 		m := corpusModel(t, c.file)
@@ -238,6 +274,7 @@ func TestCorpusRefusals(t *testing.T) {
 	}
 	want := []string{
 		"a filegroup for memory-optimized data", "a graph table", "a hash index", "a memory-optimized table", "a memory-optimized table type",
+		"a natively compiled procedure",
 		"a temporal table", "an index of the graph column", "an object on a memory-optimized table", "change tracking",
 		"the graph column", "the period column", "the sensitivity classification of",
 	}
@@ -258,6 +295,8 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"ExpressionDependencies":      func(*model.Element, string) bool { return true },
 		"BodyDependencies":            func(*model.Element, string) bool { return true },
 		"DynamicObjectForChangeTable": func(*model.Element, string) bool { return true },
+		"ForObject":                   func(*model.Element, string) bool { return true },
+		"Increment":                   func(_ *model.Element, v string) bool { return v == "1" },
 		"IsPersistedNullable": func(e *model.Element, value string) bool {
 			return value == "True" || !isTrue(e, "IsPersisted")
 		},
@@ -274,6 +313,11 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"XMin":              func(_ *model.Element, v string) bool { return v == "0" },
 		"YMin":              func(_ *model.Element, v string) bool { return v == "0" },
 	}
+	// Of a module, all else is in its text.
+	ofModule := []string{
+		"BodyScript", "QueryScript", "FunctionBody", "IsAnsiNullsOn", "IsQuotedIdentifierOn", "IsNativeCompiled",
+		"Parent", "IsDisabled", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction", "EventType", "Order",
+	}
 	seen := 0
 	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop"} {
 		m := corpusModel(t, file)
@@ -286,8 +330,12 @@ func TestNothingIsOverlooked(t *testing.T) {
 			if err != nil || before == nil {
 				continue
 			}
+			_, isModule := top.ModuleText()
 			var walk func(e *model.Element)
 			try := func(e *model.Element, name, value string) {
+				if isModule && !slices.Contains(ofModule, name) {
+					return
+				}
 				seen++
 				after, err := g.Create(top)
 				if err == nil && text(after) == text(before) && (idle[name] == nil || !idle[name](e, value)) {
@@ -310,7 +358,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 					try(e, r.Name, "")
 					e.Relationships[i].Entries = r.Entries
 					for _, n := range r.Entries {
-						if n.Element != nil {
+						if n.Element != nil && (!isModule || slices.Contains(ofModule, r.Name)) {
 							walk(n.Element)
 						}
 					}
@@ -321,6 +369,70 @@ func TestNothingIsOverlooked(t *testing.T) {
 	}
 	if seen < 1000 {
 		t.Errorf("only %d attributes tried", seen)
+	}
+}
+
+// A trigger of the database that is on is switched on when all else is done.
+func TestEnabledDatabaseTrigger(t *testing.T) {
+	m := corpusModel(t, "17/schema")
+	e := m.Index().Named("[TR_Ddl]")[0]
+	e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool { return p.Name == "IsDisabled" })
+	out, err := New(m, model.Platform{}).Create(e)
+	want := `after rows: CREATE TRIGGER TR_Ddl ON DATABASE FOR CREATE_TABLE, DROP_TABLE AS RETURN;
+after rows: DISABLE TRIGGER [TR_Ddl] ON DATABASE;
+last: ENABLE TRIGGER [TR_Ddl] ON DATABASE;`
+	if got := text(out); err != nil || got != want {
+		t.Errorf("%v\n%s", err, got)
+	}
+}
+
+// Without its whole text, or with settings that contradict each other, a module
+// is refused.
+func TestModuleRefusals(t *testing.T) {
+	for _, c := range []struct {
+		change func(e *model.Element)
+		want   error
+	}{
+		{func(e *model.Element) { e.Annotations = nil }, ErrUnsupported},
+		{func(e *model.Element) { e.Property("BodyScript").Value += "x" }, ErrUnsupported},
+		{func(e *model.Element) { e.Property("BodyScript").Settings.QuotedIdentifiers = true }, model.ErrFormat},
+	} {
+		m := corpusModel(t, "17/schema")
+		e := m.Index().Named("[dbo].[OldSettings]")[0]
+		c.change(e)
+		if out, err := New(m, model.Platform{}).Create(e); out != nil || !errors.Is(err, c.want) {
+			t.Errorf("%v, %v, want %v", out, err, c.want)
+		}
+	}
+}
+
+func TestAdvance(t *testing.T) {
+	for _, c := range []struct {
+		file, name, value string
+		always            bool // the package says that it was used
+	}{
+		{"17/options", "[dbo].[Used]", "13", true}, {"14/options", "[dbo].[Used]", "13", true}, {"13/options", "[dbo].[Used]", "13", false},
+		{"17/options", "[dbo].[Middle]", "7", false}, {"17/options", "[dbo].[Wide]", "", false},
+	} {
+		m := corpusModel(t, c.file)
+		out, err := New(m, model.Platform{}).Advance(m.Index().Named(c.name)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.value == "" {
+			if out != nil {
+				t.Errorf("%s: %s", c.name, text(out))
+			}
+			continue
+		}
+		if len(out) != 1 || !strings.HasPrefix(out[0].SQL, "DECLARE @value decimal(38, 0) = "+c.value+",") ||
+			strings.Contains(out[0].SQL, "WHERE start <> @value;") == c.always {
+			t.Errorf("%s of %s: %s", c.name, c.file, text(out))
+		}
+	}
+	m := corpusModel(t, "17/schema")
+	if _, err := New(m, model.Platform{}).Advance(m.Index().Named("[dbo].[Cust]")[0]); err == nil {
+		t.Error("a synonym advanced")
 	}
 }
 

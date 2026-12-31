@@ -151,15 +151,6 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
 			add(e, "CREATE ROLE "+e.Name, on)
 		case "SqlUser":
 			add(e, "CREATE USER "+e.Name+" WITHOUT LOGIN", on)
-		case "SqlSequence":
-			add(e, "CREATE SEQUENCE "+e.Name, on)
-		case "SqlXmlSchemaCollection":
-			add(e, "CREATE XML SCHEMA COLLECTION "+e.Name+" AS "+e.Property("SchemaExpression").Value, on)
-		case "SqlView", "SqlScalarFunction":
-			if text, ok := e.ModuleText(); ok {
-				q := e.Property("IsQuotedIdentifierOn")
-				add(e, text, model.ScriptSettings{QuotedIdentifiers: q == nil || q.Value == "True", AnsiNulls: isTrue(e, "IsAnsiNullsOn")})
-			}
 		default:
 			if !slices.Contains(written, e.Type) {
 				continue
@@ -167,6 +158,13 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
 			out, err := g.Create(e)
 			if err != nil {
 				t.Error(err)
+			}
+			if e.Type == "SqlSequence" {
+				more, err := g.Advance(e)
+				if err != nil {
+					t.Error(err)
+				}
+				out = append(out, more...)
 			}
 			i := slices.IndexFunc(out, func(x Statement) bool { return x.AfterRows })
 			if i >= 0 {
@@ -206,6 +204,15 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
 			t.Fatalf("%d objects not created:\n%s", len(left), strings.Join(errs, "\n"))
 		}
 	}
+	slices.SortStableFunc(late, func(a, b Statement) int {
+		switch {
+		case a.Last == b.Last:
+			return 0
+		case b.Last:
+			return -1
+		}
+		return 1
+	})
 	for _, x := range late {
 		if err := run(x); err != nil {
 			t.Errorf("%v\n%s", err, x.SQL)
@@ -271,7 +278,7 @@ func keepWritten(t *testing.T, m *model.Model) {
 				return true // in the text of a function
 			}
 		}
-		for _, r := range []string{"DefiningTable", "IndexedObject", "Subject"} {
+		for _, r := range []string{"DefiningTable", "IndexedObject", "Subject", "Parent"} {
 			if n := e.Relationship(r); len(n) == 1 && refused[n[0].Reference.Name] {
 				return true
 			}

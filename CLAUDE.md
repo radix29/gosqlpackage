@@ -80,6 +80,9 @@ together: doing so swapped the dev VM to a standstill.
 ## Changing gosmo or gokit
 
 Add what gosqlpackage needs to the library rather than working around it.
+Moving code there that makes sense for other programs too is allowed without
+asking: read that repository's `CLAUDE.md` first, run its checks as well, and
+name the library change in the reply.
 **Never remove or narrow a library capability because gosqlpackage doesn't call
 it** — they have other users. Dead code inside this repository is ordinary
 cleanup.
@@ -108,6 +111,10 @@ cleanup.
   often carries uncommitted work that goes with it.
 
 ## Self learning
+
+When a step of `docs/plan.md` is finished and verified, mark it in the same
+change: `Done.` after its `**Wnn (M)**`, and the Status paragraph at the top
+(what is done, what is next).
 
 Turn mistakes into rules where they will be loaded again: a one-line rule →
 this file; longer → the owning doc. Work knowingly left undone, or a bug found

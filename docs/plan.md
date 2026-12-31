@@ -1,12 +1,14 @@
 # Plan: SqlPackage in pure Go
 
-Status: questions settled 2026-12-31 (§ Settled questions, S1–S8; § Open
+Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06 (`dac/ddl`) the same day. Next: W07. Facts it rests
-on: `docs/format.md`.
+and with them phase 1; W06 (`dac/ddl`) the same day. Next: W07, then W43, W08,
+W09, W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
 
-Goal: `gosqlpackage`, a command-line program: one portable executable for the
+Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
+functionality and command line, and **much faster** than the original
+(§ Verification measures it). `gosqlpackage` is a command-line program: one portable executable for the
 targets of gossms (Linux, macOS, Windows; amd64 and arm64). No CGO, no .NET,
 DacFx, sqlpackage or bcp at run time. It uses the gosmo and gokit libraries;
 the `dac` packages here are public, so another program can import them.
@@ -26,8 +28,8 @@ The work started inside gossms and gosmo and moved here on 2026-12-31 (S8).
 3. **One DDL generator, from the model.** Import, Script and Publish all start
    from a file, so gosmo's `Scripter`, which reads the live catalog as it
    writes, cannot serve them. It stays as an independent cross-check in tests.
-4. **Comparison is its own package**, knowing nothing of deployment, so the
-   a schema compare view in another program uses it directly.
+4. **Comparison is its own package**, knowing nothing of deployment, so a
+   schema compare view in another program can use it directly.
 5. **No T-SQL parser.** Module heads get a small parser, module text a token
    comparison, expressions the server's own normaliser (§ Comparison).
 6. **Microsoft's sqlpackage is the test oracle**, never a dependency.
@@ -53,9 +55,11 @@ v1 = in the W steps below. Later = wanted, after v1. Never = with the reason.
 |---|---|---|
 | `Action`, `SourceFile`, `TargetFile`, `OutputPath`, `OverwriteFiles`, `Properties`, `Variables`, `Profile`, `DeployScriptPath`, `DeployReportPath`, `Quiet`, `MaxParallelism`, `Help`, `Version`, `@file` | v1 | core |
 | `Source…`/`Target…` `ServerName`, `DatabaseName`, `User`, `Password`, `Timeout`, `EncryptConnection`, `TrustServerCertificate`, `HostNameInCertificate`, `ConnectionString` | v1 | connection; password handling is S1 |
-| `AccessToken`, `TenantId` | v1 | gosmo already signs in with Entra; `AccessToken` needs a new option there |
+| `AccessToken`, `TenantId` | v1 | gosmo has both: `ConnectionOptions.AccessToken`, `TenantID` (W42) |
 | `Diagnostics`, `DiagnosticsFile`, `DiagnosticsLevel` | v1 | our own log lines, not Microsoft's text |
 | `ModelFilePath` | v1 | Import/Publish with an edited model; trivial, and useful for support |
+| `SourceFile` on Extract | v1 | unpacks a DACPAC into a folder, as Microsoft's does; W18 |
+| `SourceFile` naming a schema compare `.scmp` file, for Publish and Script | later | in Microsoft's help; not yet observed |
 | `UniversalAuthentication` | later | no interactive sign-in yet |
 | `ReferencePaths` | later | composite projects |
 | `AzureKeyVaultAuthMethod`, `ClientId`, `Secret` | later | only for Always Encrypted data migration |
@@ -199,10 +203,10 @@ type Change struct {
 | Difference | Why |
 |---|---|
 | `-a:` and `--Action:` are accepted too | Git Bash on Windows rewrites `/a:…` as a path |
-| `/SourceProfile:`, `/TargetProfile:` name a saved connection (O1) | `/Profile:` already means a publish profile |
 | `/SourcePasswordEnv:`, `/TargetPasswordEnv:`; `/SourcePasswordStdin`, `/TargetPasswordStdin` | the advised way to pass a password (S1) |
 | `/Action:Inspect`, `/Action:Compare`, `/OutputFormat:json` | ours |
-| `/ConfirmDatabase:<name>` | needed only for `CreateNewDatabase=True` over an existing database (S2) |
+| `/ConfirmDatabase:<name>` | optional check for `CreateNewDatabase=True` over an existing database (S2) |
+| A warning for a parameter that a package beside it leaves without effect | Microsoft's says nothing |
 | Exit codes are ours, those of gossms (`docs/cli.md`), 0 on success, non-zero otherwise | one table for every command |
 | Messages and progress are ours; `SQL7xxxx` numbers are not imitated | not a documented contract |
 | `/p:` extras: `AllowUnsupportedObjects`, `SnapshotIsolation` | listed under their own heading in `docs/cli.md` |
@@ -277,7 +281,8 @@ The default is Microsoft's behaviour, stated in the output (S3).
    the one the plan was made from, and stops on any difference. Modification
    dates would miss grants, role members, statistics and extended properties.
 7. `CreateNewDatabase=True` over an existing database emits `DROP DATABASE`. It
-   needs the name confirmed (S2).
+   goes ahead, with a warning of ours; `/ConfirmDatabase:` with another
+   name refuses it (S2).
 
 ### Comparison
 
@@ -297,7 +302,8 @@ change out.
 ## Phases and steps
 
 Sizes: S, M, L relative to each other. Each phase ends in something usable.
-Every step carries unit tests; "MS" is Microsoft's sqlpackage.
+Every step carries unit tests; "MS" is Microsoft's sqlpackage. Steps are listed in
+the order they are done; a number is only a name, so a later addition has a high one.
 
 Import comes before Extract: Microsoft's packages prove our reading of the model
 and the generator before we write a model of our own, and it needs no catalog
@@ -324,7 +330,7 @@ reader.
   and `Inspect` (`docs/cli.md`; the check itself is `dac.Inspect`). The
   tables of parameters and properties are complete for every action, each marked as
   above. An action's step gives it a `run` in `actions`, its required parameters, its
-  connection (`Request.SourcePassword`, `TargetPassword`) and its audit class.
+  connection (W42, from `Request.SourcePassword`, `TargetPassword`).
 
 *Usable:* inspect and validate any dacpac or bacpac. *Done:* every corpus
 package decodes with row counts equal to `Origin.xml`.
@@ -336,23 +342,44 @@ package decodes with row counts equal to `Origin.xml`.
   of one element, unordered, and refuses an attribute that belongs to a later step.
   A batch that disables an index is marked `AfterRows`. Test: MS extracts what we
   created, on all three versions, and the models are equal.
-- **W07 (M)** `ddl`: modules, triggers, sequences, synonyms, XML schemas, rules,
-  defaults, temporal, graph, row-level security.
-- **W08 (S)** `ddl`: principals, permissions, extended properties, database
-  options, change tracking.
+- **W07 (M)** `ddl`: views, procedures, functions, DML and database triggers with
+  their order and disabled state, sequences, synonyms, XML schemas, rules, defaults
+  and their bindings. Module text is `Element.ModuleText`; without it, refused.
+  Triggers are `AfterRows`: the staging path of W11 inserts with `INSERT … SELECT`,
+  which fires them, and a database trigger would fire on our own `CREATE`s.
+  To observe first: what MS writes for a module renamed with `sp_rename`, whose text has
+  the old name, and for the order of database triggers, which the corpus lacks.
+- **W43 (M)** `ddl`: temporal, graph (edge constraints too), row-level security. A
+  table is created without its period, which would refuse the rows of the period columns;
+  period, `HIDDEN` and versioning are `AfterRows`, as in MS's Import
+  (`docs/format.md`). So are security policies, which can block rows.
+- **W08 (M)** `ddl`: principals, permissions, extended properties, database
+  options, change tracking. `SqlLogin` is in ordinary bacpacs (`schema.bacpac`) with a
+  random password: observe what MS's Import does with it, and with a login that exists.
 - **W09 (M)** Creation order from the model's dependencies, marked bound or
   unbound so that a cycle is broken only where SQL Server resolves late. For a
   package without them, names found by the lexer, then a retry of what failed.
+  gosmo's `orderObjects` is unexported: it gets the form that takes nodes and edges.
+  This replaces the retry loop of `dac/ddl/live_test.go`.
+- **W42 (M)** Connections: the `Source…` and `Target…` parameters, connection
+  strings, `AccessToken` and `TenantId` to `gosmo.ConnectionOptions`; the timeouts,
+  `Diagnostics…`, `HashObjectNamesInLogs`; exit codes 3, 4, 6 and 9. Every action after
+  this uses it.
 - **W10 (M)** Loader: parts to bulk load, prepared once per table; identity,
   graph, temporal, `char` padding; **`KeepNulls` on**, or a NULL becomes the
-  column's default; triggers off.
-- **W11 (M)** Staging path for `sql_variant` and foreign code pages.
+  column's default; triggers off. gosmo's `BulkInsert` reads the columns again in each
+  call: it gets the reusable loader (§ Packages).
+- **W11 (M)** Staging path for `sql_variant` and foreign code pages, with
+  `IDENTITY_INSERT`.
 - **W12 (M)** `Import`: unknown elements refused before the database is created;
   schema, data, indexes, constraints re-checked `WITH CHECK` and left trusted as
-  the model says; failure report; Azure options.
+  the model says; then the `AfterRows` batches; failure report; Azure options;
+  `ModelFilePath`, `AllowUnsupportedObjects`, `MaxParallelism`.
 
 *Usable:* `/Action:Import` of Microsoft's bacpacs. *Done when* rows and schema
-equal those of the source, on all three versions.
+equal those of the source, on all three versions, for the corpus's `empty`, `names`,
+`schema` and `types`. `memory` and `fulltext` are refused by name until phase 5;
+`unimportable` holds what MS's own Import fails on, and is checked against its source.
 
 ### Phase 3: Extract
 
@@ -366,7 +393,11 @@ equal those of the source, on all three versions.
 - **W17 (M)** Inventory: refuse every object type **and every non-default
   attribute** the model does not hold. A test lists the catalog columns of each
   view we read, and fails when one is neither read nor marked ignorable.
-- **W18 (S)** `Extract` and its properties, table data excepted.
+  `AllowUnsupportedObjects` leaves out what is listed.
+- **W18 (M)** `Extract` and its properties, `VerifyExtraction` and `OverwriteFiles`
+  included, table data excepted. With `/SourceFile:` it unpacks a DACPAC into the
+  folder `/TargetFile:` names: `DacMetadata.xml`, `Origin.xml`, `model.xml`,
+  `model.sql`; no property applies. The table of parameters lacks it until then.
 
 *Usable:* `/Action:Extract`. *Done when* the strict oracle finds no difference
 between our dacpac and its source, and MS publishes it to an empty database.
@@ -374,7 +405,7 @@ between our dacpac and its source, and MS publishes it to an empty database.
 ### Phase 4: Export
 
 - **W19 (M)** Validation: unresolved references, cross-database names, types a
-  bacpac cannot hold.
+  bacpac cannot hold; `VerifyExtraction`.
 - **W20 (S)** Row SELECT per table, in model column order, with casts, measured.
 - **W21 (L)** Parallel readers, part cutting, compression, single writer; memory
   measured.
@@ -445,6 +476,7 @@ Each comparison uses a tool other than the code under test.
 | Schema equal: the **strict oracle** | MS `Script` with every `Drop…NotInSource=True`, every `Ignore…=False`, collation and compatibility scripted, permissions extracted. It must plan nothing. A default `Script` misses lost tables and permissions |
 | Both directions | MS extracts both databases and the two `model.xml` are compared as sorted elements, system-made names left out: finds what no deployment option looks at |
 | Rows equal | MS exports both databases; the parts are compared as sorted rows, by a small script independent of our codec. `rowversion` left out; `sql_variant` compared by value where MS did the import, and by type with a query otherwise |
+| Faster than the original | time and peak memory of the same action by both tools, same server, database and options, alternating runs, at the end of phases 2, 3, 4, 7 and 9; the 10 GB database in 2 and 4. Not being faster is a defect: `docs/open-threads.md` |
 | Generator right | our DDL and gosmo's `Scripter` DDL, run into two empty databases, compared by the strict oracle |
 
 | Phase | MS package, ours reads | Our package, MS reads | Versions |
@@ -492,12 +524,14 @@ Unknown until tested: zip64 with MS; AlwaysOn or read-only targets; Azure in gen
 Decided by the author on 2026-12-31.
 
 - **S1. Passwords.** `/SourcePassword:` (`/sp:`) and `/TargetPassword:` (`/tp:`)
-  are accepted, for this command only: a warning on stderr, masked in every log
-  and in the audit log. `/SourcePasswordEnv:`, `/TargetPasswordEnv:` and stdin are
+  are accepted, for this command only: a warning on stderr, masked in every
+  log. `/SourcePasswordEnv:`, `/TargetPasswordEnv:` and stdin are
   the advised forms. (W05)
 - **S2. Permission to write.** Import and Publish need no `--allow admin`: the
   action names the intent. `CreateNewDatabase=True` over an existing database needs
-  `/ConfirmDatabase:<name>`, or it is refused before anything runs. (W12, W37)
+  no confirmation, so that a sqlpackage command line runs as it is: Publish warns
+  first. With `/ConfirmDatabase:<name>`, a name that is not the target's is refused
+  before anything runs. (W12, W37)
 - **S3. Export consistency.** As Microsoft's by default, and the output says so;
   `/p:SnapshotIsolation=True` is opt-in. (W21, W22)
 - **S4. Azure.** Another developer tests Azure SQL Database later. Until then it
@@ -511,16 +545,14 @@ Decided by the author on 2026-12-31.
 - **S7. Column order.** Microsoft's `IgnoreColumnOrder=False`. (W26)
 - **S8. Its own program.** Not a gossms command: a separate repository, CLI only,
   with no TUI. The engine lives here, not in gosmo.
+- **S9. No saved connections.** `/SourceProfile:` and `/TargetProfile:` are dropped,
+  and gossms's `config.json` is not read: a connection string and the password
+  parameters of S1 do.
+- **S10. No audit log and no ceiling** on what a connection may do, unlike gossms.
 
 ## Open questions
 
-Came with the move; each needs the author before the step that needs it.
+Came with the move.
 
-- **O1. Saved connections.** `/SourceProfile:` and `/TargetProfile:` were to name
-  a gossms profile. Read gossms's `config.json`, keep a file of our own, or drop
-  the two parameters. (before W12)
-- **O2. Audit log and ceiling.** gossms logged each call and let a profile cap
-  what it may do. Neither exists here; `Request.AuditArgs` is what a log would
-  write. (before W12)
 - **O3. Releases.** No workflow, packaging or version tag yet; `scripts/build.sh`
   builds the six targets by hand.

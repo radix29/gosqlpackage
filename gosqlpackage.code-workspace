@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../gosmo"
+		},
+		{
+			"path": "../gokit"
+		}
+	],
+	"settings": {}
+}

@@ -351,25 +351,43 @@ func (r *Request) checkProperties() error {
 	return nil
 }
 
-// checkSides refuses two answers to what the source or the target is.
+// checkSides refuses two answers to what the source or the target is, where
+// Microsoft's tool does. Next to a package, that takes parameters of a database
+// as long as they do not name a whole source, and says nothing: they get a
+// warning here.
 func (r *Request) checkSides() error {
 	for _, side := range []string{"Source", "Target"} {
 		file, conn := side+"File", side+"ConnectionString"
+		server, database := side+"ServerName", side+"DatabaseName"
+		var others []string // the parameters of a database, but for conn
 		for _, name := range r.seen {
-			if !strings.HasPrefix(name, side) || name == file || name == conn {
-				continue
-			}
-			// With a file as its target, Script still takes the name of the
-			// database the script is for.
-			if r.values[file] != "" && !r.writesTo(file) && name != "TargetDatabaseName" {
-				return usage("The "+strings.ToLower(side)+" is a file or a database.", "/%s and /%s are both given", file, name)
-			}
-			if r.values[conn] != "" {
-				return usage("A connection string says all of it.", "/%s and /%s are both given", conn, name)
+			if strings.HasPrefix(name, side) && name != file && name != conn {
+				others = append(others, name)
 			}
 		}
-		if r.values[file] != "" && r.values[conn] != "" && !r.writesTo(file) {
-			return usage("The "+strings.ToLower(side)+" is a file or a database.", "/%s and /%s are both given", file, conn)
+		if r.values[conn] != "" && len(others) > 0 {
+			return usage("A connection string says all of it.", "/%s and /%s are both given", conn, others[0])
+		}
+		if r.values[file] == "" || r.writesTo(file) {
+			continue
+		}
+		// A target file wins over any database, which only gives the name the
+		// script is for. Compare is ours, and has no use for one.
+		if side == "Source" || r.Action == Compare {
+			second := ""
+			if r.values[conn] != "" {
+				second = conn
+			} else if r.values[server] != "" && r.values[database] != "" {
+				second = server
+			}
+			if second != "" {
+				return usage("The "+strings.ToLower(side)+" is a file or a database.", "/%s and /%s are both given", file, second)
+			}
+		}
+		for _, name := range others {
+			if name != "TargetDatabaseName" {
+				r.Warnings = append(r.Warnings, fmt.Sprintf("/%s has no effect with /%s.", name, file))
+			}
 		}
 	}
 	return nil
@@ -424,26 +442,6 @@ func (r *Request) password(side string, env Env, to *string) error {
 		*to = written
 	}
 	return nil
-}
-
-// AuditArgs is the command line for the audit log: no secret, and of properties
-// and variables only the names.
-func (r *Request) AuditArgs() []string {
-	out := []string{"/" + paramAction + ":" + r.Action.String()}
-	for _, name := range r.seen {
-		v := r.values[name]
-		if findParameter(name).secret {
-			v = "***"
-		}
-		out = append(out, "/"+name+":"+v)
-	}
-	for _, s := range r.Properties {
-		out = append(out, "/p:"+s.Name)
-	}
-	for _, s := range r.Variables {
-		out = append(out, "/v:"+s.Name)
-	}
-	return out
 }
 
 func isInteger(s string) bool {

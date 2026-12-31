@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
@@ -98,9 +97,12 @@ func TestReadErrors(t *testing.T) {
 		{"/a:Extract|/p:AzureStorageKey=hunter2", "/p:AzureStorageKey is not supported", ""},
 		{"/a:Export|/ua", "/UniversalAuthentication is not supported yet", ""},
 		{"/a:Import|/dpf:x", "/DiagnosticsPackageFile is not supported", ""},
-		{"/a:Script|/sf:x|/ssn:y", "/SourceFile and /SourceServerName are both given", ""},
+		{"/a:Script|/sf:x|/ssn:y|/sdn:z", "/SourceFile and /SourceServerName are both given", ""},
+		{"/a:Publish|/sf:x|/scs:y", "/SourceFile and /SourceConnectionString are both given", ""},
 		{"/a:Script|/scs:x|/sdn:y", "/SourceConnectionString and /SourceDatabaseName are both given", ""},
-		{"/a:Script|/tf:x|/tcs:y", "/TargetFile and /TargetConnectionString are both given", ""},
+		{"/a:Script|/tf:x|/tcs:y|/tdn:z", "/TargetConnectionString and /TargetDatabaseName are both given", ""},
+		{"/a:Compare|/tf:x|/tcs:y", "/TargetFile and /TargetConnectionString are both given", ""},
+		{"/a:Compare|/tf:x|/tsn:y|/tdn:z", "/TargetFile and /TargetServerName are both given", ""},
 		{"@none", "response file none: ", ""},
 		{"@loop", "response file loop: it names itself", ""},
 		{"@open", `response file open: a " has no end`, ""},
@@ -132,9 +134,6 @@ func TestReadPasswords(t *testing.T) {
 		if warned := len(r.Secrets) > 0; warned != strings.Contains(line, secret) {
 			t.Errorf("%s: warned about %v", line, r.Secrets)
 		}
-		if a := strings.Join(r.AuditArgs(), " "); strings.Contains(a, secret) {
-			t.Errorf("%s: the audit log has %s", line, a)
-		}
 	}
 	r, err := Read([]string{"/a:Import", "/tp:" + secret}, Env{})
 	if err != nil || r.TargetPassword != secret || r.SourcePassword != "" {
@@ -165,7 +164,7 @@ func TestReadPasswords(t *testing.T) {
 	}
 }
 
-func TestSecretsAndAudit(t *testing.T) {
+func TestSecrets(t *testing.T) {
 	r, err := Read([]string{"/a:Publish", "/sf:x.dacpac", "/tcs:Server=s;PWD = hunter2", "/at:tok", "/p:CommandTimeout=5", "/v:Key=hunter2", "/v:key=other"}, Env{})
 	if err != nil {
 		t.Fatal(err)
@@ -173,15 +172,31 @@ func TestSecretsAndAudit(t *testing.T) {
 	if !slices.Equal(r.Secrets, []string{"TargetConnectionString", "AccessToken"}) {
 		t.Errorf("secrets: %v", r.Secrets)
 	}
-	if got, want := fmt.Sprint(r.AuditArgs()), "[/Action:Publish /SourceFile:x.dacpac /TargetConnectionString:*** /AccessToken:*** /p:CommandTimeout /v:Key]"; got != want {
-		t.Errorf("audit: %s\nwant   %s", got, want)
-	}
 	if len(r.Warnings) != 1 || r.Variables[0].Value != "hunter2" {
 		t.Errorf("a variable given twice: %v, %v", r.Variables, r.Warnings)
 	}
 	r, err = Read([]string{"/a:Publish", "/tcs:Server=s;Trusted_Connection=yes", "/tmss:5", "/p:Storage=File"}, Env{})
 	if err != nil || len(r.Secrets) != 0 || len(r.Warnings) != 2 {
 		t.Errorf("%v: secrets %v, warnings %v", err, r.Secrets, r.Warnings)
+	}
+}
+
+// TestReadFileAndDatabase has what Microsoft's tool was seen to accept next to a
+// package, without a word; the number of warnings is ours.
+func TestReadFileAndDatabase(t *testing.T) {
+	for line, warnings := range map[string]int{
+		"/a:Script|/sf:x|/tf:y|/tdn:d":                    0,
+		"/a:Script|/sf:x|/tf:y|/tdn:d|/ssn:s":             1,
+		"/a:Script|/sf:x|/tf:y|/tdn:d|/sdn:s":             1,
+		"/a:Script|/sf:x|/tf:y|/tsn:s|/tdn:d|/tu:u|/ttsc": 3,
+		"/a:Script|/sf:x|/tf:y|/tcs:Server=s;Database=d":  0,
+		"/a:Publish|/sf:x|/tsn:s|/tdn:d|/tu:u":            0,
+		"/a:Extract|/tf:y|/ssn:s|/sdn:d|/su:u":            0,
+	} {
+		r, err := Read(strings.Split(line, "|"), Env{})
+		if err != nil || len(r.Warnings) != warnings {
+			t.Errorf("%s: %v, warnings %q", line, err, r.Warnings)
+		}
 	}
 }
 

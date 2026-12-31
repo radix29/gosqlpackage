@@ -3,7 +3,8 @@
 A portable command-line reimplementation of Microsoft's
 [SqlPackage](https://learn.microsoft.com/en-us/sql/tools/sqlpackage/sqlpackage)
 in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
-SqlPackage's command line and works with its DACPAC and BACPAC files.
+SqlPackage's command line and works with its DACPAC and BACPAC files. The goal is
+a drop-in replacement that does the same and is much faster.
 
 **Early development.** Today only `/Action:Inspect` runs; Extract, Export,
 Import, Publish and the rest are planned (`docs/plan.md`). There are no releases

@@ -441,6 +441,13 @@ Seen with 170.4.83.3; its help is wrong or silent on most of it. [O]
 - A parameter given twice is refused, but for `/p:TableData`, `ExcludeObjectType`,
   `DoNotDropObjectType` and `/v:`, where the **first** value of a variable counts.
   `/p:Name=` without a value is refused.
+- With `/sf:`, a source server or database name alone is accepted without a word; both
+  together, or `/scs:`, are refused. With `/tf:`, Script takes target parameters or
+  `/tcs:` too, and uses only the database's name. `/tcs:` with any other target
+  parameter is refused, `/tf:` or not.
+- `/a:Extract /sf:x.dacpac /tf:y` makes a folder `y` of `DacMetadata.xml`,
+  `Origin.xml`, `model.xml` and `model.sql`. With `/p:ExtractTarget=Flat` it says that
+  options are not applicable to a dacpac source.
 - A response file is `@file`. The `/@file` of the help is refused. Words are parted
   by white space, double quotes group and are dropped, a backslash is literal, `#`
   at the start of a word begins a comment, and files nest, relative to the

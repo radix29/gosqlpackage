@@ -6,7 +6,9 @@ docs rather than repeating them.
 ## What this is
 
 gosqlpackage is a portable command-line reimplementation of Microsoft's
-sqlpackage in Go 1.27: CLI only, no TUI, one executable for Linux, macOS and
+sqlpackage in Go 1.27. **The goal is a drop-in replacement**: the same
+functionality, a working sqlpackage command line runs unchanged, and it is much
+faster than the original. CLI only, no TUI, one executable for Linux, macOS and
 Windows (amd64, arm64), no CGO, no build tags (but `livedb` in tests). Its
 rules are those of gossms (`~/go/gossms`), its sibling.
 

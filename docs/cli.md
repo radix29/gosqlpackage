@@ -17,11 +17,15 @@ refused (exit 2) until their step of `docs/plan.md`.
 - What gosqlpackage knows but does not support is accepted at its default and refused at
   any other value. `/ThreadMaxStackSize:` and `/p:Storage=` are accepted
   without effect, with a warning.
+- With `/SourceFile:`, a source connection string, or a source server and database
+  together, is an error. Any other source parameter, and beside `/TargetFile:` any
+  target one but the database's name, has no effect and gives a warning. A
+  connection string takes no other parameter of its side.
 - `@file` (or `/@file`) is a response file in Microsoft's form: words are parted by white space, `"…"` around those that hold any,
   `#` at the start of a word for a comment. A backslash is only a backslash. A file
   can name another, relative to the working directory.
 - `/?` is help, `/Action:Inspect /?` that of an action, `/version` the version.
-- Ours: `/OutputFormat:text|json`; `/SourceProfile:`, `/TargetProfile:`;
+- Ours: `/OutputFormat:text|json`;
   `/SourcePasswordEnv:<VAR>`, `/SourcePasswordStdin` and the same for the target;
   `/ConfirmDatabase:`; `/p:AllowUnsupportedObjects`, `/p:SnapshotIsolation`.
 - **Secrets.** `/SourcePassword:`, `/TargetPassword:`, `/AccessToken:` and a
@@ -67,7 +71,7 @@ rows) ===` tables; `/Quiet` leaves out the header. `json` is one object:
 | 4 | `AUTH_FAILED` | Login failed or credentials are missing |
 | 5 | `SQL_ERROR` | The server returned an error (severity 11 or higher) |
 | 6 | `TIMEOUT` | Command or connect timeout |
-| 7 | `BLOCKED` | Refused by a safeguard or a missing confirmation |
+| 7 | `BLOCKED` | Refused by a safeguard or a confirmation that does not match |
 | 8 | `NOT_FOUND` | Connection, database or object does not exist |
 | 9 | `PERMISSION_DENIED` | The login lacks the required permission |
 | 10 | `PARTIAL` | Some batches succeeded and some failed |

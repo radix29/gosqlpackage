@@ -4,7 +4,7 @@ Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
 and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`)
-and W10 (`dac/load.go`) the same day. Next: W11, W12. Facts it rests on: `docs/format.md`.
+and W10 and W11 (`dac/load.go`, `dac/stage.go`) the same day. Next: W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -384,10 +384,14 @@ package decodes with row counts equal to `Origin.xml`.
   by gosmo's `PrepareBulkInsert`; identity, graph, temporal, `char` padding;
   **`KeepNulls` on**, or a NULL becomes the column's default; triggers off. Parts load at
   the same time, but the first of a table alone (`docs/format.md` § go-mssqldb bulk copy).
-  A table that needs W11 is refused with `errStaging` before a row is sent. Every load
+  A table that a bulk load cannot fill takes the way of W11. Every load
   leaves the constraints untrusted: W12 checks them again.
-- **W11 (M)** Staging path for `sql_variant` and foreign code pages, with
-  `IDENTITY_INSERT`.
+- **W11 (M)** Done. Staging path (`staging`) for `sql_variant` and foreign code pages, with
+  `IDENTITY_INSERT`: a file goes into a `#stage` table and on with `INSERT … SELECT`, in one
+  transaction. A `sql_variant` keeps type, precision, scale and collation. An `INSERT` checks
+  constraints, so they are off from `newTableLoader` to `finish`. W12 makes the loaders of
+  all tables before the first load, since switching off a foreign key locks the table it
+  refers to, and calls `finish` after the last.
 - **W12 (M)** `Import`: unknown elements refused before the database is created;
   schema, data, indexes, constraints re-checked `WITH CHECK` and left trusted as
   the model says; then the `AfterRows` batches; failure report; Azure options;

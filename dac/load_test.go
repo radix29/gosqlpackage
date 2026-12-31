@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -52,12 +51,16 @@ func loadTable(t *testing.T, p *dacpac.Package, m *model.Model, name string) (*m
 }
 
 // serverColumns answers the read of a table's columns as a server would that has the
-// table of the model, in code page 1252.
+// table of the model, in code page 1252 or that of the database, which is codePage[""].
 func serverColumns(t *testing.T, f *gosmotest.Fake, x *model.Index, table *model.Element, codePage map[string]int) {
 	t.Helper()
 	columns, err := dataColumns(x, table)
 	if err != nil {
 		t.Fatal(err)
+	}
+	database := 1252
+	if page, ok := codePage[""]; ok {
+		database = page
 	}
 	var rows [][]any
 	for _, c := range columns {
@@ -67,9 +70,9 @@ func serverColumns(t *testing.T, f *gosmotest.Fake, x *model.Index, table *model
 		}
 		page, ok := codePage[c.Name]
 		if !ok {
-			page = 1252
+			page = database
 		}
-		rows = append(rows, []any{c.Name, c.Type, length, c.Precision, c.Scale, page, 1252})
+		rows = append(rows, []any{c.Name, c.Type, length, c.Precision, c.Scale, page, database})
 	}
 	f.On("OBJECT_ID(@p1)", gosmotest.Rows(rows...))
 }
@@ -175,30 +178,171 @@ func TestLoadValues(t *testing.T) {
 	check(vectors[0], map[int]any{1: "[1,2,3]"})
 }
 
-// A table that a bulk load would panic on or load wrong is refused before a row is
-// sent, with all the columns that are the reason.
+// A table that a bulk load would panic on or load wrong goes through a staging table.
 func TestLoadNeedsStaging(t *testing.T) {
 	p, m := openPackage(t, "testdata/packages/17/types.bacpac")
 	x := m.Index()
 	for name, c := range map[string]struct {
 		pages map[string]int
-		want  []string
+		want  bool
 	}{
-		"[dbo].[Variants]":  {nil, []string{"[v]", "[vr]"}},
-		"[dbo].[CodePages]": {map[string]int{"ja": 932, "jan": 932, "ru": 1251, "rum": 1251}, []string{"[ja]", "[jan]", "[ru]", "[rum]"}},
-		"[dbo].[Utf8]":      {map[string]int{"c": 65001, "v": 65001}, nil},
+		"[dbo].[Variants]":  {nil, true},
+		"[dbo].[CodePages]": {map[string]int{"ru": 1251}, true},
+		"[dbo].[Heap]":      {map[string]int{"": 1361}, true}, // gosmo has no encoder for it
+		"[dbo].[Texts]":     {nil, false},
+		"[dbo].[Utf8]":      {map[string]int{"c": 65001, "v": 65001}, false},
 	} {
 		f := gosmotest.New(t)
+		f.On("CnstIsDisabled", gosmotest.Rows())
 		e, data := loadTable(t, p, m, name)
 		serverColumns(t, f, x, e, c.pages)
-		_, err := newTableLoader(t.Context(), f.Server().DatabaseRef("d"), x, e, data)
-		if errors.Is(err, errStaging) != (c.want != nil) {
-			t.Errorf("%s: %v", name, err)
+		l, err := newTableLoader(t.Context(), f.Server().DatabaseRef("d"), x, e, data)
+		if err != nil {
+			t.Fatal(err)
 		}
-		for _, w := range c.want {
-			if !strings.Contains(fmt.Sprint(err), w) {
-				t.Errorf("%s: %v does not name %s", name, err, w)
+		if (l.stage != nil) != c.want {
+			t.Errorf("%s: staged %v", name, l.stage != nil)
+		}
+	}
+}
+
+// stagedLoad loads a table of the types package through a staging table, with at most
+// kinds of sql_variant in an INSERT, and gives what the server got of the load.
+func stagedLoad(t *testing.T, name string, pages map[string]int, kinds int) (*gosmotest.Fake, *tableLoader, []gosmotest.Query, error) {
+	t.Helper()
+	p, m := openPackage(t, "testdata/packages/17/types.bacpac")
+	f := gosmotest.New(t)
+	f.On("CnstIsDisabled", gosmotest.Rows([]any{"a]b"}, []any{"c"}))
+	f.On("fn_helpcollations", gosmotest.Rows([]any{"Some_Collation", 1252, "Windows", 1252}))
+	f.On("FROM tempdb.sys.columns", gosmotest.Rows())
+	f.OnFunc(func(q gosmotest.Query) bool {
+		for i, v := range q.Args { // valid until the next row
+			if b, ok := v.([]byte); ok {
+				q.Args[i] = bytes.Clone(b)
 			}
+		}
+		return false
+	}, nil)
+	e, data := loadTable(t, p, m, name)
+	serverColumns(t, f, m.Index(), e, pages)
+	l, err := newTableLoader(t.Context(), f.Server().DatabaseRef("d"), m.Index(), e, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kinds > 0 {
+		l.stage.kinds = kinds
+	}
+	before := len(f.Queries())
+	_, err = l.load(t.Context(), data.Rows[0])
+	return f, l, f.Queries()[before:], err
+}
+
+func TestLoadStaged(t *testing.T) {
+	// The Fake reports no rows for the INSERT, so load ends with an error about their number.
+	texts := func(queries []gosmotest.Query, prefix string) (out []string) {
+		for _, q := range queries {
+			if strings.HasPrefix(q.Text, prefix) {
+				out = append(out, q.Text)
+			}
+		}
+		return out
+	}
+	f, l, sent, err := stagedLoad(t, "[dbo].[CodePages]", map[string]int{"ja": 932, "jan": 932, "ru": 1251, "rum": 1251}, 0)
+	if err == nil || !strings.Contains(err.Error(), "took 0 of 2 rows") {
+		t.Errorf("rows that the server did not take: %v", err)
+	}
+	if got := texts(sent, "CREATE TABLE"); len(got) != 1 || got[0] != "CREATE TABLE #gosqlpackage_stage (c0 int NULL, c1 nvarchar(8) NULL, c2 nvarchar(20) NULL, c3 nvarchar(20) NULL, c4 nvarchar(max) NULL, c5 nvarchar(20) NULL)" {
+		t.Errorf("the staging table: %s", got)
+	}
+	if got := texts(sent, "INSERT "); len(got) != 1 || got[0] != "INSERT [dbo].[CodePages] WITH (TABLOCKX) ([id], [ja], [jan], [ru], [rum], [bi]) SELECT c0, c1, c2, c3, c4, c5 FROM #gosqlpackage_stage" {
+		t.Errorf("the insert: %s", got)
+	}
+	if rows := texts(sent, "INSERTBULK"); len(rows) != 2 || !strings.Contains(rows[0], `"KeepNulls":true`) {
+		t.Errorf("the bulk load: %s", rows)
+	}
+	if len(texts(sent, "COMMIT")) != 1 || len(texts(sent, "SET IDENTITY_INSERT")) != 0 {
+		t.Errorf("sent: %v", sent)
+	}
+	for _, q := range sent {
+		if strings.HasPrefix(q.Text, "INSERTBULK") {
+			if b, _ := q.Arg(1).([]byte); !bytes.Equal(b, []byte{0xe5, 0x65, 0x2c, 0x67}) { // without the surplus spaces
+				t.Errorf("char is sent as % x", b)
+			}
+			break
+		}
+	}
+	if err := l.finish(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	all := f.Queries()
+	if off := texts(all, "ALTER TABLE"); len(off) != 2 || off[0] != "ALTER TABLE [dbo].[CodePages] NOCHECK CONSTRAINT [a]]b], [c]" || off[1] != "ALTER TABLE [dbo].[CodePages] WITH NOCHECK CHECK CONSTRAINT [a]]b], [c]" {
+		t.Errorf("the constraints: %s", off)
+	}
+
+	if _, _, sent, _ = stagedLoad(t, "[dbo].[Variants]", nil, 0); len(texts(sent, "INSERT ")) != 1 {
+		t.Errorf("one INSERT is enough: %s", texts(sent, "INSERT "))
+	}
+	insert := texts(sent, "INSERT ")[0]
+	for _, want := range []string{
+		"CONVERT(sql_variant, CONVERT(decimal(5,2), CONVERT(nvarchar(100), c1b)))", "CONVERT(sql_variant, CONVERT(real, c2f))",
+		"ISNULL(CONVERT(char(5), NULL) COLLATE Some_Collation, c1b)", "CONVERT(nvarchar(3), c2b) COLLATE Some_Collation",
+		"CONVERT(binary(4), c1b)", "CONVERT(time(3), CONVERT(nvarchar(100), c2b))",
+	} {
+		if !strings.Contains(insert, want) {
+			t.Errorf("no %s in %s", want, insert)
+		}
+	}
+	// Every INSERT has at most five branches, and the rows are all there, in order.
+	_, _, sent, _ = stagedLoad(t, "[dbo].[Variants]", nil, 5)
+	inserts := texts(sent, "INSERT ")
+	if len(inserts) < 5 || len(inserts) != len(texts(sent, "TRUNCATE")) {
+		t.Errorf("%d INSERTs", len(inserts))
+	}
+	for _, q := range inserts {
+		if n := strings.Count(q, "CONVERT(sql_variant"); n < 1 || n > 5 {
+			t.Errorf("%d branches in %s", n, q)
+		}
+	}
+	id := int64(0)
+	for _, q := range sent {
+		if strings.HasPrefix(q.Text, "INSERTBULK") {
+			if id++; q.Arg(0) != id {
+				t.Errorf("row %d is %v", id, q.Args)
+			}
+		}
+	}
+	if id != 14 {
+		t.Errorf("%d rows", id)
+	}
+}
+
+// A load that is cancelled while the server works does not commit.
+func TestLoadStagedCancelled(t *testing.T) {
+	p, m := openPackage(t, "testdata/packages/17/types.bacpac")
+	f := gosmotest.New(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.On("CnstIsDisabled", gosmotest.Rows())
+	f.On("FROM tempdb.sys.columns", gosmotest.Rows())
+	f.On("fn_helpcollations", gosmotest.Rows([]any{"Some_Collation", 1252, "Windows", 1252}))
+	f.OnFunc(func(q gosmotest.Query) bool {
+		if strings.HasPrefix(q.Text, "INSERT [") {
+			cancel()
+			return true
+		}
+		return false
+	}, gosmotest.Hold(nil, gosmotest.Rows()))
+	e, data := loadTable(t, p, m, "[dbo].[Variants]")
+	serverColumns(t, f, m.Index(), e, nil)
+	l, err := newTableLoader(t.Context(), f.Server().DatabaseRef("d"), m.Index(), e, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := l.load(ctx, data.Rows[0]); n != 0 || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), data.Rows[0].Name) {
+		t.Errorf("cancelled: %d, %v", n, err)
+	}
+	for _, q := range f.Queries() {
+		if strings.HasPrefix(q.Text, "COMMIT") {
+			t.Error("it commits")
 		}
 	}
 }

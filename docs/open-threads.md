@@ -7,7 +7,7 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 - Bulk load cannot send a character outside the database code page to a varchar
   column whose code page has it (`makeDecl` writes no COLLATE); needs an
-  upstream PR. W11 stages such tables meanwhile.
+  upstream PR. `dac/stage.go` takes such tables another way meanwhile.
 - CLR user-defined type columns other than hierarchyid/geometry/geography panic
   in `ColumnTypeLength` (microsoft/go-mssqldb#364).
 
@@ -36,8 +36,9 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 ## Import
 
-- A table whose only stored columns are `rowversion` is refused by the loader, since a bulk
-  load needs a column: `INSERT … DEFAULT VALUES` for each row would do (W11).
+- A `varchar` with a byte that its code page leaves undefined, such as 0x81 in 1252, stops
+  the bulk load of its table: `BulkColumn.Converter` of gosmo refuses U+0081, which SQL
+  Server takes. The encoder there should map these as Windows does.
 
 ## Publish
 

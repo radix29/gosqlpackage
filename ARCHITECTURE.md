@@ -89,8 +89,8 @@ marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` mar
 
 A `tableLoader` (`dac/load.go`) loads the files of rows of one table with gosmo's bulk load,
 each file one transaction, several at a time. It runs between the batches before the rows
-and the `AfterRows` ones, and refuses with `errStaging` a table that go-mssqldb would load
-wrong. Import will be the first to use it.
+and the `AfterRows` ones. The rows of a table that go-mssqldb would load wrong go through a
+temporary table (`staging`, `dac/stage.go`), with the constraints off until `finish`. Import will be the first to use it.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every
 row, every other part to its end. It lists the damage it finds, what of the model is

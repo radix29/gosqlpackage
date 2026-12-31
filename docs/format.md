@@ -388,7 +388,18 @@ the corpus and writes the same bytes again.
   `3A` smalldatetime, `AF` char, `A7` varchar, `EF` nchar, `E7` nvarchar
   (5-byte collation, 2-byte length: the value's own, not the declared one),
   `AD` binary, `A5` varbinary (2-byte
-  length), `24` uniqueidentifier. Text here **is** in its own code page. [O]
+  length), `24` uniqueidentifier. [O]
+- **`char` and `varchar` in a `sql_variant` are bytes in the Windows code page of the
+  collation's locale**, not in that of the collation. `é` of `SQL_Latin1_General_CP850_BIN2`
+  is `E9`, not `82`, and Import reads it so. What that page lacks is lost at export: `М` of
+  `SQL_Latin1_General_CP1251_CI_AS` is `?`. [O]
+  - All of traditional Chinese (950) is written in 936. Serbian, Bosnian and Azeri Cyrillic
+    get a page without Cyrillic. The same on Linux (170.4.83.3) and Windows (162.5.57.1). [O]
+  - Kazakh and Georgian are UTF-8 on Linux and lost (`?`) or 1252 on Windows. [O]
+  - Collations with and without `_SC` or `_VSS` have the same five bytes. [O]
+  - Export fails when a value has an `_SC` or version 140 collation: "The given key … was
+    not present in the dictionary". [O] `_UTF8` was not tried.
+  - Half a surrogate pair in an `nvarchar` becomes U+FFFD. [O]
 
 ### Which columns are present
 
@@ -550,6 +561,20 @@ The driver decodes `nvarchar` through Go strings, so an unpaired surrogate
 would be lost on read; `CAST(… AS varbinary(max))` returns the exact bytes the
 BCP file wants. [I]
 
+A temporary table takes the bytes of its `varchar` in the code page of tempdb, not of the
+session's database. [O]
+
+## `sql_variant` through T-SQL
+
+Seen on 2016, 2017 and 2025 while building `dac/stage.go`. [O]
+
+- `CONVERT(varchar(n), 0x…)` reads the bytes in the code page of the database.
+  `ISNULL(CONVERT(varchar(n), NULL) COLLATE X, 0x…)` reads them in that of X.
+- A float written with 17 digits comes back as another float for about one in 10,000, all
+  seen between 1E16 and 1E18, and a denormal as 0.
+- The five bytes of a collation are only in `tdscollation` of `sys.syscolumns`.
+- `INSERT` takes `$node_id`, `$from_id` and `$to_id`, not in brackets.
+
 ## Other implementations
 
 | Project | Language, license | Covers | Wrong or missing |
@@ -575,7 +600,8 @@ Checked against the source on 2026-12-31.
 | Dependency order | `orderObjects`, `readOrderEdges` (unexported) | works on live catalog keys; needs a form that takes a model |
 | DDL text | `Scripter`, `ScriptDatabaseObjectList` | reads the server as it writes; cannot script from a file. Useful as a cross-check of the new generator |
 | Bulk load | `Database.BulkInsert`, `PrepareBulkInsert` for many loads into one table: streaming, exact value checks | one batch per call; the two driver gaps above |
-| `sql_variant` text | `variantExprs`, `variantLiteral` (unexported) | reusable for the staging path |
+| `sql_variant` text | `variantExprs`, `variantLiteral` (unexported) | for scripts; the staging path has its own |
+| A session across calls | `Database.InSession`, and `BulkInsertOn` for its temporary tables | none |
 | Lexer | `tsql.Spans` | finds literals, comments, names; no grammar |
 | Quoting, version gates, retry, script capture | yes | none |
 | Packages, model, comparison, deployment plan | none | all new |

@@ -165,15 +165,19 @@ func TestReadPasswords(t *testing.T) {
 }
 
 func TestSecrets(t *testing.T) {
-	r, err := Read([]string{"/a:Publish", "/sf:x.dacpac", "/tcs:Server=s;PWD = hunter2", "/at:tok", "/p:CommandTimeout=5", "/v:Key=hunter2", "/v:key=other"}, Env{})
+	r, err := Read([]string{"/a:Publish", "/sf:x.dacpac", "/tcs:Server=s;UID=u;PWD = hunter2", "/p:CommandTimeout=5", "/v:Key=hunter2", "/v:key=other"}, Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(r.Secrets, []string{"TargetConnectionString", "AccessToken"}) {
+	if !slices.Equal(r.Secrets, []string{"TargetConnectionString"}) {
 		t.Errorf("secrets: %v", r.Secrets)
 	}
 	if len(r.Warnings) != 1 || r.Variables[0].Value != "hunter2" {
 		t.Errorf("a variable given twice: %v, %v", r.Variables, r.Warnings)
+	}
+	r, err = Read([]string{"/a:Publish", "/tcs:Server=s", "/at:tok"}, Env{})
+	if err != nil || !slices.Equal(r.Secrets, []string{"AccessToken"}) {
+		t.Errorf("%v: secrets %v", err, r.Secrets)
 	}
 	r, err = Read([]string{"/a:Publish", "/tcs:Server=s;Trusted_Connection=yes", "/tmss:5", "/p:Storage=File"}, Env{})
 	if err != nil || len(r.Secrets) != 0 || len(r.Warnings) != 2 {

@@ -2,10 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -19,12 +18,6 @@ import (
 // process exit code.
 func Main(ctx context.Context, argv []string, env Env, stdout, stderr io.Writer) int {
 	req, err := Read(argv, env)
-	// The libraries log.Printf, and log's default is stderr.
-	if req.Diagnostics() {
-		log.SetOutput(stderr)
-	} else {
-		log.SetOutput(io.Discard)
-	}
 	o := output.Options{Format: req.Format(), Quiet: req.Quiet()}
 	for _, name := range req.Secrets {
 		hint := ""
@@ -54,33 +47,41 @@ func Main(ctx context.Context, argv []string, env Env, stdout, stderr io.Writer)
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
 		context.AfterFunc(ctx, stop)
+		var d *diagnostics
+		if d, err = req.startLog(stderr); err != nil {
+			break
+		}
+		defer d.close()
 		var got *output.Result
-		if got, err = call(ctx, req, stderr, Run); got != nil {
+		if got, err = call(ctx, req, d.w, Run); got != nil {
 			res = got
 		}
-		if errors.Is(err, context.Canceled) {
-			err = output.NewError(output.CodeCancelled, "cancelled", "")
+		if err != nil {
+			if ctx.Err() != nil { // whatever the driver made of it
+				err = ctx.Err()
+			}
+			e := failure(err)
+			d.failed(e)
+			err = e
 		}
+		slog.Info("finished", "elapsed", time.Since(start))
 	}
 	res.Command = req.Action.String()
 	res.Duration = time.Since(start)
 	if err != nil {
-		e, ok := errors.AsType[*output.Error](err)
-		if !ok {
-			e = output.NewError(output.CodeGeneralError, err.Error(), "")
-		}
-		res.Errors = append(res.Errors, e)
+		res.Errors = append(res.Errors, failure(err))
 	}
 	return render(res, o, stdout, stderr)
 }
 
-// call is run with a panic turned into an error.
-func call(ctx context.Context, r *Request, stderr io.Writer, run handler) (res *output.Result, err error) {
+// call is run with a panic turned into an error, its stack in the diagnostic log; w is
+// nil when there is none.
+func call(ctx context.Context, r *Request, w io.Writer, run handler) (res *output.Result, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			hint := "Re-run with /Diagnostics:True for the stack trace."
-			if r.Diagnostics() {
-				fmt.Fprintf(stderr, "panic: %v\n%s", p, debug.Stack())
+			if w != nil {
+				fmt.Fprintf(w, "panic: %v\n%s", p, debug.Stack())
 				hint = ""
 			}
 			res, err = nil, output.NewError(output.CodeGeneralError, fmt.Sprintf("internal error: %v", p), hint)

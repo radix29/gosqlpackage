@@ -4,7 +4,9 @@
 cmd/gosqlpackage     main: hands the process's streams to internal/cli
 internal/cli         the reader of Microsoft's command line (read.go) over its
                      tables of parameters and properties (params.go,
-                     properties.go), help, Main (cli.go) and the actions
+                     properties.go), help, Main (cli.go), connections
+                     (connection.go, connstring.go), the codes of errors
+                     (failure.go), the diagnostic log and the actions
 internal/output      result, error codes, the text and JSON renderers
 internal/version     build version
 dac/…                the engine, public: see below
@@ -15,8 +17,13 @@ the action under a context that Ctrl+C cancels, and renders what it answers; an
 action never writes to stdout. An action is a row in `actions` (params.go),
 whose `run` is nil until it is built.
 
+An action that needs a server takes it from `Request.database("Source")` and opens it with
+`connection.open`. Each statement runs under `Request.timeouts.statement` or `longStatement`.
+It returns errors as they are, and `failure` gives them their code. It logs with `slog`, any
+name as an `objectName`, never in the text.
+
 `dac` imports gosmo (`tsql` and `deporder` today) and gokit. `internal` is the
-program; nothing in `dac` imports it.
+program, which connects with gosmo; nothing in `dac` imports it.
 
 ## Data-tier packages (`dac`, `dac/dacpac`, `dac/model`, `dac/bcp`, `dac/ddl`)
 

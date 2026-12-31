@@ -129,6 +129,8 @@ var encryptValues = []string{"Optional", "Mandatory", "Strict", "True", "False"}
 const (
 	paramAction       = "Action"
 	paramDiagnostics  = "Diagnostics"
+	paramLogFile      = "DiagnosticsFile"
+	paramLogLevel     = "DiagnosticsLevel"
 	paramOutputFormat = "OutputFormat"
 	paramProperties   = "Properties"
 	paramQuiet        = "Quiet"
@@ -166,7 +168,7 @@ var parameters = []parameter{
 	{name: "TargetTrustServerCertificate", short: "ttsc", actions: outDB, kind: boolean, help: "Do not validate the certificate of the target server"},
 	{name: "TargetHostNameInCertificate", short: "thnic", actions: outDB, help: "Host name the target server's certificate must name"},
 	{name: "AccessToken", short: "at", actions: allDB, secret: true, help: "Microsoft Entra access token"},
-	{name: "TenantId", short: "tid", actions: allDB, help: "Microsoft Entra tenant"},
+	{name: "TenantId", short: "tid", actions: allDB, help: "Microsoft Entra tenant, for a connection string with such a sign-in"},
 	{name: "UniversalAuthentication", short: "ua", actions: allDB, kind: boolean, support: later, help: "Interactive sign-in"},
 	{name: paramProperties, short: "p", actions: allProps | Compare, repeat: true, help: "A property of the action, as Name=Value"},
 	{name: paramVariables, short: "v", actions: deploys, repeat: true, help: "A SQLCMD variable, as Name=Value"},
@@ -181,9 +183,9 @@ var parameters = []parameter{
 	{name: "MaxParallelism", short: "mp", actions: allDB, kind: integer, help: "How many things to do at once (default 8)"},
 	{name: paramOutputFormat, actions: all, kind: choice, values: []string{"text", "json"}, help: "Format of the answer (default text)"},
 	{name: paramQuiet, short: "q", actions: all, kind: boolean, help: "Leave out the header of a text answer"},
-	{name: paramDiagnostics, short: "d", actions: all, kind: boolean, help: "Diagnostic logging to stderr"},
-	{name: "DiagnosticsFile", short: "df", actions: allDB, help: "Write the diagnostic log to this file"},
-	{name: "DiagnosticsLevel", short: "dl", actions: allDB, kind: choice, values: []string{"None", "Off", "Critical", "Error", "Warning", "Information", "Verbose"}, help: "What the diagnostic log has"},
+	{name: paramDiagnostics, short: "d", actions: all, kind: boolean, help: "Diagnostic log on stderr"},
+	{name: paramLogFile, short: "df", actions: allDB, help: "Append the diagnostic log to this file"},
+	{name: paramLogLevel, short: "dl", actions: allDB, kind: choice, values: []string{"None", "Off", "Critical", "Error", "Warning", "Information", "Verbose"}, help: "The least of what the diagnostic log has (default Verbose)"},
 	{name: "DiagnosticsPackageFile", short: "dpf", actions: Publish | Import, support: never, help: "Microsoft's support package"},
 	{name: "AzureCloudConfig", short: "acc", actions: allDB, support: later, help: "Endpoints of a sovereign cloud"},
 	{name: "AzureKeyVaultAuthMethod", short: "akv", actions: Publish, support: later, help: "Sign-in to Azure Key Vault"},

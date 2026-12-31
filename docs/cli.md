@@ -33,6 +33,36 @@ refused (exit 2) until their step of `docs/plan.md`.
   message shows one, nor the text after one that was cut at a space. The password
   from a variable or from the first line of stdin is the better way.
 
+## Connecting
+
+The rules for the actions that need a server; none of them runs yet.
+
+- **Sign-in.** `/SourceUser:` with a password is a SQL Server login. Without a user it is
+  Windows authentication: that of the session on Windows, Kerberos (`kinit`) elsewhere.
+  `/AccessToken:` is for Microsoft Entra, and not beside a login.
+- **Encryption** is on by default and the certificate is checked, as with Microsoft's:
+  `/SourceTrustServerCertificate:True` for a self-signed one, `/SourceEncryptConnection:Optional`
+  for none beyond the login.
+- **A connection string** is one of Microsoft.Data.SqlClient: its keywords and synonyms,
+  quotes, the last of a keyword given twice. Those of its pool and retries are ignored,
+  the language of the session and `Column Encryption Setting` too, with a warning; a
+  database file and a user instance are refused. `Authentication=` takes SQL Password and
+  the Active Directory methods Default, Integrated, Password, Service Principal and Managed
+  Identity; `/TenantId:` goes with those, where Microsoft's wants `/UniversalAuthentication:`.
+- **Timeouts**, in seconds: `/SourceTimeout:` to connect (15; 0 is no limit),
+  `/p:CommandTimeout=` (60), `/p:LongRunningCommandTimeout=` (0, no limit),
+  `/p:DatabaseLockTimeout=` (60; negative is no limit). A failed connection is not tried again,
+  where Microsoft's goes on for minutes.
+
+## Diagnostics
+
+`/Diagnostics:True` logs to stderr, `/DiagnosticsFile:` appends to a file, for the actions
+that connect; both may be given. `/DiagnosticsLevel:` is the least of what is logged; `None`
+is everything, as with Microsoft's, and `Off` nothing. Secrets are masked, and of a SQLCMD
+variable there is only the name. With `/p:HashObjectNamesInLogs=True` names and paths are
+hashes, which differ from run to run, and an error is only its code. The answer and the
+errors on stderr still have the names.
+
 ## Inspect
 
 `gosqlpackage /Action:Inspect /SourceFile:<file>`: a DACPAC or BACPAC, offline.

@@ -38,6 +38,9 @@ type Request struct {
 	Secrets  []string
 	Warnings []string
 
+	connections map[string]*connection // by side; none for a side that is no database
+	timeouts    timeouts
+
 	values map[string]string // the other parameters, by name
 	seen   []string          // their names, in the order given
 }
@@ -51,6 +54,19 @@ func (r *Request) Value(name string) string { return r.values[name] }
 
 // Is reports whether a switch is on.
 func (r *Request) Is(name string) bool { return r.values[name] == "True" }
+
+// property is the value of a /p: that is given once at most, or its default.
+func (r *Request) property(name string) string {
+	for _, s := range r.Properties {
+		if s.Name == name {
+			return s.Value
+		}
+	}
+	if p := findProperty(r.Action, name); p != nil {
+		return p.def
+	}
+	return ""
+}
 
 // Format is /OutputFormat. It is known also when the command line has an error
 // elsewhere, so that the error can be given in it.
@@ -109,7 +125,7 @@ func Read(argv []string, env Env) (*Request, error) {
 			return r, err
 		}
 	}
-	return r, nil
+	return r, r.connect()
 }
 
 // --- Words ------------------------------------------------------------------

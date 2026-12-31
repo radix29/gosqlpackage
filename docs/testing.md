@@ -21,6 +21,8 @@ Commands: `CLAUDE.md` § Build & verify.
 
 `dac/testdata/README.md`. Live tests need `-tags livedb` and `-livedb '<dsn>'`.
 
+- A change to connections or error codes runs
+  `go test -tags livedb ./internal/cli -run TestLive` on every version.
 - A field of a `dac/model` view is a name seen in a package: add what writes it
   to `dac/testdata/corpus` first, then run
   `go test -tags livedb ./dac/model -run TestLiveDefaults`.

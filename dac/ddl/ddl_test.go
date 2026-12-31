@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -675,42 +674,22 @@ func TestModuleRefusals(t *testing.T) {
 // What reads a temporal table waits for its period, and what is on or reads that waits
 // too; a procedure without FOR SYSTEM_TIME does not.
 func TestLateModules(t *testing.T) {
-	ref := func(names ...string) (out []model.Entry) {
-		for _, n := range names {
-			out = append(out, model.Entry{Reference: &model.Reference{Name: n}})
-		}
-		return out
-	}
-	module := func(typ, name, dependencies, text string, on ...string) *model.Element {
-		script := "BodyScript"
-		if typ == "SqlView" {
-			script = "QueryScript"
-		}
-		return &model.Element{
-			Type: typ, Name: name,
-			Properties:    []model.Property{{Name: script, Value: text}},
-			Relationships: []model.Relationship{{Name: dependencies, Entries: ref(on...)}},
-			Annotations: []*model.Annotation{{Type: "SysCommentsObjectAnnotation", Properties: []model.Property{
-				{Name: "Length", Value: strconv.Itoa(len(text))}, {Name: "StartLine", Value: "1"}, {Name: "StartColumn", Value: "1"},
-				{Name: "HeaderContents", Value: ""}}}},
-		}
-	}
 	m := corpusModel(t, "17/schema")
 	m.Elements = append(m.Elements,
-		module("SqlView", "[dbo].[OnTop]", "QueryDependencies", "x", "[dbo].[Direct]"),
-		module("SqlView", "[dbo].[Direct]", "QueryDependencies", "x", "[dbo].[Temporal].[id]"),
-		module("SqlView", "[dbo].[Other]", "QueryDependencies", "x", "[dbo].[Trust]"),
-		module("SqlView", "[dbo].[History]", "QueryDependencies", "x", "[hist].[Temporal]"),
-		module("SqlInlineTableValuedFunction", "[dbo].[BySynonym]", "BodyDependencies", "x", "[dbo].[Alias]"),
-		module("SqlProcedure", "[dbo].[Now]", "BodyDependencies", "x", "[dbo].[Temporal]"),
-		module("SqlProcedure", "[dbo].[Then]", "BodyDependencies", "for system_time all", "[dbo].[Temporal]"),
-		module("SqlView", "[dbo].[Changes]", "QueryDependencies", "changetable(changes sales.Customer, 0)", "[sales].[Customer]"),
-		module("SqlProcedure", "[dbo].[NoChanges]", "BodyDependencies", "x", "[sales].[Customer]"),
-		module("SqlScalarFunction", "[dbo].[Loop1]", "BodyDependencies", "x", "[dbo].[Loop2]", "[dbo].[Then]"),
-		module("SqlScalarFunction", "[dbo].[Loop2]", "BodyDependencies", "x", "[dbo].[Loop1]"),
-		&model.Element{Type: "SqlSynonym", Name: "[dbo].[Alias]", Relationships: []model.Relationship{{Name: "ForObject", Entries: ref("[dbo].[Temporal]")}}},
+		testModule("SqlView", "[dbo].[OnTop]", "x", "[dbo].[Direct]"),
+		testModule("SqlView", "[dbo].[Direct]", "x", "[dbo].[Temporal].[id]"),
+		testModule("SqlView", "[dbo].[Other]", "x", "[dbo].[Trust]"),
+		testModule("SqlView", "[dbo].[History]", "x", "[hist].[Temporal]"),
+		testModule("SqlInlineTableValuedFunction", "[dbo].[BySynonym]", "x", "[dbo].[Alias]"),
+		testModule("SqlProcedure", "[dbo].[Now]", "x", "[dbo].[Temporal]"),
+		testModule("SqlProcedure", "[dbo].[Then]", "for system_time all", "[dbo].[Temporal]"),
+		testModule("SqlView", "[dbo].[Changes]", "changetable(changes sales.Customer, 0)", "[sales].[Customer]"),
+		testModule("SqlProcedure", "[dbo].[NoChanges]", "x", "[sales].[Customer]"),
+		testModule("SqlScalarFunction", "[dbo].[Loop1]", "x", "[dbo].[Loop2]", "[dbo].[Then]"),
+		testModule("SqlScalarFunction", "[dbo].[Loop2]", "x", "[dbo].[Loop1]"),
+		&model.Element{Type: "SqlSynonym", Name: "[dbo].[Alias]", Relationships: []model.Relationship{{Name: "ForObject", Entries: refs("[dbo].[Temporal]")}}},
 		&model.Element{Type: "SqlStatistic", Name: "[dbo].[OnTop].[st]", Relationships: []model.Relationship{
-			{Name: "Subject", Entries: ref("[dbo].[OnTop]")}, {Name: "Columns", Entries: ref("[dbo].[OnTop].[id]")}}},
+			{Name: "Subject", Entries: refs("[dbo].[OnTop]")}, {Name: "Columns", Entries: refs("[dbo].[OnTop].[id]")}}},
 	)
 	g := New(m, model.Platform{})
 	var got []string

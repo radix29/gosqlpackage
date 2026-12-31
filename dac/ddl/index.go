@@ -82,7 +82,8 @@ func (b *builder) tableIndex(x model.TableIndex) {
 
 func (b *builder) disable(table, index string, is bool) {
 	if is {
-		b.add("ALTER INDEX " + b.quotedLast(index) + " ON " + table + " DISABLE;").AfterRows = true
+		s := b.add("ALTER INDEX " + b.quotedLast(index) + " ON " + table + " DISABLE;")
+		s.AfterRows, s.disables = true, true
 	}
 }
 

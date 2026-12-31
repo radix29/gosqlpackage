@@ -27,7 +27,9 @@ Commands: `CLAUDE.md` § Build & verify.
 - A change to `dac/ddl` runs `go test -tags livedb ./dac/ddl -run TestLiveCreate`
   on every version: Microsoft's sqlpackage reads back what was created. What the
   corpus lacks goes into `dac/ddl/testdata/extra.sql`, for options, principals,
-  permissions and extended properties into `database.sql` there.
+  permissions and extended properties into `database.sql` there, for objects that need
+  each other into `order.sql`. A statement that the server refuses at first fails the test,
+  but for the `blind_` cases, whose packages have no dependencies.
 
 ## Fuzzing
 

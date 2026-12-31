@@ -96,8 +96,9 @@ func isTemporal(e *model.Element) bool {
 // CHANGETABLE are refused before, and a view or an inline function with SELECT * would
 // get the hidden columns too, without a word. What reads such a module is among them.
 //
-// It rests on the dependencies in the file.
-func lateModules(m *model.Model, index *model.Index) map[*model.Element]bool {
+// A check or default constraint that calls one is among them too; a computed column
+// cannot be, and CreateAll refuses its table.
+func (g *Generator) lateModules(m *model.Model) map[*model.Element]bool {
 	late := map[*model.Element]bool{}
 	readers := map[*model.Element][]*model.Element{}
 	var next []*model.Element
@@ -110,19 +111,16 @@ func lateModules(m *model.Model, index *model.Index) map[*model.Element]bool {
 			all = true
 		case "SqlProcedure", "SqlScalarFunction", "SqlMultiStatementTableValuedFunction":
 			all = strings.Contains(text, "SYSTEM_TIME")
+		case "SqlCheckConstraint", "SqlDefaultConstraint":
 		default:
 			continue
 		}
 		changes := strings.Contains(text, "CHANGETABLE")
-		for _, r := range []string{"QueryDependencies", "BodyDependencies"} {
-			for _, n := range e.Relationship(r) {
-				for _, x := range readObject(index, n) {
-					readers[x] = append(readers[x], e)
-					if !late[e] && (all && isTemporal(x) || changes && isTrue(x, "IsChangeTrackingOn")) {
-						late[e] = true
-						next = append(next, e)
-					}
-				}
+		for _, x := range g.reads(e) {
+			readers[x] = append(readers[x], e)
+			if !late[e] && (all && isTemporal(x) || changes && isTrue(x, "IsChangeTrackingOn")) {
+				late[e] = true
+				next = append(next, e)
 			}
 		}
 	}
@@ -139,27 +137,14 @@ func lateModules(m *model.Model, index *model.Index) map[*model.Element]bool {
 	return late
 }
 
-// readObject is the object that a dependency is on, or the one behind a synonym. A
-// dependency on a column is one on its table.
-func readObject(index *model.Index, n model.Entry) []*model.Element {
-	if n.Reference == nil || n.Reference.External != "" {
-		return nil
-	}
-	p, err := model.SplitName(n.Reference.Name)
-	if err != nil || len(p) < 2 {
-		return nil
-	}
-	var out []*model.Element
-	for _, e := range index.Named(model.JoinName(p[:2]...)) {
-		if e.Type != "SqlSynonym" {
-			out = append(out, e)
-			continue
+// reads is the objects that a module or an expression depends on, those behind a synonym
+// too.
+func (g *Generator) reads(e *model.Element) []*model.Element {
+	out := g.named(e)
+	g.references(e, func(relationship string, n model.Entry) {
+		if isDependency(relationship) {
+			out = append(out, g.targets(relationship, n)...)
 		}
-		for _, f := range e.Relationship("ForObject") {
-			if f.Reference != nil {
-				out = append(out, index.Find(*f.Reference)...)
-			}
-		}
-	}
+	})
 	return out
 }

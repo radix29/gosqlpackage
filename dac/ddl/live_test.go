@@ -107,24 +107,24 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "extra", "database", "shop",
+		for _, name := range []string{"schema", "options", "types", "names", "extra", "database", "order", "shop", "blind_order", "blind_schema",
 			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				switch name {
-				case "extra", "database":
+				case "extra", "database", "order":
 					source := "gosmo_ddl_" + name + "_source"
-					batches, err := oracle.CorpusBatches("testdata/"+name+".sql", s.major)
-					if err != nil {
+					s.create(t, name, source)
+					s.roundTrip(t, name, s.extract(t, source))
+				case "blind_order":
+					s.create(t, "order", "gosmo_ddl_blind_source")
+					file := filepath.Join(t.TempDir(), "order.dacpac")
+					if err := s.tool.Extract(t.Context(), s.Server, "gosmo_ddl_blind_source", file); err != nil {
 						t.Fatal(err)
 					}
-					c := s.session(t, source, "")
-					for _, b := range batches {
-						if _, err := c.ExecContext(t.Context(), b); err != nil {
-							t.Fatalf("%v\n%s", err, b)
-						}
-					}
-					s.roundTrip(t, name, s.extract(t, source))
+					s.blind(t, file)
+				case "blind_schema":
+					s.blind(t, fmt.Sprintf("../testdata/packages/%d/schema.dacpac", s.major))
 				case "shop":
 					s.shop(t)
 				case "e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables":
@@ -138,6 +138,32 @@ func TestLiveCreate(t *testing.T) {
 			})
 		}
 	})
+}
+
+// create makes database from a source in testdata.
+func (s *liveServer) create(t *testing.T, name, database string) {
+	t.Helper()
+	batches, err := oracle.CorpusBatches("testdata/"+name+".sql", s.major)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.session(t, database, "")
+	for _, b := range batches {
+		if _, err := c.ExecContext(t.Context(), b); err != nil {
+			t.Fatalf("%v\n%s", err, b)
+		}
+	}
+}
+
+// blind creates the objects of a package without dependencies, so that the names in the
+// texts give the order and what fails is tried again. They are the same objects.
+func (s *liveServer) blind(t *testing.T, file string) {
+	t.Helper()
+	m, blind := readPackage(t, file), readPackage(t, file)
+	keepWritten(t, m)
+	keepWritten(t, blind)
+	dropDependencies(blind.Elements)
+	s.compare(t, "blind_"+strings.TrimSuffix(filepath.Base(file), ".dacpac"), blind, m)
 }
 
 // dropLogins drops at the end of t the logins of m that the server does not have yet.
@@ -165,101 +191,68 @@ func (s *liveServer) dropLogins(t *testing.T, m *model.Model) {
 	}
 }
 
-// build creates in c the objects of m, in the order that Create asks for. It runs rows
-// before the batches that are for after them.
-func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, rows ...string) {
+// build creates in c the objects of m that the generator writes, and runs rows before
+// the batches that are for after them. guessed tells that the order rests on the names in
+// the texts, when a statement may fail at first.
+func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, guessed bool, rows ...string) {
 	t.Helper()
 	g := New(m, model.Platform{Major: s.major})
 	s.dropLogins(t, m)
-	var filegroups, options, pending, tables, late, permissions, onColumns, last [][]Statement
+	var elements []*model.Element
 	for _, e := range m.Elements {
-		if !slices.Contains(written, e.Type) {
-			continue
-		}
-		out, err := g.Create(e)
-		if err != nil {
-			t.Error(err)
-		}
-		if e.Type == "SqlSequence" {
-			more, err := g.Advance(e)
-			if err != nil {
-				t.Error(err)
-			}
-			out = append(out, more...)
-		}
-		i := slices.IndexFunc(out, func(x Statement) bool { return x.AfterRows })
-		if i >= 0 {
-			after := out[i:]
-			out = out[:i]
-			if j := slices.IndexFunc(after, func(x Statement) bool { return x.Last }); j >= 0 {
-				after, last = after[:j], append(last, after[j:])
-			}
-			switch {
-			case e.Type == "SqlTable":
-				tables = append(tables, after)
-			case e.Type == "SqlPermissionStatement" && strings.Contains(after[0].SQL, "] ("):
-				onColumns = append(onColumns, after)
-			case e.Type == "SqlPermissionStatement" || e.Type == "SqlExtendedProperty":
-				permissions = append(permissions, after)
-			default:
-				late = append(late, after)
-			}
-		}
-		switch e.Type {
-		case "SqlFilegroup":
-			filegroups = append(filegroups, out)
-		case "SqlDatabaseOptions":
-			options = append(options, out)
-		default:
-			pending = append(pending, out)
+		if slices.Contains(written, e.Type) {
+			elements = append(elements, e)
 		}
 	}
-	run := func(x Statement) error {
+	all, err := g.CreateAll(elements)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := 0
+	exec := func(ctx context.Context, x Statement) error {
 		onOff := map[bool]string{true: "ON", false: "OFF"}
-		if _, err := c.ExecContext(t.Context(), "SET QUOTED_IDENTIFIER "+onOff[x.Settings.QuotedIdentifiers]+"; SET ANSI_NULLS "+onOff[x.Settings.AnsiNulls]); err != nil {
+		if _, err := c.ExecContext(ctx, "SET QUOTED_IDENTIFIER "+onOff[x.Settings.QuotedIdentifiers]+"; SET ANSI_NULLS "+onOff[x.Settings.AnsiNulls]); err != nil {
 			return err
 		}
-		_, err := c.ExecContext(t.Context(), x.SQL)
-		return err
-	}
-	// The order is not the generator's business: what failed is tried again as
-	// long as something else succeeds.
-	runAll := func(pending [][]Statement) {
-		for progress := true; progress; {
-			progress = false
-			var errs []string
-			var left [][]Statement
-			for _, p := range pending {
-				for len(p) > 0 {
-					if err := run(p[0]); err != nil {
-						errs = append(errs, fmt.Sprintf("%v\n%s", err, p[0].SQL))
-						break
-					}
-					p, progress = p[1:], true
-				}
-				if len(p) > 0 {
-					left = append(left, p)
-				}
-			}
-			pending = left
-			if !progress && len(left) > 0 {
-				t.Fatalf("%d objects not created:\n%s", len(left), strings.Join(errs, "\n"))
+		_, err := c.ExecContext(ctx, x.SQL)
+		if err != nil {
+			again++
+			if !guessed {
+				t.Errorf("not in its place: %v\n%s", err, x.SQL)
 			}
 		}
+		return err
 	}
-	runAll(filegroups)
-	runAll(options)
-	runAll(pending)
+	after := slices.IndexFunc(all, func(x Statement) bool { return x.AfterRows })
+	if after < 0 {
+		after = len(all)
+	}
+	if err := Run(t.Context(), all[:after], exec); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range elements {
+		if e.Type != "SqlSequence" {
+			continue
+		}
+		out, err := g.Advance(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Run(t.Context(), out, exec); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, r := range rows {
 		if _, err := c.ExecContext(t.Context(), r); err != nil {
 			t.Fatalf("%v\n%s", err, r)
 		}
 	}
-	runAll(tables)
-	runAll(late)
-	runAll(permissions)
-	runAll(onColumns)
-	runAll(last)
+	if err := Run(t.Context(), all[after:], exec); err != nil {
+		t.Fatal(err)
+	}
+	if again > 0 {
+		t.Logf("%d of %d statements failed at first", again, len(all))
+	}
 }
 
 // The rows of period columns go in before the period is there, and a view with
@@ -291,7 +284,7 @@ func TestLiveRowsOfTemporal(t *testing.T) {
 	m.Elements = append([]*model.Element{view}, m.Elements...)
 
 	c := s.session(t, "gosmo_ddl_rows", databaseOptions(m))
-	s.build(t, c, m, `INSERT dbo.Temporal (id, v, f, t) VALUES (1, N'uno', '2024-02-01', '9999-12-31T23:59:59.9999999');
+	s.build(t, c, m, false, `INSERT dbo.Temporal (id, v, f, t) VALUES (1, N'uno', '2024-02-01', '9999-12-31T23:59:59.9999999');
 INSERT hist.Temporal (id, v, f, t) VALUES (1, N'one', '2024-01-01', '2024-02-01');`)
 	var then, columns string
 	if err := c.QueryRowContext(t.Context(), `SELECT (SELECT v FROM dbo.Temporal FOR SYSTEM_TIME AS OF '2024-01-15'),
@@ -316,13 +309,19 @@ func databaseOptions(m *model.Model) string {
 func (s *liveServer) roundTrip(t *testing.T, name string, m *model.Model) {
 	t.Helper()
 	keepWritten(t, m)
+	s.compare(t, name, m, m)
+}
+
+// compare creates the objects of from and expects those of m.
+func (s *liveServer) compare(t *testing.T, name string, from, m *model.Model) {
+	t.Helper()
 	database := "gosmo_ddl_" + name
 	// German: a date that is not in ISO form would change its month and day.
 	c := s.session(t, database, databaseOptions(m))
 	if _, err := c.ExecContext(t.Context(), "SET LANGUAGE Deutsch"); err != nil {
 		t.Fatal(err)
 	}
-	s.build(t, c, m)
+	s.build(t, c, from, from != m)
 	got := s.extract(t, database)
 	keepWritten(t, got)
 	diff, err := oracle.ModelDiff(comparable(t, m), comparable(t, got))
@@ -419,7 +418,7 @@ func comparable(t *testing.T, m *model.Model) []byte {
 func (s *liveServer) shop(t *testing.T) {
 	m := corpusModel(t, "projects/shop")
 	c := s.session(t, "gosmo_ddl_shop", "")
-	s.build(t, c, m)
+	s.build(t, c, m, false)
 	var columns, constraints, indexes int
 	if err := c.QueryRowContext(t.Context(), `SELECT
 	(SELECT COUNT(*) FROM sys.columns WHERE object_id IN (SELECT object_id FROM sys.tables)),
@@ -441,7 +440,7 @@ func (s *liveServer) project(t *testing.T, name string) {
 		return p != nil && p.Value == "4" // the test servers have no Microsoft Entra ID
 	})
 	database := "gosmo_ddl_" + name
-	s.build(t, s.session(t, database, ""), m)
+	s.build(t, s.session(t, database, ""), m, false)
 	names := func(m *model.Model) []string {
 		var out []string
 		for _, e := range m.Elements {

@@ -15,8 +15,8 @@ the action under a context that Ctrl+C cancels, and renders what it answers; an
 action never writes to stdout. An action is a row in `actions` (params.go),
 whose `run` is nil until it is built.
 
-`dac` imports gosmo (`tsql` today) and gokit. `internal` is the program; nothing
-in `dac` imports it.
+`dac` imports gosmo (`tsql` and `deporder` today) and gokit. `internal` is the
+program; nothing in `dac` imports it.
 
 ## Data-tier packages (`dac`, `dac/dacpac`, `dac/model`, `dac/bcp`, `dac/ddl`)
 
@@ -75,8 +75,9 @@ extended properties, schemas, types, tables (temporal and graph too), constraint
 indexes, partitioning, filegroups, modules, triggers, sequences, synonyms, XML
 schemas, rules, defaults and security policies so far. It refuses with
 `ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
-object. The order is the caller's, but for `Statement.AfterRows` and `Last`, and what the
-comment of `Create` asks for. A `Statement` marked `Secret` holds a password.
+object. `CreateAll` gives the batches of many elements in the order that they need, those
+marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
+`Secret` holds a password.
 `Advance` gives the batch for a sequence's last value.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every

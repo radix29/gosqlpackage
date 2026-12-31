@@ -228,6 +228,9 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   object** (`Schema` or `Role`, of one name). For a permission on anything but an object
   or a user the `Grantor` is left out, and only the `Name` has it: Microsoft's script
   then grants as the owner. [O]
+- A grant `AS` another principal needs that one's grant option for the same permission on
+  the same object, or on the table of the column. CONTROL does not do, nor the permission
+  on the schema or the database (Msg 15151). [O]
 - Lost by Extract: the owner of a table that is not its schema's, the owner of a fixed
   schema such as `db_datareader`, permissions on `sys` objects, and extended properties
   on the index of a key. [O]

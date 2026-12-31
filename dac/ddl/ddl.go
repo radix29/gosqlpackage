@@ -34,13 +34,19 @@ type Statement struct {
 	Last bool
 	// Secret marks a batch with a password in it, which must not be shown or logged.
 	Secret bool
+
+	disables bool  // an index
+	stage    stage // set by CreateAll
 }
 
 // Generator writes the statements for the elements of one model.
 type Generator struct {
 	index          *model.Index
+	isTop          map[*model.Element]bool // not a part of another
+	lexicon        lexicon
 	source, target model.Platform
-	// late is the modules that have to wait for the rows.
+	// late is the modules, and the constraints that call them, that have to wait for
+	// the rows.
 	late         map[*model.Element]bool
 	graphIndexes map[string][]string
 	granted      defaults
@@ -52,7 +58,12 @@ type Generator struct {
 func New(m *model.Model, target model.Platform) *Generator {
 	index := m.Index()
 	source, _ := m.Platform() // the caller's model.Check tells one that is not known
-	return &Generator{index: index, source: source, target: target, late: lateModules(m, index), graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index)}
+	g := &Generator{index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index)}
+	for _, e := range m.Elements {
+		g.isTop[e] = true
+	}
+	g.late = g.lateModules(m)
+	return g
 }
 
 // Create gives the batches that create an element of [model.Model.Elements], in
@@ -61,7 +72,8 @@ func New(m *model.Model, target model.Platform) *Generator {
 // column is left to whoever loads the rows, that of a sequence to
 // [Generator.Advance].
 //
-// The order of the elements is the caller's, with what their dependencies do not tell:
+// [Generator.CreateAll] orders the elements. Who does it otherwise has to keep to more
+// than their dependencies tell:
 //
 //   - the filegroups, then the options of the database, then all else: a table that
 //     does not say its filegroup goes to the one that is the default by then;

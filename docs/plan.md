@@ -3,7 +3,7 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06, W07, W43 and W08 (`dac/ddl`) the same day. Next: W09,
+and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`) the same day. Next:
 W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
@@ -366,17 +366,15 @@ package decodes with row counts equal to `Origin.xml`.
   how other batches run. Change tracking is `AfterRows`, as are the modules with
   `CHANGETABLE`, all permissions and all extended properties. The collation is left to
   `CREATE DATABASE` (W12).
-- **W09 (M)** Creation order from the model's dependencies, marked bound or
-  unbound so that a cycle is broken only where SQL Server resolves late. For a
-  package without them, names found by the lexer, then a retry of what failed. That
-  does not find a view with `SELECT *` over a temporal table, which does not fail: `ddl`
-  marks those `AfterRows` from the dependencies only. The `AfterRows` batches need an
-  order too: tables, then the modules that read them, then triggers and policies, then
-  permissions and extended properties. What no dependency tells is in the comment of
-  `Generator.Create`: filegroups, then database options, then the rest; a permission on a
-  table before those on its columns; a grant option before what was granted with it.
-  gosmo's `orderObjects` is unexported: it gets the form that takes nodes and edges.
-  This replaces the retry loop of `dac/ddl/live_test.go`.
+- **W09 (M)** Done. `Generator.CreateAll` gives all batches in order, `ddl.Run` runs
+  them. The order is that of the dependencies, bound or unbound, so that a cycle is broken
+  only where SQL Server resolves late (`gosmo/deporder`, which gosmo's scripts use too).
+  An element without dependencies has the names in its text instead, and Run tries again
+  what the server refused, where going on cannot give a wrong result without an error.
+  Stages have what no dependency tells: filegroups, database options, the rest; after the
+  rows tables, bindings, modules, triggers and policies, disabled indexes, permissions,
+  extended properties, `Last`. A table whose computed column calls a function that waits
+  for the rows is refused. W12 calls Run twice, for the batches before and `AfterRows`.
 - **W42 (M)** Connections: the `Source…` and `Target…` parameters, connection
   strings, `AccessToken` and `TenantId` to `gosmo.ConnectionOptions`; the timeouts,
   `Diagnostics…`, `HashObjectNamesInLogs`; exit codes 3, 4, 6 and 9. Every action after

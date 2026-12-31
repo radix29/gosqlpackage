@@ -59,9 +59,9 @@ func (b *builder) tableIndex(x model.TableIndex) {
 	if x.IsHash || x.BucketCount != 0 {
 		b.unsupported("a hash index")
 	}
-	for _, c := range x.ColumnSpecifications {
-		if e := b.find(c.Column, "SqlSimpleColumn"); e != nil && e.Property("GraphType") != nil {
-			b.unsupported("an index of the graph column %s", c.Column)
+	for _, c := range x.IncludedColumns {
+		if b.isPseudo(c) {
+			b.since(15, "2019", "an included graph column")
 		}
 	}
 	unique, include := "", ""
@@ -74,8 +74,9 @@ func (b *builder) tableIndex(x model.TableIndex) {
 	b.add(fmt.Sprintf("CREATE %s%s INDEX %s ON %s (%s)%s%s%s%s;", unique, clustered(x.IsClustered), b.quotedLast(x.Name), table, b.keyColumns(x.ColumnSpecifications),
 		include, b.where(x.FilterPredicate), with(b.indexOptions(indexOptions{
 			fillFactor: x.FillFactor, padded: x.IsPadded, ignoreDuplicates: x.DoIgnoreDuplicateKey, rowLocks: x.DoAllowRowLocks, pageLocks: x.DoAllowPageLocks,
-			recompute: x.DoRecomputeStatistics, sequential: x.DoOptimizeForSequentialKey, compression: x.DataCompressionOptions, partitioned: x.PartitionScheme != nil,
+			recompute: x.DoRecomputeStatistics, sequential: x.DoOptimizeForSequentialKey, compression: b.historyCompression(x), partitioned: x.PartitionScheme != nil,
 		})), b.on(placement{x.Filegroup, x.PartitionScheme, x.PartitionColumn})), x.FilterPredicate)
+	b.replaceGraphIndex(x, table)
 	b.disable(table, x.Name, x.IsDisabled)
 }
 

@@ -70,11 +70,12 @@ for {
 ```
 
 `ddl.New(m, target).Create(e)` gives the batches that create one element on a
-version of SQL Server: schemas, types, tables, constraints, indexes, partitioning,
-filegroups, modules, triggers, sequences, synonyms, XML schemas, rules and defaults so
-far. It refuses with `ddl.ErrUnsupported` what it cannot write in full, an attribute as
-much as an object. The order is the caller's, but for `Statement.AfterRows` and
-`Last`. `Advance` gives the batch for a sequence's last value.
+version of SQL Server: schemas, types, tables (temporal and graph too), constraints,
+indexes, partitioning, filegroups, modules, triggers, sequences, synonyms, XML
+schemas, rules, defaults and security policies so far. It refuses with
+`ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
+object. The order is the caller's, but for `Statement.AfterRows` and `Last`.
+`Advance` gives the batch for a sequence's last value.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every
 row, every other part to its end. It lists the damage it finds, what of the model is

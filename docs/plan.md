@@ -3,7 +3,7 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06 and W07 (`dac/ddl`) the same day. Next: W43, then W08,
+and with them phase 1; W06, W07 and W43 (`dac/ddl`) the same day. Next: W08,
 W09, W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
@@ -351,16 +351,22 @@ package decodes with row counts equal to `Origin.xml`.
   batch marked `Last`. `Generator.Advance` takes a sequence to its last value, apart
   from `Create` for `/p:RestoreSequenceCurrentValue`. What MS writes for a renamed module
   and for trigger order: `docs/format.md`.
-- **W43 (M)** `ddl`: temporal, graph (edge constraints too), row-level security. A
+- **W43 (M)** Done. `ddl`: temporal, graph (edge constraints too), row-level security. A
   table is created without its period, which would refuse the rows of the period columns;
   period, `HIDDEN` and versioning are `AfterRows`, as in MS's Import
-  (`docs/format.md`). So are security policies, which can block rows.
+  (`docs/format.md`). So are security policies, which can block rows, and the modules
+  that read a temporal table, with the indexes on them: made earlier, `FOR SYSTEM_TIME`
+  is refused and `SELECT *` shows the hidden columns, without an error. A graph index is
+  created with its own name and options, and the server's automatic one dropped.
 - **W08 (M)** `ddl`: principals, permissions, extended properties, database
   options, change tracking. `SqlLogin` is in ordinary bacpacs (`schema.bacpac`) with a
   random password: observe what MS's Import does with it, and with a login that exists.
 - **W09 (M)** Creation order from the model's dependencies, marked bound or
   unbound so that a cycle is broken only where SQL Server resolves late. For a
-  package without them, names found by the lexer, then a retry of what failed.
+  package without them, names found by the lexer, then a retry of what failed. That
+  does not find a view with `SELECT *` over a temporal table, which does not fail: `ddl`
+  marks those `AfterRows` from the dependencies only. The `AfterRows` batches need an
+  order too: tables, then the modules that read them, then triggers and policies.
   gosmo's `orderObjects` is unexported: it gets the form that takes nodes and edges.
   This replaces the retry loop of `dac/ddl/live_test.go`.
 - **W42 (M)** Connections: the `Source…` and `Target…` parameters, connection

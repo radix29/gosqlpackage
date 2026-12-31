@@ -23,7 +23,9 @@ type Statement struct {
 	// settings are those every driver starts with, ANSI_PADDING ON among them.
 	Settings model.ScriptSettings
 	// AfterRows marks a batch for when the tables have their rows. A table whose
-	// clustered index is disabled takes none, and a trigger would fire.
+	// clustered index is disabled takes none, a trigger would fire, and the server
+	// takes no value for a column of a period. Those of a table come before those of
+	// the modules, triggers and security policies that read it.
 	AfterRows bool
 	// Last marks a batch, also AfterRows, for when nothing else is left to do: it
 	// switches on a trigger of the database, which later statements would fire.
@@ -34,13 +36,17 @@ type Statement struct {
 type Generator struct {
 	index  *model.Index
 	target model.Platform
+	// late is the modules that have to wait for the rows.
+	late         map[*model.Element]bool
+	graphIndexes map[string][]string
 }
 
 // New makes a Generator of the elements of m, for a server of the version of
 // target. A Major of 0 is taken for the newest version. The model must not change
 // while the Generator is in use.
 func New(m *model.Model, target model.Platform) *Generator {
-	return &Generator{index: m.Index(), target: target}
+	index := m.Index()
+	return &Generator{index: index, target: target, late: readersOfTemporal(m, index), graphIndexes: graphIndexes(m)}
 }
 
 // Create gives the batches that create an element of [model.Model.Elements], in
@@ -52,7 +58,7 @@ func New(m *model.Model, target model.Platform) *Generator {
 // An element that cannot be written in full gives no batch, and an error that
 // names everything in the way; what is not supported is an [ErrUnsupported].
 func (g *Generator) Create(e *model.Element) ([]Statement, error) {
-	b := &builder{Generator: g, element: e}
+	b := &builder{Generator: g, element: e, afterRows: g.late[e]}
 	switch e.Type {
 	case "SqlSchema":
 		create(b, b.schema)
@@ -78,6 +84,10 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 		create(b, b.checkConstraint)
 	case "SqlDefaultConstraint":
 		create(b, b.defaultConstraint)
+	case "SqlEdgeConstraint":
+		create(b, b.edgeConstraint)
+	case "SqlSecurityPolicy":
+		create(b, b.securityPolicy)
 	case "SqlIndex":
 		create(b, b.tableIndex)
 	case "SqlColumnStoreIndex":
@@ -140,9 +150,10 @@ func label(e *model.Element) string {
 // builder collects the statements for one element, and all that is wrong with it.
 type builder struct {
 	*Generator
-	element  *model.Element
-	out      []Statement
-	problems []error
+	element   *model.Element
+	afterRows bool // all batches are for when the rows are there
+	out       []Statement
+	problems  []error
 }
 
 // create calls write with the view of b's element.
@@ -191,7 +202,7 @@ func (b *builder) add(sql string, scripts ...model.Script) *Statement {
 			s.AnsiNulls = s.AnsiNulls && x.Settings.AnsiNulls
 		}
 	}
-	b.out = append(b.out, Statement{Element: b.element, SQL: sql, Settings: s})
+	b.out = append(b.out, Statement{Element: b.element, SQL: sql, Settings: s, AfterRows: b.afterRows})
 	return &b.out[len(b.out)-1]
 }
 
@@ -221,7 +232,7 @@ func (b *builder) quotedLast(name string) string { return tsql.QuoteName(b.lastN
 func (b *builder) columns(refs []model.Reference) string {
 	var out []string
 	for _, r := range refs {
-		out = append(out, b.quotedLast(r.Name))
+		out = append(out, b.columnName(r))
 	}
 	return strings.Join(out, ", ")
 }
@@ -229,7 +240,7 @@ func (b *builder) columns(refs []model.Reference) string {
 func (b *builder) keyColumns(cols []model.IndexedColumn) string {
 	var out []string
 	for _, c := range cols {
-		s := b.quotedLast(c.Column.Name)
+		s := b.columnName(c.Column)
 		if !c.IsAscending {
 			s += " DESC"
 		}
@@ -292,6 +303,7 @@ func (b *builder) owner(r model.Reference) (string, bool) {
 	if isTrue(e, "IsMemoryOptimized") {
 		b.unsupported("an object on a memory-optimized table")
 	}
+	b.afterRows = b.afterRows || b.late[e]
 	return b.name(e.Name, 2), true
 }
 

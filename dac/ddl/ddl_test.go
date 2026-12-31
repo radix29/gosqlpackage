@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,10 +40,10 @@ func corpusModel(t testing.TB, name string) *model.Model {
 // written are the types that the generator writes.
 var written = []string{
 	"SqlSchema", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlUserDefinedDataType", "SqlTableType", "SqlTable",
-	"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint",
+	"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint",
 	"SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
-	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault",
+	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault", "SqlSecurityPolicy",
 }
 
 func text(out []Statement) string {
@@ -177,6 +178,29 @@ func TestCreate(t *testing.T) {
 			after rows: EXEC sys.sp_bindrule N'[dbo].[Positive]', N'[dbo].[Amount]', N'futureonly';`},
 		{"17/server", "[dbo].[Zero]", `CREATE DEFAULT [dbo].[Zero] AS 0;
 			after rows: EXEC sys.sp_bindefault N'[dbo].[Zero]', N'[dbo].[Placed].[id]';`},
+		{"17/schema", "[dbo].[Temporal]", `CREATE TABLE [dbo].[Temporal] ( [id] int NOT NULL, [v] nvarchar(20) NULL, [f] datetime2(7) NOT NULL, [t] datetime2(7) NOT NULL );
+			after rows: ALTER TABLE [dbo].[Temporal] ADD PERIOD FOR SYSTEM_TIME ([f], [t]);
+			after rows: ALTER TABLE [dbo].[Temporal] ALTER COLUMN [f] ADD HIDDEN;
+			after rows: ALTER TABLE [dbo].[Temporal] ALTER COLUMN [t] ADD HIDDEN;
+			after rows: ALTER TABLE [dbo].[Temporal] SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = [hist].[Temporal], DATA_CONSISTENCY_CHECK = OFF));`},
+		{"14/schema", "[dbo].[Retained]", `CREATE TABLE [dbo].[Retained] ( [id] int NOT NULL, [f] datetime2(7) NOT NULL, [t] datetime2(7) NOT NULL );
+			after rows: ALTER TABLE [dbo].[Retained] ADD PERIOD FOR SYSTEM_TIME ([f], [t]);
+			after rows: ALTER TABLE [dbo].[Retained] SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = [hist].[Retained], DATA_CONSISTENCY_CHECK = OFF, HISTORY_RETENTION_PERIOD = 6 MONTHS));`},
+		{"projects/temporal_tables", "[dbo].[EmployeeHistory].[ix_EmployeeHistory]", `CREATE CLUSTERED INDEX [ix_EmployeeHistory] ON [dbo].[EmployeeHistory] ([SysEndTime], [SysStartTime]) WITH (DATA_COMPRESSION = PAGE);`},
+		{"17/schema", "[dbo].[Person]", `CREATE TABLE [dbo].[Person] ( [id] int NOT NULL, [name] nvarchar(50) NULL ) AS NODE;`},
+		{"17/schema", "[dbo].[Likes]", `CREATE TABLE [dbo].[Likes] ( [since] date NULL ) AS EDGE;`},
+		{"17/schema", "[dbo].[Knows]", `CREATE TABLE [dbo].[Knows] AS EDGE;`},
+		{"17/schema", "[dbo].[Knows].[GRAPH_UNIQUE_INDEX_05360D5C68E246B6933E370BD00CE0E1]", `CREATE UNIQUE NONCLUSTERED INDEX [GRAPH_UNIQUE_INDEX_05360D5C68E246B6933E370BD00CE0E1] ON [dbo].[Knows] ($edge_id);
+			DECLARE @sql nvarchar(max) = (SELECT N'DROP INDEX ' + QUOTENAME(name) + N' ON [dbo].[Knows];' FROM sys.indexes
+			WHERE object_id = OBJECT_ID(N'[dbo].[Knows]') AND name LIKE N'GRAPH[_]UNIQUE[_]INDEX[_]%' AND name <> N'GRAPH_UNIQUE_INDEX_05360D5C68E246B6933E370BD00CE0E1');
+			IF @sql IS NOT NULL EXEC (@sql);`},
+		{"17/schema", "[dbo].[EC_Knows]", `ALTER TABLE [dbo].[Knows] WITH CHECK ADD CONSTRAINT [EC_Knows] CONNECTION ([dbo].[Person] TO [dbo].[Person]) ON DELETE CASCADE;`},
+		{"17/options", "[dbo].[EC_E1]", `ALTER TABLE [dbo].[E1] WITH NOCHECK ADD CONSTRAINT [EC_E1] CONNECTION ([dbo].[N1] TO [dbo].[N1]);
+			ALTER TABLE [dbo].[E1] NOCHECK CONSTRAINT [EC_E1];`},
+		{"17/schema", "[dbo].[OrderPolicy]", `after rows: CREATE SECURITY POLICY [dbo].[OrderPolicy] ADD FILTER PREDICATE [dbo].[Allow]([id]) ON [dbo].[Trust],
+			ADD BLOCK PREDICATE [dbo].[Allow]([id]) ON [dbo].[Trust] AFTER INSERT WITH (STATE = OFF, SCHEMABINDING = ON);`},
+		{"13/options", "[dbo].[Loose]", `after rows: CREATE SECURITY POLICY [dbo].[Loose] ADD BLOCK PREDICATE [dbo].[Pred]([id]) ON [dbo].[Heap] BEFORE DELETE
+			WITH (STATE = ON, SCHEMABINDING = OFF) NOT FOR REPLICATION;`},
 		{"projects/shop", "[stock].[Part].[IX_kind]", `CREATE NONCLUSTERED INDEX [IX_kind] ON [stock].[Part] ([kind]) INCLUDE ([qty]) WHERE kind is not null and qty > 5;`},
 	} {
 		m := corpusModel(t, c.file)
@@ -273,10 +297,10 @@ func TestCorpusRefusals(t *testing.T) {
 		}
 	}
 	want := []string{
-		"a filegroup for memory-optimized data", "a graph table", "a hash index", "a memory-optimized table", "a memory-optimized table type",
+		"a filegroup for memory-optimized data", "a hash index", "a memory-optimized table", "a memory-optimized table type",
 		"a natively compiled procedure",
-		"a temporal table", "an index of the graph column", "an object on a memory-optimized table", "change tracking",
-		"the graph column", "the period column", "the sensitivity classification of",
+		"an object on a memory-optimized table", "change tracking",
+		"the sensitivity classification of",
 	}
 	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
 		t.Errorf("refused:\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
@@ -294,6 +318,9 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"CheckExpressionDependencies": func(*model.Element, string) bool { return true },
 		"ExpressionDependencies":      func(*model.Element, string) bool { return true },
 		"BodyDependencies":            func(*model.Element, string) bool { return true },
+		// Of the index, historyCompression.
+		"IsAutoGeneratedHistoryTable": func(*model.Element, string) bool { return true },
+		"RetentionUnit":               func(_ *model.Element, v string) bool { return v == "-1" },
 		"DynamicObjectForChangeTable": func(*model.Element, string) bool { return true },
 		"ForObject":                   func(*model.Element, string) bool { return true },
 		"Increment":                   func(_ *model.Element, v string) bool { return v == "1" },
@@ -320,7 +347,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 	}
 	seen := 0
 	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop",
-		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options"} {
+		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})
 		for _, top := range m.Elements {
@@ -407,6 +434,110 @@ func TestModuleRefusals(t *testing.T) {
 	}
 }
 
+// What reads a temporal table waits for its period, and what is on or reads that waits
+// too; a procedure without FOR SYSTEM_TIME does not.
+func TestReadersOfTemporal(t *testing.T) {
+	ref := func(names ...string) (out []model.Entry) {
+		for _, n := range names {
+			out = append(out, model.Entry{Reference: &model.Reference{Name: n}})
+		}
+		return out
+	}
+	module := func(typ, name, dependencies, text string, on ...string) *model.Element {
+		script := "BodyScript"
+		if typ == "SqlView" {
+			script = "QueryScript"
+		}
+		return &model.Element{
+			Type: typ, Name: name,
+			Properties:    []model.Property{{Name: script, Value: text}},
+			Relationships: []model.Relationship{{Name: dependencies, Entries: ref(on...)}},
+			Annotations: []*model.Annotation{{Type: "SysCommentsObjectAnnotation", Properties: []model.Property{
+				{Name: "Length", Value: strconv.Itoa(len(text))}, {Name: "StartLine", Value: "1"}, {Name: "StartColumn", Value: "1"},
+				{Name: "HeaderContents", Value: ""}}}},
+		}
+	}
+	m := corpusModel(t, "17/schema")
+	m.Elements = append(m.Elements,
+		module("SqlView", "[dbo].[OnTop]", "QueryDependencies", "x", "[dbo].[Direct]"),
+		module("SqlView", "[dbo].[Direct]", "QueryDependencies", "x", "[dbo].[Temporal].[id]"),
+		module("SqlView", "[dbo].[Other]", "QueryDependencies", "x", "[dbo].[Trust]"),
+		module("SqlView", "[dbo].[History]", "QueryDependencies", "x", "[hist].[Temporal]"),
+		module("SqlInlineTableValuedFunction", "[dbo].[BySynonym]", "BodyDependencies", "x", "[dbo].[Alias]"),
+		module("SqlProcedure", "[dbo].[Now]", "BodyDependencies", "x", "[dbo].[Temporal]"),
+		module("SqlProcedure", "[dbo].[Then]", "BodyDependencies", "for system_time all", "[dbo].[Temporal]"),
+		module("SqlScalarFunction", "[dbo].[Loop1]", "BodyDependencies", "x", "[dbo].[Loop2]", "[dbo].[Then]"),
+		module("SqlScalarFunction", "[dbo].[Loop2]", "BodyDependencies", "x", "[dbo].[Loop1]"),
+		&model.Element{Type: "SqlSynonym", Name: "[dbo].[Alias]", Relationships: []model.Relationship{{Name: "ForObject", Entries: ref("[dbo].[Temporal]")}}},
+		&model.Element{Type: "SqlStatistic", Name: "[dbo].[OnTop].[st]", Relationships: []model.Relationship{
+			{Name: "Subject", Entries: ref("[dbo].[OnTop]")}, {Name: "Columns", Entries: ref("[dbo].[OnTop].[id]")}}},
+	)
+	g := New(m, model.Platform{})
+	var got []string
+	for e := range g.late {
+		got = append(got, e.Name)
+	}
+	slices.Sort(got)
+	want := []string{"[dbo].[BySynonym]", "[dbo].[Direct]", "[dbo].[Loop1]", "[dbo].[Loop2]", "[dbo].[OnTop]", "[dbo].[Then]"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	out, err := g.Create(m.Index().Named("[dbo].[OnTop].[st]")[0])
+	if want := "after rows: CREATE STATISTICS [st] ON [dbo].[OnTop] ([id]);"; err != nil || text(out) != want {
+		t.Errorf("got %s, %v, want %s", text(out), err, want)
+	}
+}
+
+// The server does not compress the index of a history table with sparse columns.
+func TestSparseHistoryIsNotCompressed(t *testing.T) {
+	m := corpusModel(t, "projects/temporal_tables")
+	c := m.Index().Named("[dbo].[EmployeeHistory].[Department]")[0]
+	c.Properties = append(c.Properties, model.Property{Name: "IsSparse", Value: "True"})
+	out, err := New(m, model.Platform{}).Create(m.Index().Named("[dbo].[EmployeeHistory].[ix_EmployeeHistory]")[0])
+	if want := "CREATE CLUSTERED INDEX [ix_EmployeeHistory] ON [dbo].[EmployeeHistory] ([SysEndTime], [SysStartTime]);"; err != nil || text(out) != want {
+		t.Errorf("got %s, %v, want %s", text(out), err, want)
+	}
+}
+
+// What contradicts itself is refused, not written as something else.
+func TestTemporalAndGraphRefusals(t *testing.T) {
+	column := func(e *model.Element, i int) *model.Element { return e.Relationship("Columns")[i].Element }
+	remove := func(e *model.Element, name string) {
+		e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool { return p.Name == name })
+	}
+	for _, c := range []struct {
+		name, element string
+		change        func(m *model.Model, e *model.Element)
+		want          error
+	}{
+		{"no end of the period", "[dbo].[Temporal]", func(_ *model.Model, e *model.Element) {
+			remove(column(e, 3), "GeneratedAlwaysType")
+			remove(column(e, 3), "IsHidden")
+		}, model.ErrFormat},
+		{"hidden without a period", "[dbo].[Temporal]", func(_ *model.Model, e *model.Element) { remove(column(e, 3), "GeneratedAlwaysType") }, ErrUnsupported},
+		{"ledger column", "[dbo].[Temporal]", func(_ *model.Model, e *model.Element) { column(e, 3).Property("GeneratedAlwaysType").Value = "7" }, ErrUnsupported},
+		{"no history table", "[dbo].[Temporal]", func(m *model.Model, _ *model.Element) {
+			m.Elements = slices.DeleteFunc(m.Elements, func(e *model.Element) bool { return e.Name == "[hist].[Temporal]" })
+		}, model.ErrFormat},
+		{"retention without a unit", "[dbo].[Retained]", func(_ *model.Model, e *model.Element) { remove(e, "RetentionUnit") }, model.ErrFormat},
+		{"node and edge", "[dbo].[Likes]", func(_ *model.Model, e *model.Element) {
+			e.Properties = append(e.Properties, model.Property{Name: "IsNode", Value: "True"})
+		}, model.ErrFormat},
+		{"neither", "[dbo].[Likes]", func(_ *model.Model, e *model.Element) { remove(e, "IsEdge") }, model.ErrFormat},
+		{"another pseudocolumn", "[dbo].[Likes]", func(_ *model.Model, e *model.Element) { remove(column(e, 0), "IsNullable") }, model.ErrFormat},
+		{"operation of a filter", "[dbo].[OrderPolicy]", func(_ *model.Model, e *model.Element) {
+			remove(e.Relationship("Predicates")[1].Element, "PredicateType")
+		}, model.ErrFormat},
+	} {
+		m := corpusModel(t, "17/schema")
+		e := m.Index().Named(c.element)[0]
+		c.change(m, e)
+		if out, err := New(m, model.Platform{}).Create(e); out != nil || !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, %v, want %v", c.name, text(out), err, c.want)
+		}
+	}
+}
+
 func TestAdvance(t *testing.T) {
 	for _, c := range []struct {
 		file, name, value string
@@ -447,6 +578,7 @@ func TestTargetVersion(t *testing.T) {
 	}{
 		{m, "[dbo].[Resumable].[ix_seq]", 15, true}, {opt, "[dbo].[PK_Seq]", 15, true},
 		{types, "[dbo].[Jsons]", 17, true}, {types, "[dbo].[Vectors]", 17, true}, {types, "[dbo].[Utf8]", 15, true},
+		{m, "[dbo].[Retained]", 14, true}, {m, "[dbo].[Likes]", 14, true}, {m, "[dbo].[EC_Knows]", 15, true}, {m, "[dbo].[Temporal]", 13, true},
 		{opt, "[fg2]", 13, false}, {opt, "[dbo].[UQ_e]", 13, false}, {opt, "[ps]", 13, true},
 	} {
 		e := c.m.Index().Named(c.element)[0]

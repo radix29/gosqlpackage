@@ -108,7 +108,7 @@ func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
 		for _, name := range []string{"schema", "options", "types", "names", "extra", "shop",
-			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects"} {
+			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				switch name {
@@ -127,7 +127,7 @@ func TestLiveCreate(t *testing.T) {
 					s.roundTrip(t, name, s.extract(t, source))
 				case "shop":
 					s.shop(t)
-				case "e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects":
+				case "e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables":
 					if name == "body_dependencies_aliases" && s.major < 14 {
 						t.Skip("STRING_AGG is new in 2017")
 					}
@@ -141,12 +141,11 @@ func TestLiveCreate(t *testing.T) {
 }
 
 // build creates in c the objects of m, and those they need that the generator
-// does not write.
-func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
+// does not write. It runs rows before the batches that are for after them.
+func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, rows ...string) {
 	t.Helper()
 	g := New(m, model.Platform{Major: s.major})
-	var pending [][]Statement
-	var late []Statement
+	var pending, tables, late, last [][]Statement
 	add := func(e *model.Element, sql string, settings model.ScriptSettings) {
 		pending = append(pending, []Statement{{Element: e, SQL: sql, Settings: settings}})
 	}
@@ -174,7 +173,16 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
 			}
 			i := slices.IndexFunc(out, func(x Statement) bool { return x.AfterRows })
 			if i >= 0 {
-				out, late = out[:i], append(late, out[i:]...)
+				after := out[i:]
+				out = out[:i]
+				if j := slices.IndexFunc(after, func(x Statement) bool { return x.Last }); j >= 0 {
+					after, last = after[:j], append(last, after[j:])
+				}
+				if e.Type == "SqlTable" {
+					tables = append(tables, after)
+				} else {
+					late = append(late, after)
+				}
 			}
 			pending = append(pending, out)
 		}
@@ -189,40 +197,78 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model) {
 	}
 	// The order is not the generator's business: what failed is tried again as
 	// long as something else succeeds.
-	for progress := true; progress; {
-		progress = false
-		var errs []string
-		var left [][]Statement
-		for _, p := range pending {
-			for len(p) > 0 {
-				if err := run(p[0]); err != nil {
-					errs = append(errs, fmt.Sprintf("%v\n%s", err, p[0].SQL))
-					break
+	runAll := func(pending [][]Statement) {
+		for progress := true; progress; {
+			progress = false
+			var errs []string
+			var left [][]Statement
+			for _, p := range pending {
+				for len(p) > 0 {
+					if err := run(p[0]); err != nil {
+						errs = append(errs, fmt.Sprintf("%v\n%s", err, p[0].SQL))
+						break
+					}
+					p, progress = p[1:], true
 				}
-				p, progress = p[1:], true
+				if len(p) > 0 {
+					left = append(left, p)
+				}
 			}
-			if len(p) > 0 {
-				left = append(left, p)
+			pending = left
+			if !progress && len(left) > 0 {
+				t.Fatalf("%d objects not created:\n%s", len(left), strings.Join(errs, "\n"))
 			}
-		}
-		pending = left
-		if !progress && len(left) > 0 {
-			t.Fatalf("%d objects not created:\n%s", len(left), strings.Join(errs, "\n"))
 		}
 	}
-	slices.SortStableFunc(late, func(a, b Statement) int {
-		switch {
-		case a.Last == b.Last:
-			return 0
-		case b.Last:
-			return -1
+	runAll(pending)
+	for _, r := range rows {
+		if _, err := c.ExecContext(t.Context(), r); err != nil {
+			t.Fatalf("%v\n%s", err, r)
 		}
-		return 1
-	})
-	for _, x := range late {
-		if err := run(x); err != nil {
-			t.Errorf("%v\n%s", err, x.SQL)
+	}
+	runAll(tables)
+	runAll(late)
+	runAll(last)
+}
+
+// The rows of period columns go in before the period is there, and a view with
+// SELECT * is made after HIDDEN: made before, it would show the hidden columns, which
+// Microsoft's Extract does not tell.
+func TestLiveRowsOfTemporal(t *testing.T) {
+	s := live(t)
+	m := corpusModel(t, fmt.Sprintf("%d/schema", s.major))
+	keepWritten(t, m)
+	view := &model.Element{}
+	for _, e := range corpusModel(t, fmt.Sprintf("%d/schema", s.major)).Elements {
+		if e.Name == "[dbo].[Checked]" {
+			view = e
 		}
+	}
+	const text, body = "CREATE VIEW dbo.Star AS SELECT * FROM dbo.Temporal", "SELECT * FROM dbo.Temporal"
+	view.Name = "[dbo].[Star]"
+	view.Property("QueryScript").Value = body
+	view.Properties = slices.DeleteFunc(view.Properties, func(p model.Property) bool { return p.Name == "IsViewMetadata" || p.Name == "IsWithCheckOption" })
+	view.Relationships = []model.Relationship{{Name: "QueryDependencies", Entries: []model.Entry{{Reference: &model.Reference{Name: "[dbo].[Temporal]"}}}}}
+	a := view.Annotation("SysCommentsObjectAnnotation")
+	a.Properties = []model.Property{{Name: "Length", Value: strconv.Itoa(len(text))}, {Name: "StartLine", Value: "1"}, {Name: "StartColumn", Value: "1"},
+		{Name: "HeaderContents", Value: strings.TrimSuffix(text, body)}}
+	if got, ok := view.ModuleText(); !ok || got != text {
+		t.Fatalf("the view is %q", got)
+	}
+	view.Attached = nil
+	view.Relationships = append(view.Relationships, model.Relationship{Name: "Schema", Entries: []model.Entry{{Reference: &model.Reference{Name: "[dbo]", External: "BuiltIns"}}}})
+	m.Elements = append([]*model.Element{view}, m.Elements...)
+
+	c := s.session(t, "gosmo_ddl_rows", databaseOptions(m))
+	s.build(t, c, m, `INSERT dbo.Temporal (id, v, f, t) VALUES (1, N'uno', '2024-02-01', '9999-12-31T23:59:59.9999999');
+INSERT hist.Temporal (id, v, f, t) VALUES (1, N'one', '2024-01-01', '2024-02-01');`)
+	var then, columns string
+	if err := c.QueryRowContext(t.Context(), `SELECT (SELECT v FROM dbo.Temporal FOR SYSTEM_TIME AS OF '2024-01-15'),
+	STUFF((SELECT ',' + name FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Star') ORDER BY column_id FOR XML PATH('')), 1, 1, '')`).Scan(&then, &columns); err != nil {
+		t.Fatal(err)
+	}
+	if then != "one" || columns != "id,v" {
+		t.Errorf("the row was %q, the view has %s", then, columns)
 	}
 }
 
@@ -296,7 +342,8 @@ func keepWritten(t *testing.T, m *model.Model) {
 // comparable is m without the objects that the generator does not write, and
 // without two things that it does not carry over: the last value of an identity
 // column, which comes with the rows, and that the name of a disabled constraint
-// was made up by the server.
+// was made up by the server. The clauses of an edge constraint are sorted: Extract
+// gives them in an order of the database's own.
 func comparable(t *testing.T, m *model.Model) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -318,6 +365,14 @@ func comparable(t *testing.T, m *model.Model) []byte {
 		}
 	}
 	for _, e := range m.Elements {
+		if e.Type == "SqlEdgeConstraint" {
+			slices.SortFunc(e.Relationship("Clauses"), func(a, b model.Entry) int {
+				key := func(n model.Entry) string {
+					return n.Element.Relationship("FromTable")[0].Reference.Name + n.Element.Relationship("ToTable")[0].Reference.Name
+				}
+				return strings.Compare(key(a), key(b))
+			})
+		}
 		e.Attached = slices.DeleteFunc(e.Attached, func(id int) bool { return gone[id] })
 		if slices.Contains(written, e.Type) {
 			c.Elements = append(c.Elements, e)

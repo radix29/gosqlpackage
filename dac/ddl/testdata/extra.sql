@@ -181,3 +181,59 @@ CREATE RULE dbo.Quoted AS @x <> "a'b";
 GO
 SET QUOTED_IDENTIFIER ON;
 GO
+-- Temporal tables, and modules that can only be made after their period.
+CREATE TABLE dbo.PeriodOnly (id int NOT NULL, f datetime2(0) GENERATED ALWAYS AS ROW START HIDDEN NOT NULL, t datetime2(0) GENERATED ALWAYS AS ROW END NOT NULL, PERIOD FOR SYSTEM_TIME (f, t));
+CREATE TABLE dbo.Versioned (
+	id int NOT NULL CONSTRAINT PK_Versioned PRIMARY KEY, a int SPARSE NULL,
+	f datetime2(3) GENERATED ALWAYS AS ROW START HIDDEN CONSTRAINT DF_f DEFAULT (SYSUTCDATETIME()) NOT NULL,
+	t datetime2(3) GENERATED ALWAYS AS ROW END HIDDEN CONSTRAINT DF_t DEFAULT (CONVERT(datetime2(3), '9999-12-31T23:59:59.999')) NOT NULL, PERIOD FOR SYSTEM_TIME (f, t)
+) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = other.Versions));
+GO
+CREATE VIEW dbo.Star AS SELECT * FROM dbo.Versioned;
+GO
+CREATE VIEW dbo.AOverStar AS SELECT * FROM dbo.Star;
+GO
+CREATE FUNCTION dbo.StarOf () RETURNS TABLE AS RETURN SELECT * FROM dbo.Versioned;
+GO
+CREATE FUNCTION dbo.AsOf (@at datetime2(3)) RETURNS int AS BEGIN RETURN (SELECT COUNT(*) FROM dbo.Versioned FOR SYSTEM_TIME AS OF @at) END
+GO
+CREATE PROCEDURE dbo.Ever AS SELECT id FROM dbo.Versioned FOR SYSTEM_TIME ALL;
+GO
+CREATE VIEW dbo.Indexed WITH SCHEMABINDING AS SELECT id, a FROM dbo.Versioned;
+GO
+CREATE UNIQUE CLUSTERED INDEX CX ON dbo.Indexed (id);
+CREATE STATISTICS st ON dbo.Indexed (a);
+GO
+CREATE FUNCTION dbo.Sees (@f datetime2(3)) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS ok WHERE @f > '2000-01-01';
+GO
+CREATE SECURITY POLICY other.Many
+	ADD FILTER PREDICATE dbo.Sees(f) ON dbo.PeriodOnly, ADD BLOCK PREDICATE dbo.Sees(DATEADD(day, 1, f)) ON dbo.PeriodOnly AFTER INSERT,
+	ADD BLOCK PREDICATE dbo.Sees(f) ON dbo.PeriodOnly AFTER UPDATE, ADD BLOCK PREDICATE dbo.Sees(f) ON dbo.PeriodOnly BEFORE UPDATE;
+CREATE SECURITY POLICY dbo.AllOperations ADD BLOCK PREDICATE dbo.Sees('2024-01-01') ON dbo.NewName;
+CREATE SECURITY POLICY dbo.Hollow WITH (STATE = OFF);
+GO
+-- @since 14
+CREATE TABLE dbo.Node (id int NOT NULL CONSTRAINT PK_Node PRIMARY KEY, [$node] int NULL, [node_id] int NULL) AS NODE;
+CREATE TABLE dbo.PartNode (p int NOT NULL, big nvarchar(max) NULL) AS NODE ON ps (p);
+CREATE TABLE dbo.TextNode (id int NULL, big nvarchar(max) NULL) AS NODE ON fg2 TEXTIMAGE_ON [PRIMARY] WITH (DATA_COMPRESSION = PAGE);
+CREATE TABLE dbo.OwnIndex (id int NULL, INDEX ux UNIQUE ($node_id)) AS NODE;
+CREATE TABLE dbo.Edge AS EDGE;
+CREATE UNIQUE CLUSTERED INDEX CX ON dbo.Edge ($from_id, $to_id DESC);
+CREATE INDEX IX ON dbo.Edge ($to_id);
+CREATE UNIQUE INDEX UX ON dbo.Node ($node_id) INCLUDE (id);
+CREATE NONCLUSTERED COLUMNSTORE INDEX NCCI ON dbo.OwnIndex ($node_id, id);
+DECLARE @s nvarchar(max) = (SELECT N'ALTER INDEX ' + name + N' ON dbo.TextNode REBUILD WITH (DATA_COMPRESSION = PAGE, FILLFACTOR = 70)' FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.TextNode') AND index_id > 0);
+EXEC (@s);
+GO
+-- @since 14
+CREATE TABLE dbo.Kept (
+	id int NOT NULL PRIMARY KEY, f datetime2 GENERATED ALWAYS AS ROW START NOT NULL, t datetime2 GENERATED ALWAYS AS ROW END HIDDEN NOT NULL, PERIOD FOR SYSTEM_TIME (f, t)
+) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = other.Kept, HISTORY_RETENTION_PERIOD = 1 DAY));
+GO
+-- @since 17
+CREATE INDEX IXI ON dbo.Edge ($from_id) INCLUDE ($edge_id, $to_id);
+CREATE TABLE dbo.Joined (w int NULL,
+	CONSTRAINT EC_two CONNECTION (dbo.Node TO dbo.PartNode, dbo.PartNode TO dbo.Node, dbo.Node TO dbo.Node) ON DELETE CASCADE,
+	CONNECTION (dbo.Node TO dbo.PartNode, dbo.PartNode TO dbo.Node, dbo.Node TO dbo.Node)) AS EDGE;
+ALTER TABLE dbo.Joined WITH NOCHECK ADD CONSTRAINT EC_untrusted CONNECTION (dbo.Node TO dbo.PartNode, dbo.PartNode TO dbo.Node, dbo.Node TO dbo.Node);
+GO

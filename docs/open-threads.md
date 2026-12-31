@@ -21,6 +21,14 @@ planned features are in `docs/plan.md`, its open questions there too.
 - `DynamicObjects` is not known to `model.InlineFunction` and `model.TableFunction`, so a
   project's function with a CTE is probably refused. The corpus needs one first.
 
+## DDL
+
+- A primary key, unique constraint or statistic on a graph pseudocolumn is refused, as
+  damage (`model.ErrFormat`) rather than `ddl.ErrUnsupported`: the file has unresolved
+  internal names (`docs/format.md` § Details that will bite), which `model.View` does
+  not take. They map to `$node_id`, `$edge_id`, `$from_id` and `$to_id`. Seen in
+  extracted dacpacs; Export refuses such a unique constraint, a statistic was not tried.
+
 ## Publish
 
 - `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,

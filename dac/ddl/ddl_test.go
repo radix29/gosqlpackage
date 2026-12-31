@@ -319,7 +319,8 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"Parent", "IsDisabled", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction", "EventType", "Order",
 	}
 	seen := 0
-	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop"} {
+	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop",
+		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})
 		for _, top := range m.Elements {

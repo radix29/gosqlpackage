@@ -107,7 +107,8 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "extra", "shop"} {
+		for _, name := range []string{"schema", "options", "types", "names", "extra", "shop",
+			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				switch name {
@@ -126,6 +127,11 @@ func TestLiveCreate(t *testing.T) {
 					s.roundTrip(t, name, s.extract(t, source))
 				case "shop":
 					s.shop(t)
+				case "e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects":
+					if name == "body_dependencies_aliases" && s.major < 14 {
+						t.Skip("STRING_AGG is new in 2017")
+					}
+					s.project(t, name)
 				default:
 					s.roundTrip(t, name, corpusModel(t, fmt.Sprintf("%d/%s", s.major, name)))
 				}
@@ -338,5 +344,26 @@ func (s *liveServer) shop(t *testing.T) {
 	}
 	if columns != 10 || constraints != 9 || indexes != 1 {
 		t.Errorf("%d columns, %d constraints, %d indexes", columns, constraints, indexes)
+	}
+}
+
+// project creates a package built from a project. As in shop the expressions differ,
+// so what Microsoft extracts is compared by type and name.
+func (s *liveServer) project(t *testing.T, name string) {
+	m := corpusModel(t, "projects/"+name)
+	database := "gosmo_ddl_" + name
+	s.build(t, s.session(t, database, ""), m)
+	names := func(m *model.Model) []string {
+		var out []string
+		for _, e := range m.Elements {
+			if slices.Contains(written, e.Type) {
+				out = append(out, e.Type+" "+e.Name)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := names(s.extract(t, database)), names(m); !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

@@ -298,6 +298,8 @@ func (r *reader) entry() (n Entry, err error) {
 					n.Reference.Name = value
 				case "ExternalSource":
 					n.Reference.External = value
+				case "Type":
+					n.Reference.Type = value
 				case "Disambiguator":
 					n.Reference.ID, ok = parseID(value)
 				default:

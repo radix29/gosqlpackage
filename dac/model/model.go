@@ -80,6 +80,7 @@ type Entry struct {
 type Reference struct {
 	Name     string
 	External string // "BuiltIns" for a system object, or the file name of another package
+	Type     string // seen only where a permission is on a built-in schema: "SqlSchema"
 	ID       int    // beside a name, or alone for an element without one
 }
 
@@ -133,6 +134,7 @@ const (
 	annOnline           = "OnlinePropertyAnnotation"
 	annUnresolved       = "PersistedResolvableAnnotation"
 	annInlineConstraint = "SqlInlineConstraintAnnotation"
+	annGloballyScoped   = "GloballyScoped" // a login that a project declares
 	annInlineIndex      = "SqlInlineIndexAnnotation"
 	annModuleText       = "SysCommentsObjectAnnotation"
 )

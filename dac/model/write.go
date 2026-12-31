@@ -207,7 +207,7 @@ func (w *writer) entry(n Entry) {
 			w.fail("a reference to nothing")
 		}
 		w.start("Entry", true)
-		w.start("References", false, "ExternalSource", r.External, "Name", r.Name, "Disambiguator", number(r.ID))
+		w.start("References", false, "ExternalSource", r.External, "Name", r.Name, "Type", r.Type, "Disambiguator", number(r.ID))
 	case len(n.Unresolved) > 0:
 		w.start("Entry", true)
 		for _, a := range n.Unresolved {

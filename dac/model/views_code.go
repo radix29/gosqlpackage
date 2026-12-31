@@ -137,6 +137,7 @@ type SQLView struct {
 	QueryScript               Script    `dac:"required"`
 	Columns                   []ComputedColumn
 	QueryDependencies         []Entry
+	DynamicObjects            []DynamicColumnSource
 	IsAnsiNullsOn             bool
 	IsQuotedIdentifierOn      bool `dac:"default=True"`
 	IsSchemaBound             bool
@@ -172,6 +173,7 @@ type ScalarFunction struct {
 	Type                     DataType     `dac:"required"` // of the result
 	Parameters               []Parameter
 	BodyDependencies         []Entry
+	DynamicObjects           []DynamicColumnSource
 	IsAnsiNullsOn            bool
 	IsQuotedIdentifierOn     bool `dac:"default=True"`
 	IsSchemaBound            bool

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build">
+  <Sdk Name="Microsoft.Build.Sql" Version="2.0.0" />
+  <PropertyGroup>
+    <Name>E2EComprehensive</Name>
+    <DSP>Microsoft.Data.Tools.Schema.Sql.Sql160DatabaseSchemaProvider</DSP>
+    <DefaultSchema>dbo</DefaultSchema>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Exclude deploy scripts from auto-glob Build -->
+    <Build Remove="Scripts/*.sql" />
+    <PreDeploy Include="Scripts/PreDeployment.sql" />
+    <PostDeploy Include="Scripts/PostDeployment.sql" />
+  </ItemGroup>
+</Project>

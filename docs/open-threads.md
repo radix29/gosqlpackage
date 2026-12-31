@@ -15,3 +15,14 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 - A numbered procedure (`dbo.P;2`) makes the package refused: `ParentProc` is not
   known to `model.Procedure`. Its text would do; the corpus needs one first.
+- `dacpac.xsd` (`docs/format.md` § Published specifications) allows a `Position` in an
+  `Element` or an `Entry`, and `Unattached` annotations in `Model`. `model.Read` refuses
+  both, so such a package cannot be opened. None seen yet: find what writes them.
+- `DynamicObjects` is not known to `model.InlineFunction` and `model.TableFunction`, so a
+  project's function with a CTE is probably refused. The corpus needs one first.
+
+## Publish
+
+- `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,
+  `IsNewSchemaExternal`), in `dacpac.xsd`. The corpus has only `Rename Refactor`: add one
+  to `dac/testdata/projects/shop` and see what Microsoft's Script makes of it, for W35.

@@ -6,6 +6,7 @@
 | `packages/<13, 14, 17>/` | what Microsoft's sqlpackage made of them on that version |
 | `corpus/options.sql` | the options and attributes the others leave at their defaults |
 | `projects/` | SQL projects, and `build.sh` that builds them on a host with the .NET SDK |
+| `projects/rust-sqlpackage/` | projects of another author, MIT; its README has the source and what was changed |
 | `packages/projects/` | the packages built from them |
 
 `dac/internal/oracle` judges with them; its package comment says how. sqlpackage
@@ -19,7 +20,7 @@ go test -tags livedb $O -run TestLiveCorpus -livedb '<dsn>'        # the databas
 go test -tags livedb $O -run TestLiveCorpus -livedb '<dsn>' -update-corpus   # after changing a source
 go test -tags livedb $O -run TestLiveRoundTrip -livedb '<dsn>'     # Microsoft's Import and Publish, compared
 go test -tags livedb $O -run TestLiveStrictOracleMutations -timeout 30m      # after a new sqlpackage or option
-dac/testdata/projects/build.sh <ssh host>
+dac/testdata/projects/build.sh <ssh host> [project ...]
 ```
 
 - Use `-parallel 4`, or `-parallel 1` on a server short of memory.

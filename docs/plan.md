@@ -3,8 +3,8 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`) and W42 (`internal/cli`)
-the same day. Next: W10, W11, W12. Facts it rests on: `docs/format.md`.
+and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`)
+and W10 (`dac/load.go`) the same day. Next: W11, W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -380,10 +380,12 @@ package decodes with row counts equal to `Origin.xml`.
   `Diagnostics…`, `HashObjectNamesInLogs`; exit codes 3, 4, 6 and 9 (`docs/cli.md`
   § Connecting, § Diagnostics). Every action after this uses it (`ARCHITECTURE.md`); Import
   opens its connection with `master` in place of the new database.
-- **W10 (M)** Loader: parts to bulk load, prepared once per table; identity,
-  graph, temporal, `char` padding; **`KeepNulls` on**, or a NULL becomes the
-  column's default; triggers off. gosmo's `BulkInsert` reads the columns again in each
-  call: it gets the reusable loader (§ Packages).
+- **W10 (M)** Done. Loader (`tableLoader`): parts to bulk load, prepared once per table
+  by gosmo's `PrepareBulkInsert`; identity, graph, temporal, `char` padding;
+  **`KeepNulls` on**, or a NULL becomes the column's default; triggers off. Parts load at
+  the same time, but the first of a table alone (`docs/format.md` § go-mssqldb bulk copy).
+  A table that needs W11 is refused with `errStaging` before a row is sent. Every load
+  leaves the constraints untrusted: W12 checks them again.
 - **W11 (M)** Staging path for `sql_variant` and foreign code pages, with
   `IDENTITY_INSERT`.
 - **W12 (M)** `Import`: unknown elements refused before the database is created;

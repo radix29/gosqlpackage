@@ -34,6 +34,11 @@ planned features are in `docs/plan.md`, its open questions there too.
 - A login is refused for Azure SQL Database, which creates one only in `master`: W12 needs
   a second connection for it.
 
+## Import
+
+- A table whose only stored columns are `rowversion` is refused by the loader, since a bulk
+  load needs a column: `INSERT … DEFAULT VALUES` for each row would do (W11).
+
 ## Publish
 
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant

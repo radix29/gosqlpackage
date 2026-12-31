@@ -542,6 +542,8 @@ Probed live on 2025. [O]
 | sparse columns by name when a column set exists | not visible to the driver |
 | NULL into a nullable column with a default | **stores the default** unless `KeepNulls` is set |
 | 8 parallel loads into one table (clustered, unique, GUID key; heap with `TABLOCK`) | no deadlock, no lost rows |
+| parallel loads into a table with a trusted CHECK or FOREIGN KEY constraint | **the first load marks them untrusted, and others at that moment fail**: Msg 4891, "schema change of the target table", or a deadlock (1205); seen on 2016, 2017, 2025. Once one load is done the others run undisturbed |
+| rows that an index with `IGNORE_DUP_KEY` drops | no error; the count of rows is lower |
 | 200,000 rows of 1 KB | 1.2 s, 3 MB heap: it streams |
 
 The driver decodes `nvarchar` through Go strings, so an unpaired surrogate
@@ -572,7 +574,7 @@ Checked against the source on 2026-12-31.
 | Catalog reads | per-object readers for nearly every type in the model | many are one or more round trips per object; Extract needs set-based reads |
 | Dependency order | `orderObjects`, `readOrderEdges` (unexported) | works on live catalog keys; needs a form that takes a model |
 | DDL text | `Scripter`, `ScriptDatabaseObjectList` | reads the server as it writes; cannot script from a file. Useful as a cross-check of the new generator |
-| Bulk load | `Database.BulkInsert`: streaming, exact value checks | one batch per call; re-reads columns each call; the two driver gaps above |
+| Bulk load | `Database.BulkInsert`, `PrepareBulkInsert` for many loads into one table: streaming, exact value checks | one batch per call; the two driver gaps above |
 | `sql_variant` text | `variantExprs`, `variantLiteral` (unexported) | reusable for the staging path |
 | Lexer | `tsql.Spans` | finds literals, comments, names; no grammar |
 | Quoting, version gates, retry, script capture | yes | none |

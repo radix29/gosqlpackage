@@ -26,6 +26,8 @@ Commands: `CLAUDE.md` § Build & verify.
 - A field of a `dac/model` view is a name seen in a package: add what writes it
   to `dac/testdata/corpus` first, then run
   `go test -tags livedb ./dac/model -run TestLiveDefaults`.
+- A change to `dac/load.go` runs `go test -tags livedb ./dac -parallel 4 -run TestLive` on
+  every version: Microsoft's sqlpackage exports the rows that were loaded.
 - A change to `dac/ddl` runs `go test -tags livedb ./dac/ddl -run TestLiveCreate`
   on every version: Microsoft's sqlpackage reads back what was created. What the
   corpus lacks goes into `dac/ddl/testdata/extra.sql`, for options, principals,

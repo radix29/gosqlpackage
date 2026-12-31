@@ -153,6 +153,14 @@ func (in *Inspection) tables(ctx context.Context, p *dacpac.Package, read map[*d
 }
 
 func layoutOf(x *model.Index, table *model.Element) (*bcp.Layout, error) {
+	columns, err := dataColumns(x, table)
+	if err != nil {
+		return nil, err
+	}
+	return bcp.NewLayout(columns)
+}
+
+func dataColumns(x *model.Index, table *model.Element) ([]bcp.Column, error) {
 	columns, err := x.DataColumns(table)
 	if err != nil {
 		return nil, err
@@ -161,31 +169,15 @@ func layoutOf(x *model.Index, table *model.Element) (*bcp.Layout, error) {
 	for i, c := range columns {
 		cols[i] = bcp.Column(c)
 	}
-	return bcp.NewLayout(cols)
+	return cols, nil
 }
 
 func countRows(ctx context.Context, part *dacpac.Part, data *dacpac.TableData, layout *bcp.Layout, read map[*dacpac.Part]bool) (int64, error) {
-	f, err := part.Open()
+	r, f, err := openRows(ctx, part, data, layout, func(blob *dacpac.Part) { read[blob] = true })
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	r := bcp.NewReader(ctxReader{ctx, f}, layout)
-	r.OpenFile = func(id string) (io.ReadCloser, error) {
-		blob := data.Blob(id)
-		if blob == nil {
-			return nil, nil
-		}
-		b, err := blob.Open()
-		if err != nil {
-			return nil, err
-		}
-		read[blob] = true
-		return struct {
-			io.Reader
-			io.Closer
-		}{ctxReader{ctx, b}, b}, nil
-	}
 	for n := int64(0); ; n++ {
 		_, err := r.Read()
 		if err == io.EOF {
@@ -196,6 +188,34 @@ func countRows(ctx context.Context, part *dacpac.Part, data *dacpac.TableData, l
 			return n, err
 		}
 	}
+}
+
+// openRows reads part, one of the files of rows of data, until ctx ends. opened is
+// told of each file of a large value, unless it is nil.
+func openRows(ctx context.Context, part *dacpac.Part, data *dacpac.TableData, layout *bcp.Layout, opened func(blob *dacpac.Part)) (*bcp.Reader, io.Closer, error) {
+	f, err := part.Open()
+	if err != nil {
+		return nil, nil, err
+	}
+	r := bcp.NewReader(ctxReader{ctx, f}, layout)
+	r.OpenFile = func(id string) (io.ReadCloser, error) {
+		blob := data.Blob(id)
+		if blob == nil {
+			return nil, nil
+		}
+		b, err := blob.Open()
+		if err != nil {
+			return nil, err
+		}
+		if opened != nil {
+			opened(blob)
+		}
+		return struct {
+			io.Reader
+			io.Closer
+		}{ctxReader{ctx, b}, b}, nil
+	}
+	return r, f, nil
 }
 
 // ctxReader ends a read when ctx does.

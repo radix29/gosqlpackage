@@ -173,10 +173,7 @@ func readView(e *Element, dst reflect.Value, deep bool) (problems []error) {
 			}
 		}
 	}
-	for _, a := range e.Annotations {
-		problems = append(problems, checkAnnotation(a)...)
-	}
-	return problems
+	return append(problems, checkAnnotations(e.Annotations)...)
 }
 
 func setProperty(dst reflect.Value, p Property) error {
@@ -239,17 +236,13 @@ func setEntry(dst reflect.Value, n Entry, deep bool) []error {
 	switch t := dst.Type(); {
 	case t == entryType:
 		dst.Set(reflect.ValueOf(n))
-		var out []error
-		for _, a := range n.Unresolved {
-			out = append(out, checkAnnotation(a)...)
-		}
-		return out
+		return checkAnnotations(n.Unresolved)
 	case t == referenceType:
 		if n.Reference == nil {
 			return []error{errors.New("an entry is not a reference")}
 		}
 		dst.Set(reflect.ValueOf(*n.Reference))
-		return nil
+		return checkAnnotations(n.Unresolved)
 	case n.Element == nil:
 		return []error{errors.New("an entry is not an element")}
 	case t == elementType:
@@ -265,6 +258,13 @@ func setEntry(dst reflect.Value, n Entry, deep bool) []error {
 		out = append(out, fmt.Errorf("%s: %w", n.Element.label(), err))
 	}
 	return out
+}
+
+func checkAnnotations(as []*Annotation) (problems []error) {
+	for _, a := range as {
+		problems = append(problems, checkAnnotation(a)...)
+	}
+	return problems
 }
 
 func checkAnnotation(a *Annotation) (problems []error) {

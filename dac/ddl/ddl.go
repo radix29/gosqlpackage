@@ -25,20 +25,25 @@ type Statement struct {
 	// AfterRows marks a batch for when the tables have their rows. A table whose
 	// clustered index is disabled takes none, a trigger would fire, and the server
 	// takes no value for a column of a period. Those of a table come before those of
-	// the modules, triggers and security policies that read it.
+	// the modules, triggers and security policies that read it, and those before the
+	// permissions and extended properties.
 	AfterRows bool
 	// Last marks a batch, also AfterRows, for when nothing else is left to do: it
-	// switches on a trigger of the database, which later statements would fire.
+	// switches on a trigger of the database, which later statements would fire, or sets
+	// an option that they would run under.
 	Last bool
+	// Secret marks a batch with a password in it, which must not be shown or logged.
+	Secret bool
 }
 
 // Generator writes the statements for the elements of one model.
 type Generator struct {
-	index  *model.Index
-	target model.Platform
+	index          *model.Index
+	source, target model.Platform
 	// late is the modules that have to wait for the rows.
 	late         map[*model.Element]bool
 	graphIndexes map[string][]string
+	granted      defaults
 }
 
 // New makes a Generator of the elements of m, for a server of the version of
@@ -46,7 +51,8 @@ type Generator struct {
 // while the Generator is in use.
 func New(m *model.Model, target model.Platform) *Generator {
 	index := m.Index()
-	return &Generator{index: index, target: target, late: readersOfTemporal(m, index), graphIndexes: graphIndexes(m)}
+	source, _ := m.Platform() // the caller's model.Check tells one that is not known
+	return &Generator{index: index, source: source, target: target, late: lateModules(m, index), graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index)}
 }
 
 // Create gives the batches that create an element of [model.Model.Elements], in
@@ -55,6 +61,15 @@ func New(m *model.Model, target model.Platform) *Generator {
 // column is left to whoever loads the rows, that of a sequence to
 // [Generator.Advance].
 //
+// The order of the elements is the caller's, with what their dependencies do not tell:
+//
+//   - the filegroups, then the options of the database, then all else: a table that
+//     does not say its filegroup goes to the one that is the default by then;
+//   - a permission on a table before those on its columns, which it would take away;
+//   - a permission WITH GRANT OPTION before those that its grantee granted.
+//
+// The collation of the database is up to whoever creates it.
+//
 // An element that cannot be written in full gives no batch, and an error that
 // names everything in the way; what is not supported is an [ErrUnsupported].
 func (g *Generator) Create(e *model.Element) ([]Statement, error) {
@@ -62,6 +77,20 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 	switch e.Type {
 	case "SqlSchema":
 		create(b, b.schema)
+	case "SqlDatabaseOptions":
+		create(b, b.databaseOptions)
+	case "SqlLogin":
+		create(b, b.login)
+	case "SqlUser":
+		create(b, b.user)
+	case "SqlRole":
+		create(b, b.role)
+	case "SqlRoleMembership":
+		create(b, b.roleMembership)
+	case "SqlPermissionStatement":
+		create(b, b.permission)
+	case "SqlExtendedProperty":
+		create(b, b.extendedProperty)
 	case "SqlFilegroup":
 		create(b, b.filegroup)
 	case "SqlPartitionFunction":
@@ -276,7 +305,11 @@ func keyword[T ~int](b *builder, what string, v T, words map[T]string) string {
 
 // find is the element of one of the types that a reference points at, or nil.
 func (b *builder) find(r model.Reference, types ...string) *model.Element {
-	for _, e := range b.index.Find(r) {
+	return findIn(b.index, r, types...)
+}
+
+func findIn(index *model.Index, r model.Reference, types ...string) *model.Element {
+	for _, e := range index.Find(r) {
 		if slices.Contains(types, e.Type) {
 			return e
 		}

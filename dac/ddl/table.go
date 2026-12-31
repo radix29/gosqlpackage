@@ -13,7 +13,6 @@ import (
 // own.
 func (b *builder) table(t model.Table) {
 	b.refuse(t.IsMemoryOptimized || t.Durability != model.SchemaAndData, "a memory-optimized table")
-	b.refuse(t.IsChangeTrackingOn || t.IsTrackColumnsUpdatedOn, "change tracking")
 	b.refuse(t.PartitionScheme != nil && t.FilegroupForTextImage != nil, "a filegroup for the texts of a partitioned table")
 	var cols []string
 	var scripts []model.Script
@@ -67,6 +66,13 @@ func (b *builder) table(t model.Table) {
 			keyword(b, "lock escalation", t.LockEscalation, map[model.LockEscalation]string{model.EscalateNever: "DISABLE", model.EscalateAuto: "AUTO"}) + ");")
 	}
 	b.temporal(t, name, simple)
+	switch {
+	case t.IsChangeTrackingOn:
+		// It needs the primary key. The rows of the package are not changes.
+		b.add("ALTER TABLE " + name + " ENABLE CHANGE_TRACKING WITH (TRACK_COLUMNS_UPDATED = " + onOff(t.IsTrackColumnsUpdatedOn) + ");").AfterRows = true
+	case t.IsTrackColumnsUpdatedOn:
+		b.invalid("the changed columns tracked without change tracking")
+	}
 }
 
 func with(options []string) string {

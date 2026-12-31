@@ -66,14 +66,28 @@ type Relationship struct {
 	Entries []Entry
 }
 
-// Entry holds one of its fields. It is empty for a dependency that has no
-// element, such as a column of a function's returned table.
+// Entry holds an element, a reference or an unresolved name. It is empty for a
+// dependency that has no element, such as a column of a function's returned table.
 type Entry struct {
 	Element   *Element
 	Reference *Reference
 	// Unresolved is a name the database did not resolve, once for each kind of
-	// object it could be.
+	// object it could be. A project's package can have one beside the Reference, which
+	// then says where the name is in the source.
 	Unresolved []*Annotation
+}
+
+// Name is that of what the entry holds, resolved or not; empty when it has none.
+func (n Entry) Name() string {
+	switch {
+	case n.Element != nil:
+		return n.Element.Name
+	case n.Reference != nil:
+		return n.Reference.Name
+	case len(n.Unresolved) > 0:
+		return n.Unresolved[0].Name
+	}
+	return ""
 }
 
 // Reference names another element, spelled as that element is.

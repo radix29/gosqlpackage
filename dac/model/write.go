@@ -208,6 +208,9 @@ func (w *writer) entry(n Entry) {
 		}
 		w.start("Entry", true)
 		w.start("References", false, "ExternalSource", r.External, "Name", r.Name, "Type", r.Type, "Disambiguator", number(r.ID))
+		for _, a := range n.Unresolved {
+			w.annotation(a)
+		}
 	case len(n.Unresolved) > 0:
 		w.start("Entry", true)
 		for _, a := range n.Unresolved {

@@ -13,6 +13,7 @@ type DatabaseOptions struct {
 	DefaultFilegroup                        *Reference
 	DefaultLanguage                         string
 	DefaultFullTextLanguage                 string
+	Containment                             Containment
 	RecoveryMode                            RecoveryModel       `dac:"default=3"`
 	PageVerifyMode                          PageVerify          `dac:"default=1"`
 	ParameterizationOption                  Parameterization    `dac:"default=1"`
@@ -95,18 +96,30 @@ type RoleMembership struct {
 // User is an element of type SqlUser.
 type User struct {
 	*Element
-	Login                 *Reference
+	Login                 Entry  // unresolved when the server had no login of that name, or a disabled system one
 	LoginIdentifierScript Script // the name of the login
 	IsWithoutLogin        bool
 	AuthenticationType    AuthenticationType
-	DefaultSchema         *Reference
+	DefaultSchema         Entry  // unresolved when there is no such schema, which the server allows
+	Password              string // only of a contained user; in a package from a project it is the real one
+	DefaultLanguage       string
 }
 
 // Login is an element of type SqlLogin. Password is a random one that Microsoft
-// puts there, not the login's.
+// puts there, not the login's, but in a package from a project it is the author's.
+// What else a login can have, only such a package tells of a SQL login: Extract says no
+// more than IsDisabled.
 type Login struct {
 	*Element
-	Password string
+	Password               string
+	IsPasswordMustChange   bool
+	IsMappedToWindowsLogin bool
+	IsDisabled             bool
+	Sid                    string // a T-SQL literal
+	DefaultDatabase        string
+	DefaultLanguage        string
+	IsCheckPolicyOn        bool `dac:"default=True"` // False for each Windows login
+	IsCheckExpirationOn    bool
 }
 
 // Permission is an element of type SqlPermissionStatement. Permission is a number

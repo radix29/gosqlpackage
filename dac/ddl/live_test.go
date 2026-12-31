@@ -5,7 +5,7 @@
 //
 //	go test -tags livedb ./dac/ddl -run TestLive -livedb '<dsn>'
 //
-// Creates and drops its own databases; touches nothing else.
+// Creates and drops its own databases, and the logins of the packages; touches nothing else.
 package ddl
 
 import (
@@ -107,14 +107,14 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "extra", "shop",
+		for _, name := range []string{"schema", "options", "types", "names", "extra", "database", "shop",
 			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				switch name {
-				case "extra":
-					source := "gosmo_ddl_extra_source"
-					batches, err := oracle.CorpusBatches("testdata/extra.sql", s.major)
+				case "extra", "database":
+					source := "gosmo_ddl_" + name + "_source"
+					batches, err := oracle.CorpusBatches("testdata/"+name+".sql", s.major)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -140,50 +140,77 @@ func TestLiveCreate(t *testing.T) {
 	})
 }
 
-// build creates in c the objects of m, and those they need that the generator
-// does not write. It runs rows before the batches that are for after them.
+// dropLogins drops at the end of t the logins of m that the server does not have yet.
+func (s *liveServer) dropLogins(t *testing.T, m *model.Model) {
+	t.Helper()
+	for _, e := range m.Elements {
+		if e.Type != "SqlLogin" {
+			continue
+		}
+		name, err := model.SplitName(e.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var is bool
+		if err := s.db.QueryRowContext(t.Context(), "SELECT CONVERT(bit, IIF(SUSER_ID("+tsql.QuoteLiteral(name[0])+") IS NULL, 0, 1))").Scan(&is); err != nil {
+			t.Fatal(err)
+		}
+		if !is {
+			t.Cleanup(func() {
+				if _, err := s.db.ExecContext(context.Background(), "DROP LOGIN "+e.Name); err != nil {
+					t.Errorf("drop login: %v", err)
+				}
+			})
+		}
+	}
+}
+
+// build creates in c the objects of m, in the order that Create asks for. It runs rows
+// before the batches that are for after them.
 func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, rows ...string) {
 	t.Helper()
 	g := New(m, model.Platform{Major: s.major})
-	var pending, tables, late, last [][]Statement
-	add := func(e *model.Element, sql string, settings model.ScriptSettings) {
-		pending = append(pending, []Statement{{Element: e, SQL: sql, Settings: settings}})
-	}
-	on := model.ScriptSettings{QuotedIdentifiers: true, AnsiNulls: true}
+	s.dropLogins(t, m)
+	var filegroups, options, pending, tables, late, permissions, onColumns, last [][]Statement
 	for _, e := range m.Elements {
-		switch e.Type {
-		case "SqlRole":
-			add(e, "CREATE ROLE "+e.Name, on)
-		case "SqlUser":
-			add(e, "CREATE USER "+e.Name+" WITHOUT LOGIN", on)
-		default:
-			if !slices.Contains(written, e.Type) {
-				continue
-			}
-			out, err := g.Create(e)
+		if !slices.Contains(written, e.Type) {
+			continue
+		}
+		out, err := g.Create(e)
+		if err != nil {
+			t.Error(err)
+		}
+		if e.Type == "SqlSequence" {
+			more, err := g.Advance(e)
 			if err != nil {
 				t.Error(err)
 			}
-			if e.Type == "SqlSequence" {
-				more, err := g.Advance(e)
-				if err != nil {
-					t.Error(err)
-				}
-				out = append(out, more...)
+			out = append(out, more...)
+		}
+		i := slices.IndexFunc(out, func(x Statement) bool { return x.AfterRows })
+		if i >= 0 {
+			after := out[i:]
+			out = out[:i]
+			if j := slices.IndexFunc(after, func(x Statement) bool { return x.Last }); j >= 0 {
+				after, last = after[:j], append(last, after[j:])
 			}
-			i := slices.IndexFunc(out, func(x Statement) bool { return x.AfterRows })
-			if i >= 0 {
-				after := out[i:]
-				out = out[:i]
-				if j := slices.IndexFunc(after, func(x Statement) bool { return x.Last }); j >= 0 {
-					after, last = after[:j], append(last, after[j:])
-				}
-				if e.Type == "SqlTable" {
-					tables = append(tables, after)
-				} else {
-					late = append(late, after)
-				}
+			switch {
+			case e.Type == "SqlTable":
+				tables = append(tables, after)
+			case e.Type == "SqlPermissionStatement" && strings.Contains(after[0].SQL, "] ("):
+				onColumns = append(onColumns, after)
+			case e.Type == "SqlPermissionStatement" || e.Type == "SqlExtendedProperty":
+				permissions = append(permissions, after)
+			default:
+				late = append(late, after)
 			}
+		}
+		switch e.Type {
+		case "SqlFilegroup":
+			filegroups = append(filegroups, out)
+		case "SqlDatabaseOptions":
+			options = append(options, out)
+		default:
 			pending = append(pending, out)
 		}
 	}
@@ -220,6 +247,8 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, rows ...st
 			}
 		}
 	}
+	runAll(filegroups)
+	runAll(options)
 	runAll(pending)
 	for _, r := range rows {
 		if _, err := c.ExecContext(t.Context(), r); err != nil {
@@ -228,6 +257,8 @@ func (s *liveServer) build(t *testing.T, c *sql.Conn, m *model.Model, rows ...st
 	}
 	runAll(tables)
 	runAll(late)
+	runAll(permissions)
+	runAll(onColumns)
 	runAll(last)
 }
 
@@ -303,8 +334,8 @@ func (s *liveServer) roundTrip(t *testing.T, name string, m *model.Model) {
 	}
 }
 
-// keepWritten takes out of m what the generator refuses: whole objects, and
-// attributes of tables that other tests need.
+// keepWritten takes out of m the tables that the generator refuses, and what is on
+// them.
 func keepWritten(t *testing.T, m *model.Model) {
 	t.Helper()
 	g := New(m, model.Platform{})
@@ -313,10 +344,6 @@ func keepWritten(t *testing.T, m *model.Model) {
 		if e.Type != "SqlTable" {
 			continue
 		}
-		e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool {
-			return p.Name == "IsChangeTrackingOn" || p.Name == "IsTrackColumnsUpdatedOn"
-		})
-		e.Relationships = slices.DeleteFunc(e.Relationships, func(r model.Relationship) bool { return r.Name == "DynamicObjectForChangeTable" })
 		if _, err := g.Create(e); err != nil {
 			refused[e.Name] = true
 		}
@@ -365,6 +392,9 @@ func comparable(t *testing.T, m *model.Model) []byte {
 		}
 	}
 	for _, e := range m.Elements {
+		if e.Type == "SqlLogin" { // each package has another
+			e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool { return p.Name == "Password" })
+		}
 		if e.Type == "SqlEdgeConstraint" {
 			slices.SortFunc(e.Relationship("Clauses"), func(a, b model.Entry) int {
 				key := func(n model.Entry) string {
@@ -406,12 +436,17 @@ func (s *liveServer) shop(t *testing.T) {
 // so what Microsoft extracts is compared by type and name.
 func (s *liveServer) project(t *testing.T, name string) {
 	m := corpusModel(t, "projects/"+name)
+	m.Elements = slices.DeleteFunc(m.Elements, func(e *model.Element) bool {
+		p := e.Property("AuthenticationType")
+		return p != nil && p.Value == "4" // the test servers have no Microsoft Entra ID
+	})
 	database := "gosmo_ddl_" + name
 	s.build(t, s.session(t, database, ""), m)
 	names := func(m *model.Model) []string {
 		var out []string
 		for _, e := range m.Elements {
-			if slices.Contains(written, e.Type) {
+			// A project does not tell what the server grants to public.
+			if slices.Contains(written, e.Type) && !strings.HasPrefix(e.Name, "[Grant.ViewAnyColumn") {
 				out = append(out, e.Type+" "+e.Name)
 			}
 		}
@@ -419,6 +454,9 @@ func (s *liveServer) project(t *testing.T, name string) {
 		return out
 	}
 	if got, want := names(s.extract(t, database)), names(m); !slices.Equal(got, want) {
-		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		only := func(a, b []string) string {
+			return strings.Join(slices.DeleteFunc(slices.Clone(a), func(n string) bool { return slices.Contains(b, n) }), "\n")
+		}
+		t.Errorf("%d and %d objects; only got\n%s\nonly wanted\n%s", len(got), len(want), only(got, want), only(want, got))
 	}
 }

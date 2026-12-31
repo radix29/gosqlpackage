@@ -70,11 +70,13 @@ for {
 ```
 
 `ddl.New(m, target).Create(e)` gives the batches that create one element on a
-version of SQL Server: schemas, types, tables (temporal and graph too), constraints,
+version of SQL Server: the options of the database, logins, users, roles, permissions,
+extended properties, schemas, types, tables (temporal and graph too), constraints,
 indexes, partitioning, filegroups, modules, triggers, sequences, synonyms, XML
 schemas, rules, defaults and security policies so far. It refuses with
 `ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
-object. The order is the caller's, but for `Statement.AfterRows` and `Last`.
+object. The order is the caller's, but for `Statement.AfterRows` and `Last`, and what the
+comment of `Create` asks for. A `Statement` marked `Secret` holds a password.
 `Advance` gives the batch for a sequence's last value.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every

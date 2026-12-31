@@ -91,32 +91,34 @@ func isTemporal(e *model.Element) bool {
 	})
 }
 
-// readersOfTemporal is the modules that can only be made after the period, HIDDEN and
-// versioning of the tables they read. FOR SYSTEM_TIME is refused before, and a view or
-// an inline function with SELECT * would get the hidden columns too, without a word.
-// What reads such a module is among them.
+// lateModules is the modules that can only be made after the period, HIDDEN and
+// versioning of the tables they read, or their change tracking. FOR SYSTEM_TIME and
+// CHANGETABLE are refused before, and a view or an inline function with SELECT * would
+// get the hidden columns too, without a word. What reads such a module is among them.
 //
 // It rests on the dependencies in the file.
-func readersOfTemporal(m *model.Model, index *model.Index) map[*model.Element]bool {
+func lateModules(m *model.Model, index *model.Index) map[*model.Element]bool {
 	late := map[*model.Element]bool{}
 	readers := map[*model.Element][]*model.Element{}
 	var next []*model.Element
 	for _, e := range m.Elements {
+		text, _ := e.ModuleText()
+		text = strings.ToUpper(text)
 		all := false // whether to read a temporal table is enough
 		switch e.Type {
 		case "SqlView", "SqlInlineTableValuedFunction":
 			all = true
 		case "SqlProcedure", "SqlScalarFunction", "SqlMultiStatementTableValuedFunction":
-			text, _ := e.ModuleText()
-			all = strings.Contains(strings.ToUpper(text), "SYSTEM_TIME")
+			all = strings.Contains(text, "SYSTEM_TIME")
 		default:
 			continue
 		}
+		changes := strings.Contains(text, "CHANGETABLE")
 		for _, r := range []string{"QueryDependencies", "BodyDependencies"} {
 			for _, n := range e.Relationship(r) {
 				for _, x := range readObject(index, n) {
 					readers[x] = append(readers[x], e)
-					if all && !late[e] && isTemporal(x) {
+					if !late[e] && (all && isTemporal(x) || changes && isTrue(x, "IsChangeTrackingOn")) {
 						late[e] = true
 						next = append(next, e)
 					}

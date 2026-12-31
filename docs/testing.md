@@ -26,7 +26,8 @@ Commands: `CLAUDE.md` § Build & verify.
   `go test -tags livedb ./dac/model -run TestLiveDefaults`.
 - A change to `dac/ddl` runs `go test -tags livedb ./dac/ddl -run TestLiveCreate`
   on every version: Microsoft's sqlpackage reads back what was created. What the
-  corpus lacks goes into `dac/ddl/testdata/extra.sql`.
+  corpus lacks goes into `dac/ddl/testdata/extra.sql`, for options, principals,
+  permissions and extended properties into `database.sql` there.
 
 ## Fuzzing
 

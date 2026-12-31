@@ -29,7 +29,15 @@ planned features are in `docs/plan.md`, its open questions there too.
   not take. They map to `$node_id`, `$edge_id`, `$from_id` and `$to_id`. Seen in
   extracted dacpacs; Export refuses such a unique constraint, a statistic was not tried.
 
+- An extended property on a constraint without a name of its own is refused: the file has
+  the source's made-up name, and the new one has to be looked up by table and content.
+- A login is refused for Azure SQL Database, which creates one only in `master`: W12 needs
+  a second connection for it.
+
 ## Publish
+
+- `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant
+  it. Publish must leave it out with `IgnorePermissions=True`, the default (W32).
 
 - `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,
   `IsNewSchemaExternal`), in `dacpac.xsd`. The corpus has only `Rename Refactor`: add one

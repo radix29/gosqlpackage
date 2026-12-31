@@ -222,6 +222,23 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   object: `[Grant.Select.Object].[app_role].[dbo].[dbo].[Customer]`. [O]
 - `SqlLogin` and `SqlApplicationRole` have a `Password`: random text, new in each
   package, never the real one. [O]
+- An extracted login has nothing else but `IsDisabled`; a Windows one has
+  `IsMappedToWindowsLogin` and its language. Export refuses a Windows login (SQL71627). [O]
+- **Only the `Name` of a permission or an extended property tells the class of its
+  object** (`Schema` or `Role`, of one name). For a permission on anything but an object
+  or a user the `Grantor` is left out, and only the `Name` has it: Microsoft's script
+  then grants as the owner. [O]
+- Lost by Extract: the owner of a table that is not its schema's, the owner of a fixed
+  schema such as `db_datareader`, permissions on `sys` objects, and extended properties
+  on the index of a key. [O]
+- A default schema or a login that is not there is an unresolved entry. A user whose
+  login was dropped has an `UndeployableElementAnnotation`. [O]
+- An extended property on a constraint without a name uses the one the server made up. [O]
+- An extended property's date is the text `'02/03/2024 04:05:06'` (month first), the type
+  and the fraction lost. [O]
+- `QueryStoreDesiredState` left out is off up to 2019 and read-write from 2022;
+  `QueryStoreCaptureMode` and `QueryStoreMaxStorageSize` left out are `ALL` and 100 on
+  every version. `CompatibilityMode` left out is the platform's own level. [O]
 - A node or edge table's hidden index is there as `GRAPH_UNIQUE_INDEX_<32 hex>`,
   a new name in each database. [O]
 - A key or included column of an index names a graph column `[dbo].[Likes].[$from_id]`.
@@ -258,6 +275,10 @@ Microsoft.Build.Sql 2.2.0 and 2.0.0, .NET SDK 10.0.405;
 - **A login has the password of the source, in clear**, and a `GloballyScoped`
   annotation.
 - `WITH NOCHECK` is ignored, with a warning (SQL70588).
+- A user's `DefaultSchema` has, beside the reference, an annotation of where the name is
+  in the source.
+- A contained user has its password in clear. A user is there without `CONNECT` unless
+  the project grants it, and Publish then revokes it, if `IgnorePermissions=False`.
 
 ### How exact must a writer be?
 
@@ -404,6 +425,13 @@ the corpus and writes the same bytes again.
    `DATA_CONSISTENCY_CHECK = OFF`. [O]
 
 How it treats foreign keys and triggers during the load was not observed.
+
+A login that the server has is left as it is, by name, and the user mapped to it. One that
+it does not have is created with the random password of the package, enabled unless
+`IsDisabled`. `CONNECT` of a user, and the two `VIEW ANY COLUMN … KEY DEFINITION` of
+`public`, are revoked when the package has no grant of them. The database options are set,
+`TRUSTWORTHY` and `DB_CHAINING` included; a 2016 package gets level 130 and Query Store
+off on 2025, and a 2025 one level 130 on 2016. [O]
 
 **Microsoft's Import loses `sql_variant` types**: decimal(5,2) and money came
 back `numeric(38,…)`, date and datetime2 as `datetime`, varchar as `nvarchar`,

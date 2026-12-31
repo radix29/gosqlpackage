@@ -44,6 +44,7 @@ var written = []string{
 	"SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault", "SqlSecurityPolicy",
+	"SqlDatabaseOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlPermissionStatement", "SqlExtendedProperty",
 }
 
 func text(out []Statement) string {
@@ -74,6 +75,34 @@ func TestCreate(t *testing.T) {
 		{"17/schema", "[sales]", `CREATE SCHEMA [sales] AUTHORIZATION [app_owner];`},
 		{"17/names", "[s]]br]", `CREATE SCHEMA [s]]br] AUTHORIZATION [dbo];`},
 		{"projects/shop", "[stock]", `CREATE SCHEMA [stock] AUTHORIZATION [dbo];`},
+		{"17/schema", "[app_role]", `CREATE ROLE [app_role] AUTHORIZATION [dbo];`},
+		{"17/schema", "[app_user]", `CREATE USER [app_user] WITHOUT LOGIN;`},
+		{"17/options", "[owner1]", `CREATE USER [owner1] WITHOUT LOGIN WITH DEFAULT_SCHEMA = [other];`},
+		{"17/options", "[disabled]", `CREATE USER [disabled] FOR LOGIN [gosmo_dac_disabled] WITH DEFAULT_SCHEMA = [nowhere];`},
+		{"17/options", "[guests]", `CREATE USER [guests] FOR LOGIN [BUILTIN\Guests];`},
+		{"17/options", `[NT AUTHORITY\SYSTEM]`, `IF SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL BEGIN
+			CREATE LOGIN [NT AUTHORITY\SYSTEM] FROM WINDOWS WITH DEFAULT_LANGUAGE = [us_english]; END;`},
+		{"projects/principals", `[options]`, `IF SUSER_ID(N'options') IS NULL BEGIN
+			CREATE LOGIN [options] WITH PASSWORD = N'not-A-secret-1', SID = 0x5C1D0F2E7B3A4C4E9A1B2C3D4E5F6072, DEFAULT_LANGUAGE = [Deutsch], CHECK_POLICY = OFF; END;`},
+		{"projects/principals", `[expires]`, `IF SUSER_ID(N'expires') IS NULL BEGIN
+			CREATE LOGIN [expires] WITH PASSWORD = N'not-A-secret-1' MUST_CHANGE, CHECK_EXPIRATION = ON; END;`},
+		{"projects/principals", `[CONTOSO\someone]`, `IF SUSER_ID(N'CONTOSO\someone') IS NULL BEGIN
+			CREATE LOGIN [CONTOSO\someone] FROM WINDOWS WITH DEFAULT_DATABASE = [tempdb], DEFAULT_LANGUAGE = [Deutsch]; END;`},
+		{"projects/principals", `[contained]`, `CREATE USER [contained] WITH PASSWORD = N'not-A-secret-1', DEFAULT_SCHEMA = [app], DEFAULT_LANGUAGE = [Deutsch];`},
+		{"projects/security_objects", `[ExternalUser]`, `CREATE USER [ExternalUser] FROM EXTERNAL PROVIDER; REVOKE CONNECT FROM [ExternalUser];`},
+		{"17/schema", "[Grant.Connect.Database].[app_user].[dbo]", `after rows: GRANT CONNECT TO [app_user];`},
+		{"17/schema", "[Deny.Delete.Object].[app_role].[app_owner].[sales].[Customer]", `after rows: DENY DELETE ON OBJECT::[sales].[Customer] TO [app_role] CASCADE AS [app_owner];`},
+		{"17/schema", "[Grant.Update.Object].[app_role].[app_owner].[sales].[Customer].[name]", `after rows: GRANT UPDATE ON OBJECT::[sales].[Customer] ([name]) TO [app_role] AS [app_owner];`},
+		{"17/schema", "[Grant.Execute.Schema].[app_role].[app_owner].[sales]", `after rows: GRANT EXECUTE ON SCHEMA::[sales] TO [app_role] WITH GRANT OPTION AS [app_owner];`},
+		{"17/schema", "[Grant.Execute.Type].[app_user].[app_owner].[sales].[Lines]", `after rows: GRANT EXECUTE ON TYPE::[sales].[Lines] TO [app_user] AS [app_owner];`},
+		{"17/schema", "[Grant.Impersonate.User].[app_role].[app_user].[app_user]", `after rows: GRANT IMPERSONATE ON USER::[app_user] TO [app_role] AS [app_user];`},
+		{"17/schema", "[Grant.References.XmlSchemaCollection].[app_role].[dbo].[dbo].[Orders]", `after rows: GRANT REFERENCES ON XML SCHEMA COLLECTION::[dbo].[Orders] TO [app_role];`},
+		{"projects/security_objects", "[Grant.Select.Schema].[AdminRole].[dbo].[dbo]", `after rows: GRANT SELECT ON SCHEMA::[dbo] TO [AdminRole];`},
+		{"17/schema", "[SqlDatabaseOptions].[MS_Description]", `after rows: EXEC sys.sp_addextendedproperty @name = N'MS_Description', @value = N'The database';`},
+		{"17/schema", "[SqlConstraint].[sales].[PK_Customer].[n]", `after rows: EXEC sys.sp_addextendedproperty @name = N'n', @value = 5,
+			@level0type = N'SCHEMA', @level0name = N'sales', @level1type = N'TABLE', @level1name = N'Customer', @level2type = N'CONSTRAINT', @level2name = N'PK_Customer';`},
+		{"17/schema", "[SqlSubroutineParameter].[sales].[Place].[@customer].[p]", `after rows: EXEC sys.sp_addextendedproperty @name = N'p', @value = N'param',
+			@level0type = N'SCHEMA', @level0name = N'sales', @level1type = N'PROCEDURE', @level1name = N'Place', @level2type = N'PARAMETER', @level2name = N'@customer';`},
 		{"17/schema", "[dbo].[Code]", `CREATE TYPE [dbo].[Code] FROM char(4) NOT NULL;`},
 		{"17/types", "[dbo].[Note]", `CREATE TYPE [dbo].[Note] FROM nvarchar(max) NULL;`},
 		{"17/types", "[dbo].[Price]", `CREATE TYPE [dbo].[Price] FROM decimal(9, 3) NOT NULL;`},
@@ -299,7 +328,7 @@ func TestCorpusRefusals(t *testing.T) {
 	want := []string{
 		"a filegroup for memory-optimized data", "a hash index", "a memory-optimized table", "a memory-optimized table type",
 		"a natively compiled procedure",
-		"an object on a memory-optimized table", "change tracking",
+		"an object on a memory-optimized table",
 		"the sensitivity classification of",
 	}
 	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
@@ -337,8 +366,23 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"GridDensityLevel2": func(_ *model.Element, v string) bool { return v == "0" },
 		"GridDensityLevel3": func(_ *model.Element, v string) bool { return v == "0" },
 		"GridDensityLevel4": func(_ *model.Element, v string) bool { return v == "0" },
-		"XMin":              func(_ *model.Element, v string) bool { return v == "0" },
-		"YMin":              func(_ *model.Element, v string) bool { return v == "0" },
+		// The server makes the columns of CHANGETABLE.
+		"Columns": func(e *model.Element, _ string) bool { return e.Type == "SqlDynamicColumnSource" },
+		// Of the database: for CREATE DATABASE, without a meaning today, or said by PageVerifyMode.
+		"Collation":              func(e *model.Element, _ string) bool { return e.Type == "SqlDatabaseOptions" },
+		"IsFullTextEnabled":      func(*model.Element, string) bool { return true },
+		"IsTornPageProtectionOn": func(*model.Element, string) bool { return true },
+		"DefaultFilegroup": func(e *model.Element, _ string) bool {
+			return true // PRIMARY in the corpus; another is in TestDatabaseOptions
+		},
+		"DefaultLanguage":         func(e *model.Element, v string) bool { return e.Type == "SqlDatabaseOptions" && v == "" },
+		"DefaultFullTextLanguage": func(_ *model.Element, v string) bool { return v == "" },
+		// The name of the element has it too, and Login the name of the login.
+		"Grantor":               func(*model.Element, string) bool { return true },
+		"LoginIdentifierScript": func(*model.Element, string) bool { return true },
+		"IsCheckPolicyOn":       func(e *model.Element, _ string) bool { return isTrue(e, "IsMappedToWindowsLogin") },
+		"XMin":                  func(_ *model.Element, v string) bool { return v == "0" },
+		"YMin":                  func(_ *model.Element, v string) bool { return v == "0" },
 	}
 	// Of a module, all else is in its text.
 	ofModule := []string{
@@ -347,7 +391,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 	}
 	seen := 0
 	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop",
-		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables"} {
+		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables", "projects/principals", "projects/security_objects"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})
 		for _, top := range m.Elements {
@@ -400,6 +444,200 @@ func TestNothingIsOverlooked(t *testing.T) {
 	}
 }
 
+func optionsOf(t *testing.T, m *model.Model) *model.Element {
+	t.Helper()
+	for _, e := range m.Elements {
+		if e.Type == "SqlDatabaseOptions" {
+			return e
+		}
+	}
+	t.Fatal("no options")
+	return nil
+}
+
+func setProperty(e *model.Element, name, value string) {
+	if p := e.Property(name); p != nil {
+		p.Value = value
+		return
+	}
+	e.Properties = append(e.Properties, model.Property{Name: name, Value: value})
+}
+
+func created(t *testing.T, m *model.Model, target model.Platform, e *model.Element) string {
+	t.Helper()
+	out, err := New(m, target).Create(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text(out)
+}
+
+func TestDatabaseOptions(t *testing.T) {
+	const alter = "ALTER DATABASE CURRENT "
+	m := corpusModel(t, "14/options")
+	e := optionsOf(t, m)
+	e.Relationship("DefaultFilegroup")[0].Reference = &model.Reference{Name: "[fg2]"}
+	want := []string{
+		alter + "SET COMPATIBILITY_LEVEL = 120;",
+		alter + "MODIFY FILEGROUP [fg2] DEFAULT;",
+		alter + "SET READ_COMMITTED_SNAPSHOT OFF WITH ROLLBACK IMMEDIATE;",
+		alter + "SET ALLOW_SNAPSHOT_ISOLATION OFF;",
+		alter + "SET DATE_CORRELATION_OPTIMIZATION ON WITH ROLLBACK IMMEDIATE;",
+		alter + "SET DISABLE_BROKER WITH ROLLBACK IMMEDIATE;",
+		alter + "SET PAGE_VERIFY NONE;",
+		`ALTER DATABASE SCOPED CONFIGURATION SET MAXDOP = 0;
+ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET MAXDOP = 5;
+ALTER DATABASE SCOPED CONFIGURATION SET LEGACY_CARDINALITY_ESTIMATION = OFF;
+ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET LEGACY_CARDINALITY_ESTIMATION = ON;
+ALTER DATABASE SCOPED CONFIGURATION SET PARAMETER_SNIFFING = ON;
+ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET PARAMETER_SNIFFING = OFF;
+ALTER DATABASE SCOPED CONFIGURATION SET QUERY_OPTIMIZER_HOTFIXES = ON;
+ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET QUERY_OPTIMIZER_HOTFIXES = OFF;`,
+		"last: " + alter + "SET ANSI_NULL_DEFAULT ON, ANSI_NULLS ON, ANSI_PADDING ON, ANSI_WARNINGS ON, ARITHABORT ON, CONCAT_NULL_YIELDS_NULL ON, " +
+			"NUMERIC_ROUNDABORT ON, QUOTED_IDENTIFIER ON, RECURSIVE_TRIGGERS OFF, CURSOR_CLOSE_ON_COMMIT ON, CURSOR_DEFAULT LOCAL, PARAMETERIZATION FORCED, " +
+			"AUTO_CREATE_STATISTICS OFF, AUTO_UPDATE_STATISTICS OFF, AUTO_UPDATE_STATISTICS_ASYNC ON, MEMORY_OPTIMIZED_ELEVATE_TO_SNAPSHOT = ON, DELAYED_DURABILITY = FORCED;",
+		"last: " + alter + "SET TARGET_RECOVERY_TIME = 90 SECONDS;",
+		"last: " + alter + "SET TEMPORAL_HISTORY_RETENTION OFF;",
+		"last: " + alter + "SET QUERY_STORE = ON (OPERATION_MODE = READ_ONLY, QUERY_CAPTURE_MODE = NONE, MAX_STORAGE_SIZE_MB = 77, DATA_FLUSH_INTERVAL_SECONDS = 1200, " +
+			"INTERVAL_LENGTH_MINUTES = 30, CLEANUP_POLICY = (STALE_QUERY_THRESHOLD_DAYS = 11), MAX_PLANS_PER_QUERY = 50);",
+		"last: " + alter + "SET AUTO_SHRINK ON;",
+		"last: " + alter + "SET RECOVERY BULK_LOGGED;",
+		"last: " + alter + "SET TRUSTWORTHY ON;",
+		"last: " + alter + "SET DB_CHAINING ON;",
+		"last: " + alter + "SET HONOR_BROKER_PRIORITY ON;",
+		"last: " + alter + "SET AUTO_CLOSE ON;",
+	}
+	if got := created(t, m, model.Platform{Major: 14}, e); got != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+	if _, err := New(m, model.Platform{Major: 13}).Create(e); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("TEMPORAL_HISTORY_RETENTION on 2016: %v", err)
+	}
+	setProperty(e, "DefaultLanguage", "Deutsch")
+	if _, err := New(m, model.Platform{}).Create(e); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("a default language: %v", err)
+	}
+}
+
+// What a package leaves out is the default of its own version, not the target's.
+func TestOptionsAcrossVersions(t *testing.T) {
+	const off = "SET QUERY_STORE = OFF;"
+	for _, c := range []struct {
+		file     string
+		target   model.Platform
+		has, not []string
+	}{
+		{"13/types", model.Platform{Major: 17}, []string{"COMPATIBILITY_LEVEL = 130;", off}, []string{"ACCELERATED"}},
+		{"14/empty", model.Platform{Major: 17}, []string{"COMPATIBILITY_LEVEL = 140;", "QUERY_CAPTURE_MODE = ALL, MAX_STORAGE_SIZE_MB = 100,", off}, nil},
+		{"17/empty", model.Platform{Major: 13}, []string{"COMPATIBILITY_LEVEL = 130;", "OPERATION_MODE = READ_WRITE, QUERY_CAPTURE_MODE = AUTO, MAX_STORAGE_SIZE_MB = 1000,"}, []string{off}},
+		{"17/empty", model.Platform{}, []string{"COMPATIBILITY_LEVEL = 170;"}, nil},
+		{"17/schema", model.Platform{Major: 17}, []string{"CHANGE_TRACKING = ON (AUTO_CLEANUP = OFF, CHANGE_RETENTION = 3 DAYS);"}, []string{"REVOKE", "TRUSTWORTHY"}},
+		{"14/empty", model.Platform{Azure: true}, []string{"COMPATIBILITY_LEVEL = 140;"}, []string{off, "BROKER", "RECOVERY FULL", "AUTO_CLOSE", "PAGE_VERIFY"}},
+		{"projects/principals", model.Platform{Major: 17}, []string{"SET CONTAINMENT = PARTIAL WITH ROLLBACK IMMEDIATE;"}, []string{"REVOKE"}},
+	} {
+		m := corpusModel(t, c.file)
+		got := created(t, m, c.target, optionsOf(t, m))
+		for _, s := range c.has {
+			if !strings.Contains(got, s) {
+				t.Errorf("%s on %+v: no %q in\n%s", c.file, c.target, s, got)
+			}
+		}
+		for _, s := range c.not {
+			if strings.Contains(got, s) {
+				t.Errorf("%s on %+v: %q in\n%s", c.file, c.target, s, got)
+			}
+		}
+	}
+
+	m := corpusModel(t, "17/options")
+	setProperty(optionsOf(t, m), "TemporalHistoryRetentionEnabled", "True")
+	if _, err := New(m, model.Platform{Major: 14}).Create(optionsOf(t, m)); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("accelerated recovery on 2017: %v", err)
+	}
+	setProperty(optionsOf(t, m), "IsAcceleratedDatabaseRecoveryOn", "False")
+	if s := created(t, m, model.Platform{Major: 14}, optionsOf(t, m)); strings.Contains(s, "ACCELERATED") {
+		t.Errorf("accelerated recovery off on 2017: %s", s)
+	}
+}
+
+// The server grants these by itself, so that a package without them has them revoked.
+func TestDefaultPermissionsAreRevoked(t *testing.T) {
+	m := corpusModel(t, "17/schema")
+	m.Elements = slices.DeleteFunc(m.Elements, func(e *model.Element) bool {
+		return strings.HasPrefix(e.Name, "[Grant.Connect.Database].[app_user]") || strings.HasPrefix(e.Name, "[Grant.ViewAnyColumnMasterKey")
+	})
+	if got := created(t, m, model.Platform{}, optionsOf(t, m)); !strings.Contains(got, "\nREVOKE VIEW ANY COLUMN MASTER KEY DEFINITION FROM public;\n") || strings.Contains(got, "ENCRYPTION KEY") {
+		t.Error(got)
+	}
+	if got := created(t, m, model.Platform{}, m.Index().Named("[app_user]")[0]); got != "CREATE USER [app_user] WITHOUT LOGIN;\nREVOKE CONNECT FROM [app_user];" {
+		t.Error(got)
+	}
+}
+
+func TestSecretBatches(t *testing.T) {
+	m := corpusModel(t, "projects/principals")
+	n := 0
+	for _, e := range m.Elements {
+		out, err := New(m, model.Platform{}).Create(e)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, x := range out {
+			has := strings.Contains(x.SQL, "not-A-secret-1")
+			if has {
+				n++
+			}
+			if x.Secret != has {
+				t.Errorf("%s: secret %v", label(e), x.Secret)
+			}
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d passwords", n)
+	}
+}
+
+func TestPrincipalAndPermissionRefusals(t *testing.T) {
+	schema := func() *model.Model { return corpusModel(t, "17/schema") }
+	named := func(m *model.Model, typ, name string) *model.Element {
+		for _, e := range m.Index().Named(name) {
+			if e.Type == typ {
+				return e
+			}
+		}
+		t.Fatalf("no %s %s", typ, name)
+		return nil
+	}
+	const grant = "[Grant.Select.Object].[app_role].[app_owner].[sales].[Customer]"
+	for _, c := range []struct {
+		what, typ, name string
+		change          func(e *model.Element)
+		target          model.Platform
+		want            error
+	}{
+		{"permission of no name", "SqlPermissionStatement", grant, func(e *model.Element) { e.Name = "" }, model.Platform{}, model.ErrFormat},
+		{"unknown permission", "SqlPermissionStatement", grant, func(e *model.Element) { setProperty(e, "Permission", "9999") }, model.Platform{}, ErrUnsupported},
+		{"new permission", "SqlPermissionStatement", grant, func(e *model.Element) { setProperty(e, "Permission", "1123") }, model.Platform{Major: 14}, ErrUnsupported},
+		{"UNMASK on a table", "SqlPermissionStatement", grant, func(e *model.Element) { setProperty(e, "Permission", "1105") }, model.Platform{Major: 14}, ErrUnsupported},
+		{"unknown class", "SqlPermissionStatement", grant, func(e *model.Element) { e.Name = "[Grant.Select.Assembly].[a].[dbo].[b]" }, model.Platform{}, ErrUnsupported},
+		{"login in Azure", "SqlLogin", "[gosmo_dac_login]", func(*model.Element) {}, model.Platform{Azure: true}, ErrUnsupported},
+		{"login without password", "SqlLogin", "[gosmo_dac_login]", func(e *model.Element) { e.Properties = nil }, model.Platform{}, ErrUnsupported},
+		{"bad SID", "SqlLogin", "[gosmo_dac_login]", func(e *model.Element) { setProperty(e, "Sid", "0x01; DROP") }, model.Platform{}, model.ErrFormat},
+		{"user of no kind", "SqlUser", "[app_user]", func(e *model.Element) { e.Properties = nil }, model.Platform{}, ErrUnsupported},
+		{"contained user without password", "SqlUser", "[gosmo_dac_login]", func(e *model.Element) { setProperty(e, "AuthenticationType", "2") }, model.Platform{}, ErrUnsupported},
+		{"property of an unnamed constraint", "SqlExtendedProperty", "[SqlConstraint].[sales].[PK_Customer].[n]", func(e *model.Element) {
+			e.Relationship("Host")[0].Reference.Name = "[sales].[PK__made_up]"
+		}, model.Platform{}, ErrUnsupported},
+	} {
+		m := schema()
+		e := named(m, c.typ, c.name)
+		c.change(e)
+		if out, err := New(m, c.target).Create(e); out != nil || !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, %v", c.what, out, err)
+		}
+	}
+}
+
 // A trigger of the database that is on is switched on when all else is done.
 func TestEnabledDatabaseTrigger(t *testing.T) {
 	m := corpusModel(t, "17/schema")
@@ -436,7 +674,7 @@ func TestModuleRefusals(t *testing.T) {
 
 // What reads a temporal table waits for its period, and what is on or reads that waits
 // too; a procedure without FOR SYSTEM_TIME does not.
-func TestReadersOfTemporal(t *testing.T) {
+func TestLateModules(t *testing.T) {
 	ref := func(names ...string) (out []model.Entry) {
 		for _, n := range names {
 			out = append(out, model.Entry{Reference: &model.Reference{Name: n}})
@@ -466,6 +704,8 @@ func TestReadersOfTemporal(t *testing.T) {
 		module("SqlInlineTableValuedFunction", "[dbo].[BySynonym]", "BodyDependencies", "x", "[dbo].[Alias]"),
 		module("SqlProcedure", "[dbo].[Now]", "BodyDependencies", "x", "[dbo].[Temporal]"),
 		module("SqlProcedure", "[dbo].[Then]", "BodyDependencies", "for system_time all", "[dbo].[Temporal]"),
+		module("SqlView", "[dbo].[Changes]", "QueryDependencies", "changetable(changes sales.Customer, 0)", "[sales].[Customer]"),
+		module("SqlProcedure", "[dbo].[NoChanges]", "BodyDependencies", "x", "[sales].[Customer]"),
 		module("SqlScalarFunction", "[dbo].[Loop1]", "BodyDependencies", "x", "[dbo].[Loop2]", "[dbo].[Then]"),
 		module("SqlScalarFunction", "[dbo].[Loop2]", "BodyDependencies", "x", "[dbo].[Loop1]"),
 		&model.Element{Type: "SqlSynonym", Name: "[dbo].[Alias]", Relationships: []model.Relationship{{Name: "ForObject", Entries: ref("[dbo].[Temporal]")}}},
@@ -478,7 +718,7 @@ func TestReadersOfTemporal(t *testing.T) {
 		got = append(got, e.Name)
 	}
 	slices.Sort(got)
-	want := []string{"[dbo].[BySynonym]", "[dbo].[Direct]", "[dbo].[Loop1]", "[dbo].[Loop2]", "[dbo].[OnTop]", "[dbo].[Then]"}
+	want := []string{"[dbo].[BySynonym]", "[dbo].[Changes]", "[dbo].[Direct]", "[dbo].[Loop1]", "[dbo].[Loop2]", "[dbo].[OnTop]", "[dbo].[Then]"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %s, want %s", got, want)
 	}

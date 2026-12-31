@@ -11,10 +11,10 @@ dir='C:\gosmo_dac_projects'
 theirs=rust-sqlpackage
 cd "$here"
 if [ $# = 0 ]; then
-	set -- shop app $(cd $theirs && ls -d */ | tr -d /)
+	set -- shop app principals $(cd $theirs && ls -d */ | tr -d /)
 fi
 ssh "$host" "(if exist $dir rd /s /q $dir) & mkdir $dir" >/dev/null
-tar -cf - shop app -C $theirs $(cd $theirs && ls -d */) | ssh "$host" "tar -xf - -C $dir"
+tar -cf - shop app principals -C $theirs $(cd $theirs && ls -d */) | ssh "$host" "tar -xf - -C $dir"
 mkdir -p ../packages/projects
 new=$(mktemp)
 trap 'rm -f "$new"' EXIT

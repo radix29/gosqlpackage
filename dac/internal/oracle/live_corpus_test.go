@@ -6,7 +6,7 @@
 //	go test -tags livedb ./dac/internal/oracle -run TestLiveCorpus -livedb '<dsn>'
 //	go test -tags livedb ./dac/internal/oracle -run TestLiveCorpus -livedb '<dsn>' -update-corpus
 //
-// Creates and drops its own databases and one login; touches nothing else.
+// Creates and drops its own databases and two logins; touches nothing else.
 package oracle
 
 import (
@@ -31,7 +31,7 @@ var (
 	updateCorpus = flag.Bool("update-corpus", false, "write testdata/packages from the live databases")
 )
 
-const corpusLogin = "gosmo_dac_login"
+const corpusLogin, disabledLogin = "gosmo_dac_login", "gosmo_dac_disabled"
 
 // corpus lists the sources and the oldest version of each. exports is false
 // where Export refuses the database.
@@ -78,12 +78,15 @@ SELECT CONVERT(int, SERVERPROPERTY('ProductMajorVersion')), local_tcp_port FROM 
 	}
 	pass, _ := u.User.Password()
 	s.Server = Server{Host: u.Hostname(), Port: strconv.Itoa(port), User: u.User.Username(), Password: pass}
-	if _, err := db.ExecContext(t.Context(), "IF SUSER_ID('"+corpusLogin+"') IS NULL CREATE LOGIN "+corpusLogin+" WITH PASSWORD = 'Gosmo-dac-1!', SID = 0x5C1D0F2E7B3A4C4E9A1B2C3D4E5F6071"); err != nil {
-		t.Fatalf("create login: %v", err)
+	if _, err := db.ExecContext(t.Context(), "IF SUSER_ID('"+corpusLogin+"') IS NULL CREATE LOGIN "+corpusLogin+" WITH PASSWORD = 'Gosmo-dac-1!', SID = 0x5C1D0F2E7B3A4C4E9A1B2C3D4E5F6071;"+
+		"IF SUSER_ID('"+disabledLogin+"') IS NULL BEGIN CREATE LOGIN "+disabledLogin+" WITH PASSWORD = 'Gosmo-dac-1!'; ALTER LOGIN "+disabledLogin+" DISABLE; END"); err != nil {
+		t.Fatalf("create logins: %v", err)
 	}
 	t.Cleanup(func() {
-		if _, err := db.ExecContext(context.Background(), "DROP LOGIN "+corpusLogin); err != nil {
-			t.Errorf("drop login: %v", err)
+		for _, l := range []string{corpusLogin, disabledLogin} {
+			if _, err := db.ExecContext(context.Background(), "DROP LOGIN "+l); err != nil {
+				t.Errorf("drop login: %v", err)
+			}
 		}
 	})
 	return s

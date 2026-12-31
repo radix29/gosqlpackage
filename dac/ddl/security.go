@@ -29,9 +29,8 @@ func (b *builder) securityPolicy(p model.SecurityPolicy) {
 		predicates = append(predicates, s)
 		scripts = append(scripts, x.BodyScript)
 	}
-	onOff := map[bool]string{true: "ON", false: "OFF"}
 	sql := "CREATE SECURITY POLICY " + b.name(p.Name, 2) + strings.Join(predicates, ",") +
-		"\n\tWITH (STATE = " + onOff[p.Enabled] + ", SCHEMABINDING = " + onOff[p.IsSchemaBound] + ")"
+		"\n\tWITH (STATE = " + onOff(p.Enabled) + ", SCHEMABINDING = " + onOff(p.IsSchemaBound) + ")"
 	if p.NotForReplication {
 		sql += " NOT FOR REPLICATION"
 	}

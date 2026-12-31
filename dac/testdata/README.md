@@ -7,6 +7,7 @@
 | `corpus/options.sql` | the options and attributes the others leave at their defaults |
 | `projects/` | SQL projects, and `build.sh` that builds them on a host with the .NET SDK |
 | `projects/rust-sqlpackage/` | projects of another author, MIT; its README has the source and what was changed |
+| `projects/principals/` | logins and contained users as no test server can have them |
 | `packages/projects/` | the packages built from them |
 
 `dac/internal/oracle` judges with them; its package comment says how. sqlpackage

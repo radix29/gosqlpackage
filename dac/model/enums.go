@@ -227,6 +227,14 @@ const (
 	ParameterizationForced Parameterization = 2
 )
 
+// Containment is a database's CONTAINMENT.
+type Containment int
+
+const (
+	ContainmentNone Containment = iota
+	ContainmentPartial
+)
+
 // ServiceBrokerOption is the state of a database's Service Broker.
 type ServiceBrokerOption int
 

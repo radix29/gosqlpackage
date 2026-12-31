@@ -276,7 +276,7 @@ func (r *reader) nameOnly(t token, name *string) error {
 func (r *reader) entry() (n Entry, err error) {
 	full := false
 	err = r.children("Entry", func(t token) error {
-		if full && (n.Unresolved == nil || t.name != "Annotation") {
+		if full && (n.Element != nil || t.name != "Annotation") {
 			return r.errorf("an Entry with two parts")
 		}
 		full = true

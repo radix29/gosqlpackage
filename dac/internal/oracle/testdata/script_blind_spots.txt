@@ -4,6 +4,10 @@ SqlDatabaseOptions.DefaultFullTextLanguage
 SqlDatabaseOptions.DefaultLanguage
 SqlDatabaseOptions.IsTornPageProtectionOn
 SqlFilegroup.ContainsMemoryOptimizedData
+SqlLogin.DefaultLanguage
+SqlLogin.IsCheckPolicyOn
+SqlLogin.IsDisabled
+SqlLogin.IsMappedToWindowsLogin
 SqlLogin.Password
 SqlPrimaryKeyConstraint.DoAllowPageLocks
 SqlSpatialIndex.Tessellation

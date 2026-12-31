@@ -23,7 +23,7 @@ func TestLiveDefaults(t *testing.T) {
 		t.Skip(err)
 	}
 	for _, name := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/server", "17/memory", "17/fulltext", "projects/shop",
-		"projects/body_dependencies_aliases", "projects/temporal_tables", "projects/security_objects"} {
+		"projects/body_dependencies_aliases", "projects/temporal_tables", "projects/security_objects", "projects/principals"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			file := filepath.Join("../testdata/packages", name+".dacpac")

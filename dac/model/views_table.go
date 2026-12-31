@@ -90,7 +90,7 @@ var elementViews = map[string]reflect.Type{
 var annotationProperties = map[string][]string{
 	annNotTrusted:       nil,
 	annOnline:           {"Value"},
-	annUnresolved:       {"Affinity", "TargetTypeStorage"},
+	annUnresolved:       {"Affinity", "TargetTypeStorage", "Length", "Offset"},
 	annInlineConstraint: nil,
 	annInlineIndex:      nil,
 	annGloballyScoped:   nil,

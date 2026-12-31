@@ -3,8 +3,8 @@
 Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06, W07 and W43 (`dac/ddl`) the same day. Next: W08,
-W09, W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
+and with them phase 1; W06, W07, W43 and W08 (`dac/ddl`) the same day. Next: W09,
+W42, W10, W11, W12. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -358,15 +358,23 @@ package decodes with row counts equal to `Origin.xml`.
   that read a temporal table, with the indexes on them: made earlier, `FOR SYSTEM_TIME`
   is refused and `SELECT *` shows the hidden columns, without an error. A graph index is
   created with its own name and options, and the server's automatic one dropped.
-- **W08 (M)** `ddl`: principals, permissions, extended properties, database
-  options, change tracking. `SqlLogin` is in ordinary bacpacs (`schema.bacpac`) with a
-  random password: observe what MS's Import does with it, and with a login that exists.
+- **W08 (M)** Done. `ddl`: principals, permissions, extended properties, database
+  options, change tracking. A login is created only if the server has none of that name,
+  with the package's password, as MS's Import does (`docs/format.md`). A batch with a
+  password is marked `Secret`: no message or log may show it. Options that others depend
+  on, or that need the database alone, come first; the rest are `Last`, since some change
+  how other batches run. Change tracking is `AfterRows`, as are the modules with
+  `CHANGETABLE`, all permissions and all extended properties. The collation is left to
+  `CREATE DATABASE` (W12).
 - **W09 (M)** Creation order from the model's dependencies, marked bound or
   unbound so that a cycle is broken only where SQL Server resolves late. For a
   package without them, names found by the lexer, then a retry of what failed. That
   does not find a view with `SELECT *` over a temporal table, which does not fail: `ddl`
   marks those `AfterRows` from the dependencies only. The `AfterRows` batches need an
-  order too: tables, then the modules that read them, then triggers and policies.
+  order too: tables, then the modules that read them, then triggers and policies, then
+  permissions and extended properties. What no dependency tells is in the comment of
+  `Generator.Create`: filegroups, then database options, then the rest; a permission on a
+  table before those on its columns; a grant option before what was granted with it.
   gosmo's `orderObjects` is unexported: it gets the form that takes nodes and edges.
   This replaces the retry loop of `dac/ddl/live_test.go`.
 - **W42 (M)** Connections: the `Source…` and `Target…` parameters, connection

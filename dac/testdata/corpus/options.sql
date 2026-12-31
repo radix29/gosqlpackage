@@ -7,6 +7,10 @@ GO
 CREATE SCHEMA other;
 GO
 CREATE USER owner1 WITHOUT LOGIN WITH DEFAULT_SCHEMA = other;
+-- Logins that are disabled, Windows accounts, or not there; a schema that is not there.
+CREATE USER disabled FOR LOGIN gosmo_dac_disabled WITH DEFAULT_SCHEMA = nowhere;
+CREATE USER sys_acc FOR LOGIN [NT AUTHORITY\SYSTEM];
+CREATE USER guests FOR LOGIN [BUILTIN\Guests];
 GO
 -- Index and constraint options.
 CREATE PARTITION FUNCTION pf (int) AS RANGE LEFT FOR VALUES (10);

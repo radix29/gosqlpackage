@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/radix29/gosqlpackage/dac/internal/permission"
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
@@ -65,7 +66,7 @@ func (b *builder) databaseOptions(o model.DatabaseOptions) {
 	}
 	b.scopedConfiguration(o)
 	for _, n := range b.granted.public {
-		b.add("REVOKE " + permissionNames[n] + " FROM public;")
+		b.add("REVOKE " + permission.Name(n) + " FROM public;")
 	}
 
 	b.afterRows = true

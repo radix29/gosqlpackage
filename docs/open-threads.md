@@ -14,12 +14,11 @@ planned features are in `docs/plan.md`, its open questions there too.
 ## Model
 
 - A numbered procedure (`dbo.P;2`) makes the package refused: `ParentProc` is not
-  known to `model.Procedure`. Its text would do; the corpus needs one first.
+  known to `model.Procedure`. Its text would do. `catalog.Read` writes one, as Extract does
+  (`dac/internal/catalog/testdata/modules.sql`).
 - `dacpac.xsd` (`docs/format.md` § Published specifications) allows a `Position` in an
   `Element` or an `Entry`, and `Unattached` annotations in `Model`. `model.Read` refuses
   both, so such a package cannot be opened. None seen yet: find what writes them.
-- `DynamicObjects` is not known to `model.InlineFunction` and `model.TableFunction`, so a
-  project's function with a CTE is probably refused. The corpus needs one first.
 
 ## DDL
 
@@ -31,11 +30,31 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 - An extended property on a constraint without a name of its own is refused: the file has
   the source's made-up name, and the new one has to be looked up by table and content.
-- A login is refused for Azure SQL Database, which creates one only in `master`: W12 needs
-  a second connection for it.
+
+- An XML or a spatial index with an option that `model.XMLIndex` and `model.SpatialIndex` do not
+  have is refused, in Microsoft's packages and in what `catalog.Read` gives (names:
+  `docs/format.md` § Details that will bite). It needs the corpus, the views and `dac/ddl`.
+
+- Seen in Extract's packages and written by `catalog.Read`, but not known to the views of `dac/model` or to
+  `dac/ddl`, so refused: `ExcludedColumns` of a permission (`REVOKE` of a column), `ChangeTrackingRetentionUnit`,
+  `DefaultSchema` of an application role, an extended property of a table type's column
+  (`SqlTableTypeColumn`). `dac/internal/catalog/testdata/principals.sql` has all of them; the corpus needs them first.
+
+## Extract
+
+- `catalog.Read` needs SELECT on `sys.sql_expression_dependencies`, which only `db_owner` has by default. Microsoft's Extract does
+  with `VIEW DEFINITION`. Without it, Read could take the names from the texts, or say which permission is missing.
+
+- `PERSIST_SAMPLE_PERCENT` is seen from 2019 on. Before, only `sys.dm_db_stats_properties` has it, one statistic at a time.
 
 ## Import
 
+- The 10 GB run of phase 2 (`docs/plan.md` § Verification) is not done, for want of disk on the test
+  server. 800,000 rows in a 45 MB bacpac, three indexes, on 2025: 7.4 and 7.9 s with 38 MB of memory,
+  against 15.2 and 15.5 s with 300 MB of Microsoft's.
+- An existing database that has a user, role, schema or type of the package is refused.
+  Microsoft's Import compares the two and changes what differs: possible with the planner (W29).
+- Progress is only in the diagnostic log. Microsoft's prints phases and tables to stdout.
 - A `varchar` with a byte that its code page leaves undefined, such as 0x81 in 1252, stops
   the bulk load of its table: `BulkColumn.Converter` of gosmo refuses U+0081, which SQL
   Server takes. The encoder there should map these as Windows does.

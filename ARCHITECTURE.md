@@ -18,7 +18,8 @@ action never writes to stdout. An action is a row in `actions` (params.go),
 whose `run` is nil until it is built.
 
 An action that needs a server takes it from `Request.database("Source")` and opens it with
-`connection.open`. Each statement runs under `Request.timeouts.statement` or `longStatement`.
+`connection.open`; Import opens `master`. It gives `Request.timeouts` to the engine, which limits
+each statement.
 It returns errors as they are, and `failure` gives them their code. It logs with `slog`, any
 name as an `objectName`, never in the text.
 
@@ -84,13 +85,32 @@ schemas, rules, defaults and security policies so far. It refuses with
 `ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
 object. `CreateAll` gives the batches of many elements in the order that they need, those
 marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
-`Secret` holds a password.
+`Secret` holds a password, one marked `Master` runs in `master` (a login of Azure SQL Database).
 `Advance` gives the batch for a sequence's last value.
 
 A `tableLoader` (`dac/load.go`) loads the files of rows of one table with gosmo's bulk load,
 each file one transaction, several at a time. It runs between the batches before the rows
 and the `AfterRows` ones. The rows of a table that go-mssqldb would load wrong go through a
-temporary table (`staging`, `dac/stage.go`), with the constraints off until `finish`. Import will be the first to use it.
+temporary table (`staging`, `dac/stage.go`), with the constraints off until `finish`.
+
+`dac.Import(ctx, server, p, name, options)` (`dac/import.go`, `dac/import_rows.go`) puts all of it
+together. It plans first, with `Generator.Supported` parting what can be created from what
+cannot, and refuses before the first change; from then on there is a result, also with an error.
+The schema, disabling the nonclustered indexes, the loaders, rebuilding, giving the constraints
+back the state that they were created in, identities, the `AfterRows` batches.
+
+`dac/internal/module` reads the head of a module's text (`module.Parse`): what the catalog
+does not have, and where the head, the body and the foot of a package begin. `module.Names`
+lists the names in a body.
+
+`dac/internal/catalog` reads a live database into a `model.Model` (`catalog.Read`), one query
+for each kind of thing, all on one session: all but Service Broker and full-text search so far, written as
+Extract does. What depends on what is written last (`dependency.go`), when all columns are known, and
+then the numbers that tell elements of one name apart (`number.go`).
+What a package of ours cannot have is found by `searches` (`inventory.go`) or on the way, and refused or left out with all
+that needs it (`refused.go`): `Options.AllowUnsupportedObjects`.
+
+`dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every
 row, every other part to its end. It lists the damage it finds, what of the model is

@@ -157,6 +157,7 @@ type Procedure struct {
 	IsAnsiNullsOn        bool
 	IsQuotedIdentifierOn bool `dac:"default=True"`
 	IsRecompiled         bool
+	IsForReplication     bool
 	IsNativeCompiled     bool
 	IsSchemaBound        bool
 	IsCaller             bool       `dac:"default=True"` // EXECUTE AS CALLER
@@ -178,6 +179,7 @@ type ScalarFunction struct {
 	IsQuotedIdentifierOn     bool `dac:"default=True"`
 	IsSchemaBound            bool
 	DoReturnNullForNullInput bool
+	IsInline                 bool // has an INLINE option, also when that is OFF
 	IsCaller                 bool `dac:"default=True"`
 	IsOwner                  bool // EXECUTE AS OWNER
 	IsSelf                   bool // EXECUTE AS SELF
@@ -192,6 +194,7 @@ type InlineFunction struct {
 	Columns              []ComputedColumn
 	Parameters           []Parameter
 	BodyDependencies     []Entry
+	DynamicObjects       []DynamicColumnSource
 	IsAnsiNullsOn        bool
 	IsQuotedIdentifierOn bool `dac:"default=True"`
 	IsSchemaBound        bool
@@ -207,6 +210,7 @@ type TableFunction struct {
 	Columns              []*Element   `dac:"required"` // Column or ComputedColumn
 	Parameters           []Parameter
 	BodyDependencies     []Entry
+	DynamicObjects       []DynamicColumnSource
 	IsAnsiNullsOn        bool
 	IsQuotedIdentifierOn bool `dac:"default=True"`
 	IsSchemaBound        bool
@@ -228,6 +232,7 @@ type Parameter struct {
 	Type                    DataType `dac:"required"`
 	DefaultExpressionScript Script
 	IsOutput, IsReadOnly    bool
+	IsVarying               bool // of a cursor
 }
 
 // Trigger is an element of type SqlDmlTrigger.

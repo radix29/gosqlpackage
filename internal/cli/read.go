@@ -307,8 +307,8 @@ func (r *Request) check() error {
 	if err := r.checkSides(); err != nil {
 		return err
 	}
-	if r.Action == Inspect && r.values[paramSourceFile] == "" {
-		return usage(helpHint, "the Inspect action needs /SourceFile:")
+	if r.Action&(Inspect|Import) != 0 && r.values[paramSourceFile] == "" {
+		return usage(helpHint, "the %s action needs /SourceFile:", r.Action)
 	}
 	return nil
 }

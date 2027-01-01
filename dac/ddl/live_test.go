@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,7 +108,7 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "extra", "database", "order", "shop", "blind_order", "blind_schema",
+		for _, name := range []string{"schema", "options", "types", "names", "heads", "extra", "database", "order", "shop", "blind_order", "blind_schema",
 			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -166,9 +167,20 @@ func (s *liveServer) blind(t *testing.T, file string) {
 	s.compare(t, "blind_"+strings.TrimSuffix(filepath.Base(file), ".dacpac"), blind, m)
 }
 
-// dropLogins drops at the end of t the logins of m that the server does not have yet.
+// logins is the logins that tests at work use, by name, and how many do: several packages
+// have the same one, and the first test to end must not drop it. One that the server had
+// before is not here.
+var logins = struct {
+	sync.Mutex
+	users map[string]int
+}{users: map[string]int{}}
+
+// dropLogins drops at the end of t the logins of m that the server does not have yet, once
+// no other test uses them.
 func (s *liveServer) dropLogins(t *testing.T, m *model.Model) {
 	t.Helper()
+	logins.Lock()
+	defer logins.Unlock()
 	for _, e := range m.Elements {
 		if e.Type != "SqlLogin" {
 			continue
@@ -181,13 +193,20 @@ func (s *liveServer) dropLogins(t *testing.T, m *model.Model) {
 		if err := s.db.QueryRowContext(t.Context(), "SELECT CONVERT(bit, IIF(SUSER_ID("+tsql.QuoteLiteral(name[0])+") IS NULL, 0, 1))").Scan(&is); err != nil {
 			t.Fatal(err)
 		}
-		if !is {
-			t.Cleanup(func() {
-				if _, err := s.db.ExecContext(context.Background(), "DROP LOGIN "+e.Name); err != nil {
-					t.Errorf("drop login: %v", err)
-				}
-			})
+		if is && logins.users[e.Name] == 0 {
+			continue
 		}
+		logins.users[e.Name]++
+		t.Cleanup(func() {
+			logins.Lock()
+			defer logins.Unlock()
+			if logins.users[e.Name]--; logins.users[e.Name] > 0 {
+				return
+			}
+			if _, err := s.db.ExecContext(context.Background(), "DROP LOGIN "+e.Name); err != nil {
+				t.Errorf("drop login: %v", err)
+			}
+		})
 	}
 }
 

@@ -34,6 +34,9 @@ type Statement struct {
 	Last bool
 	// Secret marks a batch with a password in it, which must not be shown or logged.
 	Secret bool
+	// Master marks a batch that has to run in the database master: Azure SQL Database
+	// has its logins there.
+	Master bool
 
 	disables bool  // an index
 	stage    stage // set by CreateAll
@@ -85,6 +88,10 @@ func New(m *model.Model, target model.Platform) *Generator {
 // An element that cannot be written in full gives no batch, and an error that
 // names everything in the way; what is not supported is an [ErrUnsupported].
 func (g *Generator) Create(e *model.Element) ([]Statement, error) {
+	return g.build(e).result("create")
+}
+
+func (g *Generator) build(e *model.Element) *builder {
 	b := &builder{Generator: g, element: e, afterRows: g.late[e]}
 	switch e.Type {
 	case "SqlSchema":
@@ -166,7 +173,7 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 	default:
 		b.unsupported("an object of this type")
 	}
-	return b.result("create")
+	return b
 }
 
 func (b *builder) result(action string) ([]Statement, error) {

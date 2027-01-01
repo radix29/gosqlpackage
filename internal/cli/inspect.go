@@ -38,12 +38,9 @@ func Run(ctx context.Context, r *Request) (*output.Result, error) {
 // is still shown; what this version merely does not know is a warning.
 func inspect(ctx context.Context, r *Request) (*output.Result, error) {
 	file := r.Value(paramSourceFile)
-	p, err := dacpac.Open(file, dacpac.Limits{})
-	if errors.Is(err, dacpac.ErrFormat) || errors.Is(err, dacpac.ErrTooLarge) {
-		return nil, output.NewError(output.CodeGeneralError, err.Error(), "")
-	}
+	p, err := openPackage(file)
 	if err != nil {
-		return nil, usage("", "/SourceFile: %v", err)
+		return nil, err
 	}
 	defer p.Close()
 	in, err := dac.Inspect(ctx, p)
@@ -89,7 +86,7 @@ func inspect(ctx context.Context, r *Request) (*output.Result, error) {
 	}
 	res.Sets = append(res.Sets, tablesSet(in.Tables), partsSet(p))
 	if len(in.Problems) > 0 {
-		res.Sets = append(res.Sets, problemsSet(in.Problems))
+		res.Sets = append(res.Sets, problemsSet("unknown", in.Problems))
 		res.Warnings = append(res.Warnings, fmt.Sprintf(
 			"The model has %d things that this version of gosqlpackage does not know: see unknown.", len(in.Problems)))
 	}
@@ -167,8 +164,8 @@ func partsSet(p *dacpac.Package) output.Set {
 	return set.done()
 }
 
-func problemsSet(problems []model.Problem) output.Set {
-	set := newSet("unknown", textual("type"), textual("object"), textual("problem"))
+func problemsSet(name string, problems []model.Problem) output.Set {
+	set := newSet(name, textual("type"), textual("object"), textual("problem"))
 	for _, p := range problems {
 		typ, name := "", ""
 		if p.Element != nil {

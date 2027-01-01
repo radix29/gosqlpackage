@@ -28,6 +28,16 @@ Commands: `CLAUDE.md` § Build & verify.
   `go test -tags livedb ./dac/model -run TestLiveDefaults`.
 - A change to `dac/load.go` or `dac/stage.go` runs `go test -tags livedb ./dac -parallel 4 -run TestLive` on
   every version: Microsoft's sqlpackage exports the rows that were loaded.
+- A change to `dac/import.go` or `dac/import_rows.go` runs the `TestLiveImport` tests of `./dac`, on every
+  version.
+- A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
+  on every version: it reads every module of the server.
+- A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`
+  on every version: it compares with Microsoft's Extract. What the corpus and `dac/ddl/testdata` lack goes
+  into its `testdata/extra.sql`, of modules and dependencies into `modules.sql`, of principals, permissions,
+  properties, sequences, synonyms and security policies into `principals.sql`, what is refused into `refused.sql`,
+  with its message in `refused.txt` (`lost`: a warning). A query there gives each view an alias of its own: `TestLiveColumns` finds
+  by it which columns are read. It fails for one that is neither read nor in `passed_over.txt`, as a new version of SQL Server brings.
 - A change to `dac/ddl` runs `go test -tags livedb ./dac/ddl -run TestLiveCreate`
   on every version: Microsoft's sqlpackage reads back what was created. What the
   corpus lacks goes into `dac/ddl/testdata/extra.sql`, for options, principals,
@@ -38,6 +48,6 @@ Commands: `CLAUDE.md` § Build & verify.
 ## Fuzzing
 
 A change to the container reader runs `FuzzOpen` in `./dac/dacpac`; one to
-`dac/model`'s reader or `dac/bcp`, `FuzzRead` there
+`dac/model`'s reader or `dac/bcp`, `FuzzRead` there; to `dac/internal/module`, `FuzzParse`
 (`go test -run XXX -fuzz FuzzRead -fuzztime 60s -fuzzminimizetime 0 ./dac/bcp`).
 A crasher's `testdata/fuzz/` file stays as the regression seed.

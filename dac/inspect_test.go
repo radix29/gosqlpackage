@@ -177,9 +177,10 @@ func TestInspectDamage(t *testing.T) {
 	}
 }
 
-// TestInspectChecksum: a model that is not the one of the checksum is still read.
-func TestInspectChecksum(t *testing.T) {
-	z, err := zip.OpenReader("testdata/packages/17/schema.bacpac")
+// changedModel is a copy of a package whose model.xml is not the one of its checksum.
+func changedModel(t *testing.T, file string) *dacpac.Package {
+	t.Helper()
+	z, err := zip.OpenReader(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,12 @@ func TestInspectChecksum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := inspect(t, p)
+	return p
+}
+
+// TestInspectChecksum: a model that is not the one of the checksum is still read.
+func TestInspectChecksum(t *testing.T) {
+	in := inspect(t, changedModel(t, "testdata/packages/17/schema.bacpac"))
 	if len(in.Damage) != 1 || !errors.Is(in.Damage[0], dacpac.ErrChecksum) || in.Model == nil || in.Rows != 20 {
 		t.Errorf("%d rows, model %v, damage %v", in.Rows, in.Model != nil, in.Damage)
 	}

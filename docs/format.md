@@ -158,6 +158,22 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - Parameters, their defaults, and a multi-statement function's returned table
   are modelled apart from the text. The catalog does not expose T-SQL parameter
   defaults, so **the head must be parsed**. [O]
+- **Nor does it have the expressions of a returned table's computed columns**: the
+  `definition` in `sys.computed_columns` is NULL. The model has them as written, without a
+  comment behind them. [O]
+- The head ends behind `AS`, which a function can leave out: then behind its `RETURNS` or
+  `WITH` clause. That of an inline function ends behind `RETURN`. `FooterContents` is only
+  of a view and an inline function: the semicolons at the end, or `WITH CHECK OPTION`, and
+  all behind them. A comment with nothing behind it stays in the body. [O]
+- `CreateOffset` is where `CREATE` begins, in UTF-16 units, if not at 0. `StartLine` and `StartColumn` are 1. [O]
+- After `ALTER PROC DBO.palter`, Extract names the procedure `[DBO].[PAlter]`. We write `[dbo]`. [O]
+- An encrypted module has `IsEncrypted`, a made-up body and an `UndeployableElementAnnotation`. [O]
+- Extract leaves out the procedures and functions of the diagrams as it does their table. [O]
+- `Script` ends with a failed cast when the clauses of an equal edge constraint are in another order. [O]
+- A default is as written (`- 1`, `{d '2024-01-02'}`, `abc`), `NULL` included. [O]
+- **`IsInline` is `True` for `INLINE = OFF` too**; only the head has which it is. [O]
+- The catalog has no `RECOMPILE` for a procedure `FOR REPLICATION`; a `cursor` parameter is an
+  `int` there, with `is_cursor_ref`. [O]
 - System-named constraints are elements with no `Name`; the real name sits in a
   `SqlInlineConstraintAnnotation`, tied to its column or table by
   `Disambiguator`. [O]
@@ -182,7 +198,8 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - **A module that was renamed, or moved to another schema, has its present name in
   `HeaderContents`**, which the server's own text does not: `dbo.[NewProc]`, and
   `[s].P` for one made without a schema in another than `dbo`. So has a trigger the
-  present name of its table. A name without a schema stays so in `dbo`. [O]
+  present name of its table, both parts of it: `[dbo].[T]`. A name without a schema stays so
+  in `dbo`. Of the module's own name only the part that changed is replaced. [O]
 - The order of a database trigger is an `Order` for each event (1 first, 2 last),
   that of a DML trigger `InsertOrderRestriction` and its like. An event has its number
   in `sys.trigger_event_types`; Extract leaves out those from 297 on, without a word. [O]
@@ -202,8 +219,19 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - Whether an absent `QueryStoreDesiredState` is off or on depends on the
   platform. An absent `ServiceBrokerOption` is `DISABLE_BROKER`. [O]
 - **Extract loses, without a word**: that a unique constraint is disabled, and
-  its compression then; that an index inside a table type is clustered; the
-  scoped configurations `IDENTITY_CACHE` and `OPTIMIZE_FOR_AD_HOC_WORKLOADS`. [O]
+  its compression then; that an index inside a table type is clustered, its filter, `IGNORE_DUP_KEY`, and that a column is
+  only included (it becomes the first of the key); `ANSI_PADDING OFF` of a column; the collation of a partition
+  function's parameter; `SUPPRESS_MESSAGES`, `PERSIST_SAMPLE_PERCENT`, `AUTOGROW_ALL_FILES`, `MIXED_PAGE_ALLOCATION`,
+  `AUTOMATIC_TUNING`, `ALLOW_ENCRYPTED_VALUE_MODIFICATIONS`; the order of the columns of an ordered columnstore index;
+  `SIZE_BASED_CLEANUP_MODE`, `WAIT_STATS_CAPTURE_MODE` and the capture policy of the Query Store; plan guides, database
+  scoped credentials, that change data capture is on, the database's master key; and that a column of an alias type kept its collation when that of the database was changed. [O]
+- **Extract writes these, and we refuse them for now**: `TextInRowSize`, `IsLargeValueTypesOutOfRow`, `IsTableLockOnBulkLoad`,
+  `XmlCompressionOptions` of a table or an index, `DoIncrementalStatistics` of an index, `Incremental` and `AutoDrop` of a
+  statistic, `OrderedColumns`, `BaseType` of a vector (1 is `float16`), `IsAutoCreateStatisticsIncrementalOn`, `IsOptimizedLockingOn`, `IsReadOnly` of a
+  filegroup, `IsReplicated` of a table or a procedure, `NonTransactedFileStreamAccess`,
+  `FileStreamDirectoryName`, `IsFileStream`; and any scoped configuration but the usual four, as a
+  `SqlGenericDatabaseScopedConfigurationOptions` (`GenericValueType`, `GenericValue`) that the options refer to. [O]
+- With `QUERY_CAPTURE_MODE = CUSTOM` Extract writes `QueryStoreCaptureMode="4"`, which its own Publish refuses. [O]
 - **A boundary value of a date type is written `'02/03/2024 04:05:06'`, month
   first**, so a session in German or `DATEFORMAT dmy` creates another partition
   function without an error. Extract also drops its fraction of a second. [O]
@@ -211,7 +239,19 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   index in the default one when its table is elsewhere. `FilegroupForTextImage` is
   written even if it is the table's own; without it the texts are in the default
   one, where `CREATE TABLE … ON fg2` alone would not put them. [O]
-- `MaskingFunction` has its quotes doubled, as in a literal. [O]
+- `MaskingFunction` has its quotes doubled, as in a literal; so has `sys.masked_columns`. [O]
+- An XML index can have `FillFactor`, `IsPadded`, `DoAllowRowLocks`, `DoAllowPageLocks` and
+  `IsDisabled`, a spatial one also `DoRecomputeStatistics`, `Filegroup` and `DataCompression`,
+  a number and not a list of partitions. [O]
+- `CellsPerObject` is left out when it is the server's default: 16, and 8 (geometry) or 12
+  (geography) for an automatic grid. [O]
+- Numbers are as .NET writes them: `1E-05`, `0.0001`, `10000000000000000`, `1E+17`. `Script` compares
+  boundary values and XML schemas as text, line breaks included: an XML schema collection is indented by two spaces. [O]
+- A table with the extended property `microsoft_database_tools_support` (`dbo.sysdiagrams`) is left out,
+  with its constraints. [O]
+- An edge constraint that is disabled and has no name of its own stays without a `Name`. [O]
+- Inside a table type the constraints are in the order unique, primary key, check, default, and
+  `IsPersistedNullable` is there for a computed column that is not persisted too. [O]
 - A `date` column has `IsMax="True"` in some packages; it means nothing. [O]
 - A disabled constraint has a `Name` also when the server made it up; the inline
   annotation with the same name tells. Created again, the name is the user's. [O]
@@ -233,10 +273,24 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   on the schema or the database (Msg 15151). [O]
 - Lost by Extract: the owner of a table that is not its schema's, the owner of a fixed
   schema such as `db_datareader`, permissions on `sys` objects, and extended properties
-  on the index of a key. [O]
-- A default schema or a login that is not there is an unresolved entry. A user whose
+  on the index of a key, unless the server made up its name: then the host is unresolved. The last value of a sequence
+  beyond the largest .NET `decimal` too, 2^96 - 1. [O]
+- **Extract fails on a permission on a security policy** ("Unable to cast object"). We write it as one on an object. [O]
+- A column that is taken out of a permission on its table (`REVOKE SELECT ON t (a)`) is in the
+  `ExcludedColumns` of that permission. [O]
+- **Elements of different kinds can share a name**: a login and its user, a user and a schema, a type and a table, an index and a
+  column. One has no `Disambiguator`; the others have one, and each reference to them repeats it. [O]
+- A reference to a built-in schema or user has a `Type`, but only as the object of a permission. [O]
+- `ChangeTrackingRetentionUnit` is 1 for minutes and 2 for hours, left out for days. A user of a certificate or a key has
+  a `Certificate` or `AsymmetricKey` in the place of `IsWithoutLogin`. [O]
+- A synonym's `ForObjectScript` is without the name of this database: `[dbo].[t]`, and `.[t]` for `db..t`. A target
+  that is not there has two annotations, for `SqlTable` and `ISqlSynonymTarget`; without a schema and in another than
+  `dbo` it has four. [O]
+- The catalog has no dependencies of a security policy that is not schema-bound; Extract writes them all the same. [O]
+- A default schema or a login that is not there, or that who extracts cannot see, is an unresolved entry. A user whose
   login was dropped has an `UndeployableElementAnnotation`. [O]
-- An extended property on a constraint without a name uses the one the server made up. [O]
+- An extended property on a constraint without a name uses the one the server made up, and the constraint
+  then has it as its `Name`. The note of a key is on the table then, tied to the key. [O]
 - An extended property's date is the text `'02/03/2024 04:05:06'` (month first), the type
   and the fraction lost. [O]
 - `QueryStoreDesiredState` left out is off up to 2019 and read-write from 2022;
@@ -254,6 +308,40 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   columns, which the view does not. [O]
 - `rowversion`, not `timestamp`; geography is `[sys].[geography]`. [O]
 
+### Dependencies
+
+`BodyDependencies` of modules, filtered indexes and predicates, `QueryDependencies` of views,
+`ExpressionDependencies` and `CheckExpressionDependencies` of the rest. [O]
+
+- They are the names of the text in its order, with repeats: objects, columns, parameters, types
+  of the server (`ExternalSource="BuiltIns"`) and, under `DynamicObjects`, temporary tables and CTEs.
+- `SELECT *` gives the object alone. A column reached through a synonym is that of the object behind it,
+  beside the synonym; `inserted.a` is that of the trigger's table. The index of a hint is there too.
+- A name that is not resolved has `TargetTypeStorage`: `ISqlColumnSource` (table or view), `SqlSubroutine`
+  (`EXEC`), `ISqlScalarModule`, `SqlTableValuedFunction`, `SqlSequence`, `SqlColumn`; and mostly an `Affinity`,
+  whose meaning is not known. `Script` does without. In a schema other than `dbo`, a name without one
+  has two annotations, `[dbo].[x]` and `[s].[x]`. Procedures and views in `sys` are unresolved as well.
+- **A name with a database is unresolved, `[db]|[dbo].[T]`, also if it is this database.** `db..x` of an
+  `EXEC` is `[db]|[].[x]`, of a synonym `[db]|[dbo].[x]`.
+- `$PARTITION.pf` is not there, though `pf` has to exist first. We write it. Nor is a parameter in
+  `FOR SYSTEM_TIME AS OF @at`.
+- The check and default constraints of a table type have none.
+
+`sys.sql_expression_dependencies`: [O]
+
+- Columns only if `is_schema_bound_reference`, which every expression of a table is.
+- An `EXEC` without a schema has no `referenced_id` even if the procedure is there. `x.value(…)`, a method
+  of a column, looks like a missing function, with `is_ambiguous`. `inserted` and `deleted` are
+  there, objects in `sys` are not.
+
+### Returned tables
+
+- A check or default is in its author's words, `b > 1` where the catalog has `([b]>(1))`, without the comments at
+  its ends; `COLLATE` belongs to the default. The annotation has no name, and is tied to the column
+  that the constraint is written behind, or to the function. [O]
+- A key there that is not clustered because an index is has no `IsClustered`. We write `False`. [O]
+- `IsPersistedNullable` is there only if `NOT NULL` is. [O]
+
 ### Packages built from a SQL project
 
 Microsoft.Build.Sql 2.2.0 and 2.0.0, .NET SDK 10.0.405;
@@ -265,7 +353,7 @@ Microsoft.Build.Sql 2.2.0 and 2.0.0, .NET SDK 10.0.405;
   name at all.
 - `SysCommentsObjectAnnotation` adds `Offset`.
 - Database options are the project's defaults, not a server's.
-- A view or a scalar function with a CTE has `DynamicObjects`.
+- A view or a scalar function with a CTE has `DynamicObjects`; an extracted table function too.
 - An element's `Annotation`s and `AttachedAnnotation`s come mixed. We write the first
   kind before the second; they are found by number.
 - A permission on schema `dbo` refers to it with `Type="SqlSchema"`.
@@ -282,6 +370,15 @@ Microsoft.Build.Sql 2.2.0 and 2.0.0, .NET SDK 10.0.405;
   in the source.
 - A contained user has its password in clear. A user is there without `CONNECT` unless
   the project grants it, and Publish then revokes it, if `IgnorePermissions=False`.
+
+### Where Microsoft's Script alters a module that is equal
+
+A database against its own package. [O]
+
+- With a persisted computed column in the returned table.
+- Seen under the strict settings below: with a constraint there that is not written as the
+  server would (`CHECK (a>1)`), or an index; `RECOMPILE` with `FOR REPLICATION`; a renamed
+  procedure with parameters.
 
 ### How exact must a writer be?
 
@@ -438,7 +535,25 @@ the corpus and writes the same bytes again.
 5. Re-add the period, restore `HIDDEN`, turn versioning on with
    `DATA_CONSISTENCY_CHECK = OFF`. [O]
 
-How it treats foreign keys and triggers during the load was not observed.
+Seen in a trace, on 2025 with 170.4.83.3: [O]
+
+- Between 1 and 3, triggers are disabled and every check and foreign key constraint is switched off
+  (`NOCHECK CONSTRAINT`). At the end they are switched on `WITH CHECK`, or `WITH NOCHECK`
+  if untrusted in the package.
+- Of a table with rows the nonclustered indexes are disabled, keys and the hidden ones of graph tables
+  too, and rebuilt `ONLINE` where that can be. **The server forgets the compression of a
+  disabled index**, in `sys.partitions`, and a plain `REBUILD` gives none; fill factor, `NORECOMPUTE`
+  and `COMPRESSION_DELAY` stay. A foreign key to a disabled key is disabled with it.
+- A database that is there is refused if it has objects (SQL71659); users, roles, schemas and
+  types do not count. It keeps its collation. A case-insensitive package into a case-sensitive
+  database is refused (SQL72030), the other way round is not.
+- The file must be named `.bacpac`. `DatabaseEdition` and `DatabaseMaximumSize` are ignored on SQL Server,
+  without a word.
+- `PreserveIdentityLastValues=True` runs `DBCC CHECKIDENT (…, RESEED, <LastValue>)`, on every
+  table. One that has had no row gives that value to its first row, so it comes twice, and an
+  unused column starts at 0.
+- `[LastValue]` of an identity is `0` for a column that was never used, and is left out when it is the
+  seed.
 
 A login that the server has is left as it is, by name, and the user mapped to it. One that
 it does not have is created with the random password of the package, enabled unless

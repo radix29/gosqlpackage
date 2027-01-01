@@ -6,13 +6,14 @@ in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
 SqlPackage's command line and works with its DACPAC and BACPAC files. The goal is
 a drop-in replacement that does the same and is much faster.
 
-**Early development.** Today only `/Action:Inspect` runs; Extract, Export,
-Import, Publish and the rest are planned (`docs/plan.md`). There are no releases
+**Early development.** Today `/Action:Import` and `/Action:Inspect` run; Extract, Export,
+Publish and the rest are planned (`docs/plan.md`). There are no releases
 yet.
 
 ```sh
 gosqlpackage /Action:Inspect /SourceFile:app.bacpac
 gosqlpackage /a:Inspect /sf:app.dacpac /OutputFormat:json
+gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD
 gosqlpackage /?
 ```
 

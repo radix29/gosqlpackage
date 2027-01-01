@@ -30,7 +30,7 @@ func TestMainHelpVersion(t *testing.T) {
 		t.Errorf("/version: %q", out)
 	}
 	for _, example := range Examples {
-		if _, err := Read(strings.Fields(example)[1:], Env{}); err != nil {
+		if _, err := Read(strings.Fields(example)[1:], Env{Getenv: func(string) string { return "x" }}); err != nil {
 			t.Errorf("%s: %v", example, err)
 		}
 	}

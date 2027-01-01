@@ -125,28 +125,17 @@ func (g *Generator) CreateAll(elements []*model.Element) ([]Statement, error) {
 	return slices.Concat(stages...), nil
 }
 
-// order sorts the indexes of elements by what they need.
-func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]int, error) {
+// needs is what the elements need of each other, by their indexes: edges as the file
+// tells it, guessed by the names in the texts.
+func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.Edge[int]) {
 	at := make(map[*model.Element]int, len(elements))
-	nodes := make([]int, len(elements))
 	for i, e := range elements {
-		at[e], nodes[i] = i, i
+		at[e] = i
 	}
-	late := func(i int) bool { return len(batches[i]) > 0 && batches[i][0].AfterRows }
-	var edges, guessed []deporder.Edge[int]
-	var problems []error
 	need := func(from int, to *model.Element, bound bool) {
-		i, ok := at[to]
-		if !ok {
-			return
+		if i, ok := at[to]; ok {
+			edges = append(edges, deporder.Edge[int]{From: from, To: i, Bound: bound})
 		}
-		if bound && late(i) && len(batches[from]) > 0 && !late(from) {
-			err := fmt.Errorf("ddl: create %s: %w: it needs %s, which can only be made after the rows", label(elements[from]), ErrUnsupported, label(to))
-			if n := len(problems); n == 0 || problems[n-1].Error() != err.Error() { // each column that calls it
-				problems = append(problems, err)
-			}
-		}
-		edges = append(edges, deporder.Edge[int]{From: from, To: i, Bound: bound})
 	}
 
 	clustered, keys := map[*model.Element][]*model.Element{}, map[*model.Element][]*model.Element{}
@@ -189,6 +178,32 @@ func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]i
 		for _, to := range g.named(e) {
 			if j, ok := at[to]; ok {
 				guessed = append(guessed, deporder.Edge[int]{From: i, To: j, Bound: isBound(e, "Dependencies", to)})
+			}
+		}
+	}
+	return edges, guessed
+}
+
+// tooEarly reports whether the first of an edge has to be there before the rows, and what
+// it needs only comes after them.
+func tooEarly(x deporder.Edge[int], batches [][]Statement) bool {
+	late := func(i int) bool { return len(batches[i]) > 0 && batches[i][0].AfterRows }
+	return x.Bound && late(x.To) && len(batches[x.From]) > 0 && !late(x.From)
+}
+
+// order sorts the indexes of elements by what they need.
+func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]int, error) {
+	nodes := make([]int, len(elements))
+	for i := range elements {
+		nodes[i] = i
+	}
+	edges, guessed := g.needs(elements)
+	var problems []error
+	for _, x := range edges {
+		if tooEarly(x, batches) {
+			err := fmt.Errorf("ddl: create %s: %w: %s", label(elements[x.From]), ErrUnsupported, needsLate(elements[x.To]))
+			if n := len(problems); n == 0 || problems[n-1].Error() != err.Error() { // each column that calls it
+				problems = append(problems, err)
 			}
 		}
 	}
@@ -280,7 +295,8 @@ func (g *Generator) targets(relationship string, n model.Entry) []*model.Element
 	if n.Reference == nil || n.Reference.External != "" {
 		return nil
 	}
-	found := g.top(*n.Reference)
+	// A full-text index has the name of its table, and nothing refers to one.
+	found := slices.DeleteFunc(g.top(*n.Reference), func(e *model.Element) bool { return e.Type == "SqlFullTextIndex" })
 	if types := targetTypes[relationship]; types != nil {
 		return slices.DeleteFunc(found, func(e *model.Element) bool { return !slices.Contains(types, e.Type) })
 	}

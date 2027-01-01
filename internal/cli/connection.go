@@ -305,16 +305,6 @@ func (r *Request) readTimeouts() error {
 	return nil
 }
 
-// statement is ctx for one statement, and longStatement for one that is expected to
-// take long. An error that says that the time is up becomes TIMEOUT.
-func (t timeouts) statement(ctx context.Context) (context.Context, context.CancelFunc) {
-	return withLimit(ctx, t.command)
-}
-
-func (t timeouts) longStatement(ctx context.Context) (context.Context, context.CancelFunc) {
-	return withLimit(ctx, t.long)
-}
-
 func withLimit(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if d == 0 {
 		return context.WithCancel(ctx)

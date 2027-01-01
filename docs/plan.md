@@ -1,10 +1,13 @@
 # Plan: SqlPackage in pure Go
 
-Status: questions settled 2026-12-31 (§ Settled questions, S1–S10; § Open
+Status: questions settled 2026-12-31 (§ Settled questions, S1–S12; § Open
 questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 (`dac/model`), W04 (`dac/bcp`) and W05 (`internal/cli`, `dac`) done 2026-12-31,
-and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`)
-and W10 and W11 (`dac/load.go`, `dac/stage.go`) the same day. Next: W12. Facts it rests on: `docs/format.md`.
+and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`),
+W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same day, and with them
+phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
+W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too) 2027-01-01.
+Next: W44, then W18. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -24,7 +27,8 @@ The work started inside gossms and gosmo and moved here on 2026-12-31 (S8).
 2. **Fail closed.** Extract, Export, Import and Publish stop, listing every
    object they cannot carry faithfully, before anything is written. Leaving
    objects out takes an explicit option. The same holds for an attribute of a
-   supported object, such as change tracking on a table.
+   supported object, such as change tracking on a table, **unless Microsoft's Extract
+   loses it too: that is a warning** (S11).
 3. **One DDL generator, from the model.** Import, Script and Publish all start
    from a file, so gosmo's `Scripter`, which reads the live catalog as it
    writes, cannot serve them. It stays as an independent cross-check in tests.
@@ -392,10 +396,12 @@ package decodes with row counts equal to `Origin.xml`.
   constraints, so they are off from `newTableLoader` to `finish`. W12 makes the loaders of
   all tables before the first load, since switching off a foreign key locks the table it
   refers to, and calls `finish` after the last.
-- **W12 (M)** `Import`: unknown elements refused before the database is created;
-  schema, data, indexes, constraints re-checked `WITH CHECK` and left trusted as
-  the model says; then the `AfterRows` batches; failure report; Azure options;
-  `ModelFilePath`, `AllowUnsupportedObjects`, `MaxParallelism`.
+- **W12 (M)** Done. `Import` (`dac.Import`, `docs/cli.md` § Import): unknown elements refused before
+  the database is created; schema, data, indexes, constraints re-checked `WITH CHECK` and left
+  trusted as the model says; then the `AfterRows` batches; failure report; Azure options;
+  `ModelFilePath`, `AllowUnsupportedObjects` (`Generator.Supported`), `MaxParallelism`. The state
+  to give back to a constraint is the one the server had after creating it. What Microsoft's
+  does: `docs/format.md` § Import, as Microsoft does it.
 
 *Usable:* `/Action:Import` of Microsoft's bacpacs. *Done when* rows and schema
 equal those of the source, on all three versions, for the corpus's `empty`, `names`,
@@ -404,17 +410,34 @@ equal those of the source, on all three versions, for the corpus's `empty`, `nam
 
 ### Phase 3: Extract
 
-- **W13 (M)** Module head parser: name, parameters, defaults, options, returned
-  table; split at `AS`. Checked against `sys.parameters` for every module.
-- **W14 (M)** Set-based catalog reads to model: tables, types, constraints,
-  indexes, partitioning.
-- **W15 (M)** The same: modules with parameters and columns, and **dependencies,
-  always written**, from `sys.sql_expression_dependencies` and column references.
-- **W16 (S)** The same: principals, permissions, options, properties.
-- **W17 (M)** Inventory: refuse every object type **and every non-default
+- **W13 (M)** Done. Module head parser (`dac/internal/module`): name, parameters, defaults, options,
+  returned table, events; head, body and foot as in a package. `TestLive` checks it against the
+  catalog on every module of a server, some 2,900 in msdb. What it does not know is `ErrSyntax`.
+- **W14 (M)** Done. Set-based catalog reads to model (`catalog.Read` in `dac/internal/catalog`): tables,
+  types, XML schema collections, constraints, indexes, statistics, partitioning, filegroups; the options
+  of memory-optimized tables too, for W24. `TestLive` compares it with Extract. 3,000 tables, 24,000
+  elements, on 2025: 2.3 s.
+- **W15 (M)** Done. The same: modules with parameters and columns, returned tables with their constraints,
+  rules and defaults, and **dependencies, always written**. The objects come from
+  `sys.sql_expression_dependencies`; so do the columns, where the text is schema-bound, else from the names
+  in the text (`module.Names`), which can be one too many, but only of what the module needs anyway (`docs/format.md`
+  § Dependencies). `TestLive` has Microsoft's Script compare the result too. 1,000 tables and 3,000
+  procedures of 4 KB, on 2025: 3 s; Extract as a whole takes 38 s. An encrypted module is refused, `ErrEncrypted`.
+- **W16 (S)** Done. The same: principals, permissions, options, properties; sequences, synonyms, schemas and
+  security policies, which no other step has. `TestLive` compares all that Read makes with Extract. A user of
+  a certificate or a key, and a permission without a number, are refused, `ErrNotKnown`. 13,500 elements, 7,500 permissions and 4,500 properties
+  among them, on 2025: 1.9 s.
+- **W17 (M)** Done. Inventory (`inventory.go`, `refused.go` there): refuse every object type **and every non-default
   attribute** the model does not hold. A test lists the catalog columns of each
   view we read, and fails when one is neither read nor marked ignorable.
-  `AllowUnsupportedObjects` leaves out what is listed.
+  `AllowUnsupportedObjects` leaves out what is listed. `catalog.Read` gives a `RefusedError` with all of it, or with
+  its option the list and a model without: an object goes with all that needs it, an attribute alone. `TestLiveRefused` has
+  some 100 of them, and Microsoft's Publish creates the rest; `TestLiveColumns` is the test of the columns. For
+  W18: give the list as Import does, and `UNSUPPORTED` (11). What Extract was seen to lose is `Refused.Lost` and stops nothing (S11):
+  W18 gives a warning for each, also when nothing is refused.
+- **W44 (M)** The attributes that Extract writes and we refuse (`docs/format.md` § Details that will bite), through the corpus,
+  the views, reading and DDL: scoped configurations, the table options, incremental statistics and `AUTO_DROP`, `XML_COMPRESSION`, ordered
+  columnstore indexes, `OPTIMIZED_LOCKING`, read-only filegroups. Not FILESTREAM (later); `IsReplicated` needs a decision.
 - **W18 (M)** `Extract` and its properties, `VerifyExtraction` and `OverwriteFiles`
   included, table data excepted. With `/SourceFile:` it unpacks a DACPAC into the
   folder `/TargetFile:` names: `DacMetadata.xml`, `Origin.xml`, `model.xml`,
@@ -425,7 +448,8 @@ between our dacpac and its source, and MS publishes it to an empty database.
 
 ### Phase 4: Export
 
-- **W19 (M)** Validation: unresolved references, cross-database names, types a
+- **W19 (M)** Validation: unresolved references (W15 writes objects that are not there, but does not
+  know of a missing column), cross-database names, types a
   bacpac cannot hold; `VerifyExtraction`.
 - **W20 (S)** Row SELECT per table, in model column order, with casts, measured.
 - **W21 (L)** Parallel readers, part cutting, compression, single writer; memory
@@ -570,6 +594,11 @@ Decided by the author on 2026-12-31.
   and gossms's `config.json` is not read: a connection string and the password
   parameters of S1 do.
 - **S10. No audit log and no ceiling** on what a connection may do, unlike gossms.
+
+- **S11. What Extract loses** (2027-01-01). An attribute that Microsoft's Extract loses without a word is left out with a
+  warning, so that a sqlpackage command line goes on working; the extended property on the index of a named key is one. An object that we
+  cannot have, or an attribute that Extract writes, is refused still. (W17, W18)
+- **S12. What Extract writes and we do not** comes before `Extract` is there. (W44)
 
 ## Open questions
 

@@ -133,7 +133,7 @@ IF SUSER_ID('` + name + `') IS NOT NULL DROP LOGIN ` + name
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := r.timeouts.statement(t.Context())
+		ctx, cancel := withLimit(t.Context(), r.timeouts.command)
 		defer cancel()
 		_, err = db.ExecContext(ctx, "WAITFOR DELAY '00:00:20'")
 		if err == nil || failure(err).Code != output.CodeTimeout {

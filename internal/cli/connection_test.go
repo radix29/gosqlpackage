@@ -202,12 +202,12 @@ func TestTimeouts(t *testing.T) {
 			t.Errorf("%s: %s", line, got)
 		}
 	}
-	ctx, cancel := timeouts{}.statement(t.Context())
+	ctx, cancel := withLimit(t.Context(), timeouts{}.command)
 	defer cancel()
 	if _, limited := ctx.Deadline(); limited {
 		t.Error("0 is a limit")
 	}
-	ctx, cancel = timeouts{long: time.Nanosecond}.longStatement(t.Context())
+	ctx, cancel = withLimit(t.Context(), time.Nanosecond)
 	defer cancel()
 	<-ctx.Done()
 	if e := failure(fmt.Errorf("x: %w", ctx.Err())); e.Code != output.CodeTimeout {

@@ -50,7 +50,7 @@ func TestRead(t *testing.T) {
 		{"/a:Export|/ssn:s|/sdn:d|/tf:f|/p:tabledata=a.b|/p:TableData=c.d|/p:verifyextraction=false",
 			"Export SourceServerName=s SourceDatabaseName=d TargetFile=f p:TableData=a.b p:TableData=c.d p:VerifyExtraction=False"},
 		{"/a:Script|/sf:x|/tf:y|/tdn:d|/op:o|/v:A=1|/v:B=x=y", "Script SourceFile=x TargetFile=y TargetDatabaseName=d OutputPath=o v:A=1 v:B=x=y"},
-		{"/a:Import|/tec:true|/tt:30|/mp:4|/ua:False", "Import TargetEncryptConnection=True TargetTimeout=30 MaxParallelism=4 UniversalAuthentication=False"},
+		{"/a:Import|/sf:x|/tec:true|/tt:30|/mp:4|/ua:False", "Import SourceFile=x TargetEncryptConnection=True TargetTimeout=30 MaxParallelism=4 UniversalAuthentication=False"},
 		// At its default, what is not supported does no harm.
 		{"/a:Extract|/p:ExtractTarget=dacpac|/p:ExtractApplicationScopedObjectsOnly=True", "Extract p:ExtractTarget=DacPac p:ExtractApplicationScopedObjectsOnly=True"},
 		{"@all", "Script SourceFile=n#o.dacpac TargetDatabaseName=a bc OutputPath=o x.sql"},
@@ -135,7 +135,7 @@ func TestReadPasswords(t *testing.T) {
 			t.Errorf("%s: warned about %v", line, r.Secrets)
 		}
 	}
-	r, err := Read([]string{"/a:Import", "/tp:" + secret}, Env{})
+	r, err := Read([]string{"/a:Import", "/sf:x", "/tp:" + secret}, Env{})
 	if err != nil || r.TargetPassword != secret || r.SourcePassword != "" {
 		t.Errorf("target: %q, %v", r.TargetPassword, err)
 	}

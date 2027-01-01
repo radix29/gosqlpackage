@@ -13,9 +13,14 @@ var sidLiteral = regexp.MustCompile(`^0x([0-9A-Fa-f]{2})+$`)
 // login makes one that the server does not have, and leaves one that it has as it
 // is, as Microsoft's Import does. The password is that of the package: Extract puts a
 // random one there, so that an administrator has to set another.
+//
+// Azure SQL Database takes a login only in master, alone in its batch, and without
+// options but the SID.
 func (b *builder) login(l model.Login) {
-	if b.target.Azure {
-		b.unsupported("a login in Azure SQL Database, which takes it only in master")
+	azure := b.target.Azure
+	if azure {
+		b.refuse(l.IsMappedToWindowsLogin, "a Windows login in Azure SQL Database")
+		b.refuse(l.IsPasswordMustChange || l.IsCheckExpirationOn || l.DefaultDatabase != "" || l.DefaultLanguage != "", "the options of a login in Azure SQL Database")
 	}
 	name := b.name(l.Name, 1)
 	sql := "CREATE LOGIN " + name
@@ -50,10 +55,19 @@ func (b *builder) login(l model.Login) {
 	if l.IsCheckExpirationOn {
 		options = append(options, "CHECK_EXPIRATION = ON")
 	}
-	if !l.IsCheckPolicyOn && !l.IsMappedToWindowsLogin {
+	if !l.IsCheckPolicyOn && !l.IsMappedToWindowsLogin && !azure {
 		options = append(options, "CHECK_POLICY = OFF")
 	}
 	sql += withPlain(options) + ";"
+	if azure {
+		sql = "EXEC (" + tsql.QuoteLiteral(sql) + ");"
+		if l.IsDisabled {
+			sql += "\n\tEXEC (" + tsql.QuoteLiteral("ALTER LOGIN "+name+" DISABLE;") + ");"
+		}
+		s := b.add("IF NOT EXISTS (SELECT 1 FROM sys.sql_logins WHERE name = " + tsql.QuoteLiteral(b.lastName(l.Name)) + ")\nBEGIN\n\t" + sql + "\nEND;")
+		s.Master, s.Secret = true, true
+		return
+	}
 	if l.IsDisabled {
 		sql += "\n\tALTER LOGIN " + name + " DISABLE;"
 	}

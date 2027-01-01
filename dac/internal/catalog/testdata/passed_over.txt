@@ -1,0 +1,96 @@
+# What of the catalog Read does not look at, and why. TestLiveColumns fails for a view or a column that is
+# neither used nor here.
+#
+#   view view: reason            whole views
+#   view.column column: reason   columns; view.* for all that are not used, *.column for each view
+#   view=view: reason            the columns of the first that the second has too, where they are accounted for
+
+# Views.
+all_columns all_objects all_parameters all_sql_modules all_views procedures: the same as others, with those of the server
+column_type_usages parameter_type_usages column_xml_schema_collection_usages parameter_xml_schema_collection_usages sql_dependencies: told by the columns, parameters and dependencies
+periods: told by generated_always_type of the columns
+events trigger_event_types event_notification_event_types securable_classes time_zone_info spatial_reference_systems: lists of the server's own
+spatial_indexes: spatial_index_tessellations has what matters
+xml_schema_attributes xml_schema_component_placements xml_schema_components xml_schema_elements xml_schema_facets xml_schema_model_groups xml_schema_namespaces xml_schema_types xml_schema_wildcard_namespaces xml_schema_wildcards: xml_schema_namespace() gives the text
+assembly_files assembly_modules assembly_references assembly_types module_assembly_usages type_assembly_usages function_order_columns: of assemblies, which are refused
+conversation_endpoints conversation_groups transmission_queue: messages of Service Broker under way
+service_contract_message_usages service_contract_usages service_queue_usages service_queues message_type_xml_schema_collection_usages: of Service Broker, whose objects are refused
+fulltext_document_types fulltext_languages fulltext_semantic_languages fulltext_semantic_language_statistics_database fulltext_system_stopwords: of the server's full-text search
+fulltext_index_catalog_usages fulltext_index_columns fulltext_index_fragments fulltext_stopwords registered_search_properties: of full-text objects, which are refused
+column_encryption_key_values key_encryptions openkeys master_key_passwords database_credentials: of keys and credentials, which are refused
+external_language_files external_libraries_installed external_library_files external_library_setup_errors external_stream_columns external_job_streams external_table_columns external_table_partitioning_columns external_tables external_table_schema_changed_mdsync: of external objects, which are refused
+filetables filetable_system_defined_objects: of FileTables, which are refused
+json_indexes json_index_paths selective_xml_index_namespaces selective_xml_index_paths vector_indexes: of indexes that are refused by their type
+ledger_column_history ledger_table_history database_ledger_blocks database_ledger_digest_locations database_ledger_transactions: of the ledger, whose tables are refused
+remote_data_archive_databases remote_data_archive_tables: of Stretch Database, which is refused at the table
+database_audit_specification_details: of audit specifications, which are refused
+allocation_units column_store_dictionaries column_store_row_groups column_store_segments internal_partitions index_resumable_operations memory_optimized_tables_internal_attributes: how the rows are stored
+database_files master_files: files are of the server; Extract does not write them
+query_context_settings query_store_plan query_store_plan_feedback query_store_plan_forcing_locations query_store_query query_store_query_hints query_store_query_text query_store_query_variant query_store_replicas query_store_runtime_stats query_store_runtime_stats_interval query_store_wait_stats database_query_store_internal_state: what the Query Store has gathered, forced plans and hints among it: no schema (docs/decisions.md)
+database_automatic_tuning_mode database_automatic_tuning_configurations: database_automatic_tuning_options has the outcome
+information_protection_label_mapping external_governance_classification_attributes external_governance_classifications external_governance_classifications_mapping external_governance_sensitivity_classifications external_governance_sensitivity_labels external_governance_sensitivity_labels_mapping: of Microsoft Purview, from outside of the database
+database_mirroring database_mirroring_endpoints database_mirroring_witnesses database_recovery_status availability_databases_cluster availability_group_listener_ip_addresses availability_group_listeners availability_groups availability_groups_cluster availability_read_only_routing_lists availability_replicas backup_devices configurations credentials cryptographic_providers endpoint_webmethods endpoints extended_procedures http_endpoints linked_logins login_token messages remote_logins servers service_broker_endpoints soap_endpoints sql_logins tcp_endpoints trusted_assemblies user_token via_endpoints: of the server
+resource_governor_configuration resource_governor_external_resource_pool_affinity resource_governor_external_resource_pools resource_governor_resource_pool_affinity resource_governor_resource_pools resource_governor_workload_groups: of the server
+server_assembly_modules server_audit_specification_details server_audit_specifications server_audits server_event_notifications server_event_session_actions server_event_session_events server_event_session_fields server_event_session_targets server_event_sessions server_events server_file_audits server_memory_optimized_hybrid_buffer_pool_configuration server_permissions server_principal_credentials server_role_members server_sql_modules server_trigger_events server_triggers: of the server
+trace_categories trace_columns trace_event_bindings trace_events trace_subclass_values traces: of the server
+
+# Views that repeat another.
+check_constraints=objects default_constraints=objects edge_constraints=objects foreign_keys=objects key_constraints=objects internal_tables=objects: the same columns
+sequences=objects synonyms=objects security_policies=objects tables=objects views=objects: the same columns
+computed_columns=columns identity_columns=columns masked_columns=columns masked_columns=computed_columns: the same columns
+hash_indexes=indexes xml_indexes=indexes table_types=types filegroups=data_spaces partition_schemes=data_spaces: the same columns
+
+# Views whose objects are refused, or an attribute as a whole.
+assemblies.* asymmetric_keys.* certificates.* column_encryption_keys.* column_master_keys.* symmetric_keys.* crypt_properties.* database_scoped_credentials.*: refused
+conversation_priorities.* event_notifications.* remote_service_bindings.* routes.* service_contracts.* service_message_types.* services.*: refused
+external_data_sources.* external_file_formats.* external_languages.* external_libraries.* external_models.* external_streams.* external_streaming_jobs.*: refused
+fulltext_catalogs.* fulltext_indexes.* fulltext_stoplists.* registered_search_property_lists.* database_audit_specifications.* plan_guides.* sensitivity_classifications.*: refused
+
+# Columns.
+*.create_date *.modify_date: when it was made; no schema
+change_tracking_databases.max_cleanup_version change_tracking_tables.min_valid_version change_tracking_tables.begin_version change_tracking_tables.cleanup_version: where tracking is
+check_constraints.parent_column_id: where it was written; the text has the column
+check_constraints.uses_database_collation computed_columns.uses_database_collation security_policies.uses_database_collation sql_modules.uses_database_collation: told by the text
+columns.encryption_algorithm_name columns.column_encryption_key_id columns.column_encryption_key_database_name: of encrypted columns, whose table is refused
+columns.is_replicated columns.is_non_sql_subscribed columns.is_merge_published columns.is_dts_replicated: replication is refused at the table
+columns.is_masked: masked_columns has it
+columns.is_data_deletion_filter_column tables.data_retention_period_unit: the retention is refused at the table
+columns.ledger_view_column_type columns.is_dropped_ledger_column tables.ledger_view_id tables.is_dropped_ledger_table views.is_dropped_ledger_view: of the ledger, whose tables and views are refused
+data_spaces.is_system: of full-text fragments, by the server
+database_automatic_tuning_options.actual_state database_automatic_tuning_options.reason: what became of desired_state
+database_principals.is_fixed_role database_principals.default_language_lcid: told by the number and the name
+database_principals.tenant_id server_principals.tenant_id: of Microsoft Entra ID, as the sid
+database_query_store_options.actual_state database_query_store_options.readonly_reason database_query_store_options.current_storage_size_mb database_query_store_options.actual_state_additional_info: how it is now
+database_query_store_options.capture_policy_execution_count database_query_store_options.capture_policy_total_compile_cpu_time_ms database_query_store_options.capture_policy_total_execution_cpu_time_ms database_query_store_options.capture_policy_stale_threshold_hours: only with CUSTOM, which is refused
+databases.name databases.physical_database_name databases.collation_name databases.is_query_store_on: read otherwise
+databases.source_database_id databases.user_access databases.is_read_only databases.state databases.is_in_standby databases.is_cleanly_shutdown databases.log_reuse_wait databases.service_broker_guid databases.is_sync_with_backup: how it is now
+databases.owner_sid databases.replica_id databases.group_database_id databases.resource_pool_id databases.is_master_key_encrypted_by_server: of the server
+databases.is_published databases.is_subscribed databases.is_merge_published databases.is_distributor databases.is_supplemental_logging_enabled: replication is refused at each object
+databases.is_federation_member databases.is_result_set_caching_on databases.is_tempdb_spill_to_remote_store databases.is_stale_page_detection_on databases.is_data_lake_replication_enabled databases.data_compaction databases.data_lake_log_publishing databases.is_vorder_enabled databases.is_proactive_statistics_refresh_on: of Synapse and Fabric, which are not supported
+databases.is_memory_optimized_enabled databases.is_data_retention_enabled: whether it could be used; its use is seen at the tables
+filegroups.filegroup_guid filegroups.log_filegroup_id: a number that the server gives, and always NULL
+foreign_keys.key_index_id: the server chooses the key
+index_columns.data_clustering_ordinal key_constraints.is_enforced: of Synapse and Fabric, which are not supported
+indexes.is_ignored_in_optimization indexes.auto_created: from automatic tuning, as is an index that it made
+internal_tables.lob_data_space_id internal_tables.filestream_data_space_id: a table of the server's own
+numbered_procedure_parameters.system_type_id parameters.system_type_id partition_parameters.user_type_id: another number of the same type
+parameters.has_default_value parameters.default_value: only of a CLR module; the text has the others
+parameters.is_readonly parameters.is_nullable: the text has it
+parameters.encryption_type parameters.encryption_algorithm_name parameters.column_encryption_key_id parameters.column_encryption_key_database_name: the text has it, and such a table is refused
+partition_functions.type partition_functions.fanout partition_parameters.parameter_id partition_range_values.parameter_id: always the same, or told by the boundary values
+partitions.partition_id partitions.hobt_id partitions.rows: how the rows are stored
+partitions.filestream_filegroup_id tables.filestream_data_space_id: of FILESTREAM columns, which are refused
+sequences.is_exhausted: told by the last value, but for 2016, where Extract does not have it either
+server_principals.principal_id server_principals.default_database_name server_principals.credential_id server_principals.owning_principal_id server_principals.is_fixed_role: of the server; the package has the name of a login
+sql_expression_dependencies.is_caller_dependent: told by the name without a schema
+sql_modules.is_schema_bound sql_modules.is_recompiled sql_modules.null_on_null_input sql_modules.uses_native_compilation sql_modules.inline_type: the text has it
+sql_modules.is_inlineable: the server finds out by itself
+stats.has_filter: filter_definition has it
+stats.stats_generation_method stats.replica_role_id stats.replica_role_desc stats.replica_name: how and where the server gathered them
+tables.max_column_id_used tables.has_unchecked_assembly_data views.has_unchecked_assembly_data: how it is now
+trigger_events.event_group_type trigger_events.is_trigger_event: the text has the group
+triggers.is_not_for_replication triggers.is_instead_of_trigger views.with_check_option: the text has it
+views.has_opaque_metadata: the text has it, as VIEW_METADATA
+views.is_date_correlation_view: made by the server for DATE_CORRELATION_OPTIMIZATION, and a view like any other to Extract
+views.is_tracked_by_cdc views.has_snapshot: not of SQL Server
+xml_indexes.xml_index_type_description xml_indexes.path_id: another word for the type, and of a selective index, which is refused

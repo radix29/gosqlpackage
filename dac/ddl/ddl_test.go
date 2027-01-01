@@ -619,7 +619,9 @@ func TestPrincipalAndPermissionRefusals(t *testing.T) {
 		{"new permission", "SqlPermissionStatement", grant, func(e *model.Element) { setProperty(e, "Permission", "1123") }, model.Platform{Major: 14}, ErrUnsupported},
 		{"UNMASK on a table", "SqlPermissionStatement", grant, func(e *model.Element) { setProperty(e, "Permission", "1105") }, model.Platform{Major: 14}, ErrUnsupported},
 		{"unknown class", "SqlPermissionStatement", grant, func(e *model.Element) { e.Name = "[Grant.Select.Assembly].[a].[dbo].[b]" }, model.Platform{}, ErrUnsupported},
-		{"login in Azure", "SqlLogin", "[gosmo_dac_login]", func(*model.Element) {}, model.Platform{Azure: true}, ErrUnsupported},
+		{"Windows login in Azure", "SqlLogin", "[gosmo_dac_login]", func(e *model.Element) {
+			e.Properties = []model.Property{{Name: "IsMappedToWindowsLogin", Value: "True"}}
+		}, model.Platform{Azure: true}, ErrUnsupported},
 		{"login without password", "SqlLogin", "[gosmo_dac_login]", func(e *model.Element) { e.Properties = nil }, model.Platform{}, ErrUnsupported},
 		{"bad SID", "SqlLogin", "[gosmo_dac_login]", func(e *model.Element) { setProperty(e, "Sid", "0x01; DROP") }, model.Platform{}, model.ErrFormat},
 		{"user of no kind", "SqlUser", "[app_user]", func(e *model.Element) { e.Properties = nil }, model.Platform{}, ErrUnsupported},

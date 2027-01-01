@@ -10,5 +10,6 @@ SqlLogin.IsDisabled
 SqlLogin.IsMappedToWindowsLogin
 SqlLogin.Password
 SqlPrimaryKeyConstraint.DoAllowPageLocks
+SqlScalarFunction.IsInline
 SqlSpatialIndex.Tessellation
 SqlUser.LoginIdentifierScript

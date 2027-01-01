@@ -1,8 +1,8 @@
 # Command line
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
-which works there works with `gosqlpackage` in its place. Today the only action
-is `Inspect`, which is ours; the others are read and checked in full, then
+which works there works with `gosqlpackage` in its place. Today the actions are
+`Import` and `Inspect`, which is ours; the others are read and checked in full, then
 refused (exit 2) until their step of `docs/plan.md`.
 
 ## Syntax
@@ -35,7 +35,7 @@ refused (exit 2) until their step of `docs/plan.md`.
 
 ## Connecting
 
-The rules for the actions that need a server; none of them runs yet.
+The rules for the actions that need a server.
 
 - **Sign-in.** `/SourceUser:` with a password is a SQL Server login. Without a user it is
   Windows authentication: that of the session on Windows, Kerberos (`kinit`) elsewhere.
@@ -62,6 +62,33 @@ is everything, as with Microsoft's, and `Off` nothing. Secrets are masked, and o
 variable there is only the name. With `/p:HashObjectNamesInLogs=True` names and paths are
 hashes, which differ from run to run, and an error is only its code. The answer and the
 errors on stderr still have the names.
+
+## Import
+
+`gosqlpackage /Action:Import /SourceFile:<file>.bacpac /TargetServerName:… /TargetDatabaseName:…`:
+a database made from a BACPAC, its constraints as trusted as those of the source.
+
+- **The database** is made with the collation of the package. One that is there is taken when it
+  has no objects, and keeps its collation; users, schemas and types may be there, but none
+  that the package has too. Anything else is `BLOCKED` (7).
+- **What gosqlpackage cannot create in full** is `UNSUPPORTED` (11), all of it in the set
+  `unsupported` (`type`, `object`, `problem`), before anything is changed.
+  `/p:AllowUnsupportedObjects=True` leaves it out, with its rows and what needs it.
+- **A failure or Ctrl+C** later leaves the database as it is, with a warning and what is loaded.
+- `/MaxParallelism:` files at a time (8). `/ModelFilePath:` is a `model.xml` in place of
+  the package's; the checksum is not checked then.
+- `/p:DisableIndexesForDataPhase=` (True): nonclustered indexes are rebuilt after the load. That is
+  always offline, so `/p:RebuildIndexesOfflineForDataPhase=` changes nothing.
+  `/p:DisableParallelismForEnablingIndexes=True` rebuilds on one processor.
+- `/p:PreserveIdentityLastValues=True`: an identity goes on after the source's last value, not
+  after the highest that is loaded.
+- `/p:DatabaseEdition=`, `/p:DatabaseServiceObjective=` and `/p:DatabaseMaximumSize=` (GB) are for a new
+  Azure SQL Database; without effect elsewhere, with a warning.
+- Schema statements have `/p:CommandTimeout=`; loading, indexes, checks and what comes after the rows
+  `/p:LongRunningCommandTimeout=`.
+
+Record: `file`, `database`, `created`, `tables`, `rows`, `complete`. Set: `tables` with rows
+(`schema`, `table`, `rows`). The diagnostic log has the progress.
 
 ## Inspect
 
@@ -105,5 +132,5 @@ rows) ===` tables; `/Quiet` leaves out the header. `json` is one object:
 | 8 | `NOT_FOUND` | Connection, database or object does not exist |
 | 9 | `PERMISSION_DENIED` | The login lacks the required permission |
 | 10 | `PARTIAL` | Some batches succeeded and some failed |
-| 11 | `UNSUPPORTED` | The server's version or edition does not support the operation |
+| 11 | `UNSUPPORTED` | gosqlpackage, or the version or edition of the server, does not support it |
 | 130 | `CANCELLED` | Ctrl+C or SIGINT |

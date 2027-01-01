@@ -42,7 +42,7 @@ var ExitCodes = []ExitCode{
 	{8, CodeNotFound, "Connection, database or object does not exist"},
 	{9, CodePermissionDenied, "The login lacks the required permission"},
 	{10, CodePartial, "Some batches succeeded and some failed"},
-	{11, CodeUnsupported, "The server's version or edition does not support the operation"},
+	{11, CodeUnsupported, "gosqlpackage, or the version or edition of the server, does not support it"},
 	{130, CodeCancelled, "Ctrl+C or SIGINT"},
 }
 

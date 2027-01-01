@@ -7,3 +7,16 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **A password may be given on the command line** (`docs/plan.md` S1).
 - **From SQL Server 2016, a sequence that gave only its first value starts again
   with it**: the package does not tell it from an unused one.
+- **A boundary value with a fraction of a second is written whole**, where Microsoft's
+  Extract drops the fraction and so moves rows to another partition. Their Script then
+  sees a difference between such a function and our package of it. The same for the value of an
+  extended property.
+- **The current value of a sequence beyond 2^96 is not in the package**, as in Extract's: it starts
+  again with its first value.
+- **Our packages say less than Microsoft's of what modules depend on**: not the server's own types and
+  procedures, temporary tables, CTEs, table variables (`DynamicObjects` too) and the columns of `CHANGETABLE`, nor which column a
+  view's column comes from. That needs a T-SQL parser. Script finds no difference, and no order of
+  creation rests on it.
+- **What the Query Store has gathered is not schema**: forced plans and query hints are neither in the package nor refused.
+- **That `public` may no longer read a view in `sys` is not seen when it was a `REVOKE`**, only as a `DENY`: every new
+  database grants these, and the catalog does not have what was taken away.

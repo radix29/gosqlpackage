@@ -98,45 +98,28 @@ func readModel(ctx context.Context, part *dacpac.Part) (*model.Model, error) {
 // read.
 func (in *Inspection) tables(ctx context.Context, p *dacpac.Package, read map[*dacpac.Part]bool, damage func(error)) {
 	x := in.Model.Index()
-	owner := map[*dacpac.TableData]string{}
-	for _, e := range in.Model.Elements {
+	files, problems := filesOfTables(p, in.Model)
+	for _, err := range problems {
+		damage(fmt.Errorf("dac: %w", err))
+	}
+	for _, f := range files {
 		if ctx.Err() != nil {
 			return
 		}
-		if e.Type != "SqlTable" {
-			continue
-		}
-		name, err := model.SplitName(e.Name)
-		if err == nil && len(name) != 2 {
-			err = fmt.Errorf("%w: table name %q", model.ErrFormat, e.Name)
-		}
-		if err != nil {
-			damage(fmt.Errorf("dac: %w", err))
-			continue
-		}
-		data := p.TableData(name[0], name[1])
-		if data == nil {
-			continue
-		}
-		if other, ok := owner[data]; ok {
-			damage(fmt.Errorf("dac: %w: the rows in folder %s can be of %s or %s", dacpac.ErrFormat, data.Folder, other, e.Name))
-			continue
-		}
-		owner[data] = e.Name
-		t := TableRows{Schema: name[0], Table: name[1], Data: data}
-		if layout, err := layoutOf(x, e); err != nil {
-			damage(fmt.Errorf("dac: the rows of %s: %w", e.Name, err))
+		t := TableRows{Schema: f.schema, Table: f.table, Data: f.data}
+		if layout, err := layoutOf(x, f.element); err != nil {
+			damage(fmt.Errorf("dac: the rows of %s: %w", f.element.Name, err))
 		} else {
 			whole := true
-			for _, part := range data.Rows {
-				n, err := countRows(ctx, part, data, layout, read)
+			for _, part := range f.data.Rows {
+				n, err := countRows(ctx, part, f.data, layout, read)
 				t.Rows += n
 				if err != nil {
 					whole = false
 					damage(fmt.Errorf("dac: %s: %w", part.Name, err))
 				}
 			}
-			for _, part := range data.Blobs {
+			for _, part := range f.data.Blobs {
 				if whole && !read[part] { // damaged rows may have had the reference
 					damage(fmt.Errorf("dac: %w: no row refers to %s", dacpac.ErrFormat, part.Name))
 				}
@@ -145,11 +128,48 @@ func (in *Inspection) tables(ctx context.Context, p *dacpac.Package, read map[*d
 		in.Tables = append(in.Tables, t)
 		in.Rows += t.Rows
 	}
+}
+
+// tableFiles is a table with its files of rows.
+type tableFiles struct {
+	element       *model.Element
+	schema, table string
+	data          *dacpac.TableData
+}
+
+// filesOfTables is the tables of m that have rows in p, in the order of m, and what is
+// wrong with that.
+func filesOfTables(p *dacpac.Package, m *model.Model) (files []*tableFiles, damage []error) {
+	owner := map[*dacpac.TableData]string{}
+	for _, e := range m.Elements {
+		if e.Type != "SqlTable" {
+			continue
+		}
+		name, err := model.SplitName(e.Name)
+		if err == nil && len(name) != 2 {
+			err = fmt.Errorf("%w: table name %q", model.ErrFormat, e.Name)
+		}
+		if err != nil {
+			damage = append(damage, err)
+			continue
+		}
+		data := p.TableData(name[0], name[1])
+		if data == nil {
+			continue
+		}
+		if other, ok := owner[data]; ok {
+			damage = append(damage, fmt.Errorf("%w: the rows in folder %s can be of %s or %s", dacpac.ErrFormat, data.Folder, other, e.Name))
+			continue
+		}
+		owner[data] = e.Name
+		files = append(files, &tableFiles{e, name[0], name[1], data})
+	}
 	for _, data := range p.Tables {
 		if _, ok := owner[data]; !ok {
-			damage(fmt.Errorf("dac: %w: the model has no table for the rows in folder %s", dacpac.ErrFormat, data.Folder))
+			damage = append(damage, fmt.Errorf("%w: the model has no table for the rows in folder %s", dacpac.ErrFormat, data.Folder))
 		}
 	}
+	return files, damage
 }
 
 func layoutOf(x *model.Index, table *model.Element) (*bcp.Layout, error) {

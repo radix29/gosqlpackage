@@ -9,6 +9,7 @@ import (
 var Examples = []string{
 	"gosqlpackage /Action:Inspect /SourceFile:app.bacpac",
 	"gosqlpackage /a:Inspect /sf:app.dacpac /OutputFormat:json",
+	"gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD",
 }
 
 // Help is the text for /?, about one action or, with 0, about all.

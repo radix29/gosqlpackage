@@ -70,6 +70,14 @@ planned features are in `docs/plan.md`, its open questions there too.
   the bulk load of its table: `BulkColumn.Converter` of gosmo refuses U+0081, which SQL
   Server takes. The encoder there should map these as Windows does.
 
+## Compare
+
+- A package built from a project differs from the database made of it, as `TestLiveNormalProjects` logs: `StartValue` of a sequence that is its
+  `MINVALUE`, which Extract leaves out; the compression of the index of a history table that the server made; the `Grantor` of a permission;
+  the two grants to `public` that every database has. Ask sqlpackage which of them it notices, then hide those that are none.
+- The boundary values of a partition function have no normal form, as they are not on a table: `'2023-01-01'` of a project against
+  `'01/01/2023 00:00:00'` of Extract stays `Uncertain`. No project of the corpus has one.
+
 ## Publish
 
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant

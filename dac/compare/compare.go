@@ -1,6 +1,6 @@
 // Package compare finds the differences between two models, each of a package or of a
-// database. It needs no server, and knows nothing of deployment: what becomes of a
-// difference is for its caller to decide.
+// database. It knows nothing of deployment: what becomes of a difference is for its caller
+// to decide. It needs no server, but can tell more with one: [Options.Normalize].
 //
 // Objects are the same by type and name, as the collation compares names; constraints that
 // the server named, by their table and contents. What differs is then listed property by
@@ -38,7 +38,7 @@ type Change struct {
 	Kind           ChangeKind
 	Source, Target *model.Element   // nil on the side that does not have it
 	Properties     []PropertyChange // of an Alter
-	// Uncertain is why the two may in fact be equal; empty when they are not.
+	// Uncertain is why the two may in fact be equal; empty when one of Properties is certain.
 	Uncertain string
 }
 
@@ -52,15 +52,22 @@ type PropertyChange struct {
 	// SourceValue and TargetValue are as in the file, with the default where that says
 	// nothing. They are empty for a part that is on one side only.
 	SourceValue, TargetValue string
-	// Expression is that the two are texts of T-SQL that the server may have rewritten.
-	Expression bool
+	// Uncertain is why the two values, texts of T-SQL, may in fact be the same to the
+	// server; empty when they are not.
+	Uncertain string
 }
 
 const uncertain = "only the text of an expression differs, and the server may take both for the same"
 
-// Compare lists what would have to change in target to make it like source.
+// Compare lists what would have to change in target to make it like source. Its errors are
+// those of ctx and of the connection of [Options.Normalize].
 func Compare(ctx context.Context, source, target *model.Model, o Options) (*Diff, error) {
 	c := newComparer(source, target, o)
+	if o.Normalize != nil {
+		if err := c.normalize(ctx, o.Normalize); err != nil {
+			return nil, err
+		}
+	}
 	pairs, gone := c.match()
 	d := &Diff{}
 	for i, p := range pairs {
@@ -76,8 +83,8 @@ func Compare(ctx context.Context, source, target *model.Model, o Options) (*Diff
 			continue
 		}
 		x := Change{Kind: Alter, Source: p.source, Target: p.target, Properties: ps}
-		if !slices.ContainsFunc(ps, func(p PropertyChange) bool { return !p.Expression }) {
-			x.Uncertain = uncertain
+		if !slices.ContainsFunc(ps, func(p PropertyChange) bool { return p.Uncertain == "" }) {
+			x.Uncertain = ps[0].Uncertain
 		}
 		d.Changes = append(d.Changes, x)
 	}
@@ -127,6 +134,8 @@ type comparer struct {
 	source, target *side
 	fold           bool // names ignore case
 	hide           map[what]bool
+	normal         map[property]normalForm // what the server was asked about
+	scripts        scriptForm
 }
 
 func newComparer(source, target *model.Model, o Options) *comparer {

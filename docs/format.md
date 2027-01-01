@@ -699,8 +699,16 @@ holds the author's text, so a text comparison reports false differences. Creatin
 the same constraint, default, computed column or filtered index on a `#temp`
 table and reading `tempdb.sys.*` back returned **the server's own form, identical
 on 2016 and 2025**. [O] It needs a connection, and an
-expression calling a user function fails (Msg 4121, 2016 and 2025). [O] Alias
-types need replacing by their base type. [I]
+expression calling a user function fails (Msg 4121, 2016 and 2025). [O]
+
+Seen on 2016, 2017 and 2025 while building `dac/compare/normal.go`: [O]
+
+- Every expression of the corpus, written by any of the three, comes back as it was. Only the right to connect is needed.
+- A call is written as a column is, so that one can stand in for the other: `[dbo].[Fn]([a]+(1),DEFAULT)`. An argument is written as the
+  expression of a computed column, without the pair of parentheses around that. The name of a function stays as the author wrote it, also its case.
+- `IN` stays in a filter, `([a] IN ((1), (2)))`, of an index and of a statistic alike. `NEXT VALUE FOR Sq` stays without a schema.
+- `CAST` and `CONVERT` take no alias type (Msg 243), so that only columns and results of functions can have one.
+- A default with a call is written the same as a computed column. `NEWSEQUENTIALID()` can be in a default only.
 
 ### What counts as a difference
 

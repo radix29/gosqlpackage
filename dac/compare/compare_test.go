@@ -250,7 +250,9 @@ func TestMutationsNoticed(t *testing.T) {
 func TestOptionNames(t *testing.T) {
 	var fields []string
 	for f := range reflect.TypeFor[Options]().Fields() {
-		fields = append(fields, f.Name)
+		if f.Name != "Normalize" { // ours
+			fields = append(fields, f.Name)
+		}
 	}
 	names := slices.Clone(optionNames)
 	names = append(names, fields...)

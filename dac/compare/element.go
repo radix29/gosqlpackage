@@ -26,15 +26,15 @@ func (c *comparer) element(path string, a, b *model.Element) (out []PropertyChan
 	if c.ignored(a.Type, "") {
 		return nil
 	}
-	add := func(name, x, y string, expression bool) {
-		out = append(out, PropertyChange{Path: path + name, Source: a, Target: b, SourceValue: x, TargetValue: y, Expression: expression})
+	add := func(name, x, y, uncertain string) {
+		out = append(out, PropertyChange{Path: path + name, Source: a, Target: b, SourceValue: x, TargetValue: y, Uncertain: uncertain})
 	}
 	hasText := false
 	if slices.Contains(modules, a.Type) {
 		x, ok := a.ModuleText()
 		y, ok2 := b.ModuleText()
 		if hasText = ok && ok2; hasText && !module.Same(x, y, c.text()) {
-			add(moduleText, x, y, false)
+			add(moduleText, x, y, "")
 		}
 	}
 	for _, name := range union(a.Properties, b.Properties, func(p model.Property) string { return p.Name }) {
@@ -49,13 +49,17 @@ func (c *comparer) element(path string, a, b *model.Element) (out []PropertyChan
 		}
 		if p != nil && p.Script || q != nil && q.Script {
 			body := name == "BodyScript" && a.Type != "SqlSecurityPredicate" || name == "QueryScript"
-			if body && module.Same(x, y, c.text()) || !body && c.sameExpression(x, y) {
+			if body && module.Same(x, y, c.text()) || !body && (c.sameExpression(x, y) || c.sameNormal(a, b, name)) {
 				continue
 			}
-			add(name, x, y, !body && !slices.Contains(literals, what{a.Type, name}))
+			doubt := ""
+			if !body && x != "" && y != "" && !slices.Contains(literals, what{a.Type, name}) {
+				doubt = c.doubt(a, b, name)
+			}
+			add(name, x, y, doubt)
 			continue
 		}
-		add(name, x, y, false)
+		add(name, x, y, "")
 	}
 	for _, name := range union(a.Relationships, b.Relationships, func(r model.Relationship) string { return r.Name }) {
 		if !c.ignored(a.Type, name) && !(hasText && name == "FunctionBody") {
@@ -164,10 +168,19 @@ func (c *comparer) relationship(path, name string, a, b *model.Element) []Proper
 		return []PropertyChange{{Path: path + name, Source: a, Target: b, SourceValue: from, TargetValue: to}}
 	}
 	if slices.Contains(sets, name) {
-		if from, to := c.sorted(c.source, x), c.sorted(c.target, y); !slices.Equal(from, to) {
-			return change(strings.Join(from, ", "), strings.Join(to, ", "))
+		same := func(f scriptForm) bool {
+			c.scripts = f
+			defer func() { c.scripts = asWritten }()
+			return slices.Equal(c.sorted(c.source, x), c.sorted(c.target, y))
 		}
-		return nil
+		if same(asWritten) || same(asNormal) {
+			return nil
+		}
+		out := change(strings.Join(c.sorted(c.source, x), ", "), strings.Join(c.sorted(c.target, y), ", "))
+		if same(asKnown) {
+			out[0].Uncertain = c.doubtIn(x, y)
+		}
+		return out
 	}
 	if name == "Columns" || name == "Parameters" {
 		if all := slices.Concat(x, y); !slices.ContainsFunc(all, func(n model.Entry) bool { return n.Element == nil || n.Element.Name == "" }) {
@@ -354,7 +367,7 @@ func (c *comparer) describe(s *side, e *model.Element) string {
 				continue
 			}
 			if p.Script {
-				v = module.Canonical(v, c.fold)
+				v = c.script(e, p.Name, v)
 			}
 			out = append(out, p.Name+"="+v)
 		}

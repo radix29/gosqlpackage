@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 (`dac/compare`) the same day. Next: W27. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) the same day. Next: W28. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -299,9 +299,8 @@ options ignore; the server's normal form, from a `#temp` table; else a change,
 marked `Uncertain` when only an expression's text differs.
 
 The `#temp` step is what makes project-built packages usable. It writes only to
-tempdb. It cannot call user functions, so those names are replaced by a
-placeholder built-in of the same shape and put back afterwards (W27 must prove
-this). Offline, or where that fails, the change is reported as uncertain rather
+tempdb. It cannot call user functions, so a column of the type that the function
+gives stands in for each call, and the call is put back afterwards. Offline, or where that fails, the change is reported as uncertain rather
 than hidden. Publish applies it, and lists it, since skipping could leave a real
 change out.
 
@@ -493,8 +492,11 @@ TUI dialogs and are gone; the numbers are not reused.)
   modules (`module.Same`). Any element is compared, by the defaults of the views of `dac/model`. Which option hides what was asked of
   sqlpackage, for each property and type of element of the corpus taken out of a package and for 140 pairs of small models
   (`dac/compare/testdata`); the offline tests compare with that, and name where we differ on purpose. `TestLiveExtract` finds our packages
-  equal to Microsoft's. `Options.Normalize` comes with W27, and a rename as a change with the rename log (W35).
-- **W27 (M)** Server normaliser, with user functions and alias types.
+  equal to Microsoft's. A rename as a change comes with the rename log (W35).
+- **W27 (M)** Done. `Options.Normalize` (`dac/compare/normal.go`, `trial.go`): the expressions of a table that has others in the two models go
+  to the server, 100 in a batch, each on a `#temp` table of its own; 500 take about 1 s. Alias types are replaced by what is under them, calls of
+  functions and sequences by columns. What the server tells apart is no longer `Uncertain`; what it does not take is, with its message.
+  `TestLiveNormal` compares with what it makes of the same text in a database, and `TestLiveNormalProjects` packages of projects with databases made of them.
 - **W28 (S)** `/Action:Compare`, text and JSON.
 
 *Usable:* compare any two of package and database; the base of Schema Compare.

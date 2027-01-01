@@ -116,7 +116,7 @@ the number of readers, not by the database.
 
 `dac/internal/module` reads the head of a module's text (`module.Parse`): what the catalog
 does not have, and where the head, the body and the foot of a package begin. `module.Names`
-lists the names in a body.
+lists the names in a body, and `module.Calls` the calls in an expression.
 
 `dac/internal/catalog` reads a live database into a `model.Model` (`catalog.Read`), one query
 for each kind of thing, all on one session: all but Service Broker so far, written as
@@ -128,10 +128,11 @@ The other options leave out what the properties of Extract do.
 `catalog.MissingColumns` finds the modules that name a column that is not there: the server binds them all. `catalog.UnreadableTables` finds
 the tables with a disabled clustered index.
 
-`compare.Compare(ctx, source, target, options)` (`dac/compare`) lists the differences of two models, without a server: a `Create`, `Drop` or `Alter` for each
+`compare.Compare(ctx, source, target, options)` (`dac/compare`) lists the differences of two models, without a server if need be: a `Create`, `Drop` or `Alter` for each
 object, and for the last each property with both values. `match.go` pairs the objects, constraints that the server named by their table and contents; `element.go`
 compares elements of any type by name of property, so that a new one needs no code; `options.go` has the tables of what an `Ignore…` option hides and of what is derived.
-A `Change` whose expressions alone differ is `Uncertain`. What to do about a change is for the planner.
+A `Change` whose expressions alone differ is `Uncertain`, unless `Options.Normalize` has a server to ask: `normal.go` chooses what to ask and `trial.go`
+writes the `#temp` table for one expression. The expressions come from packages that may be untrusted: `module.Calls` refuses one that could end before its closing parenthesis. What to do about a change is for the planner.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

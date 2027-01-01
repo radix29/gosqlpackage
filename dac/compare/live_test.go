@@ -2,7 +2,7 @@
 
 // What sqlpackage ignores under which option. It needs the tool and no server:
 //
-//	go test -tags livedb ./dac/compare -run TestLive -timeout 60m
+//	go test -tags livedb ./dac/compare -run 'TestLive(Options|Cases)' -timeout 60m
 //
 // -update-options writes testdata anew, which takes three times as long; with -run for some
 // of the cases, their lines only.

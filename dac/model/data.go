@@ -69,32 +69,39 @@ func (x *Index) DataColumns(table *Element) ([]DataColumn, error) {
 // dataColumn is the type of a column. That of an alias type is the type under
 // it; whether NULL is allowed is the column's own.
 func (x *Index) dataColumn(t DataType) (DataColumn, error) {
+	t, err := x.BaseType(t)
 	d := DataColumn{Length: t.Length, IsMax: t.IsMax, Precision: t.Precision, Scale: t.Scale}
-	ref := t.Type
-	if ref.External == "" {
-		var alias *Element
-		for _, e := range x.Find(ref) { // a table can have the same name
-			if e.Type == "SqlUserDefinedDataType" {
-				alias = e
-			}
-		}
-		if alias == nil {
-			return d, fmt.Errorf("%w: %s is not an alias type", ErrFormat, ref)
-		}
-		a, err := View[AliasType](alias)
-		if err != nil {
-			return d, err
-		}
-		d = DataColumn{Length: a.Length, IsMax: a.IsMax, Precision: a.Precision, Scale: a.Scale}
-		ref = a.Type
+	if err != nil {
+		return d, err
 	}
-	if ref.External != "BuiltIns" {
-		return d, errors.New("its type " + ref.String() + " is not one of the server")
-	}
-	name, err := SplitName(ref.Name)
+	name, err := SplitName(t.Type.Name)
 	if err != nil {
 		return d, err
 	}
 	d.Type = strings.ToLower(name[len(name)-1])
 	return d, nil
+}
+
+// BaseType is the type of the server that t is: t itself, or what is under an alias type.
+func (x *Index) BaseType(t DataType) (DataType, error) {
+	if t.Type.External == "" {
+		var alias *Element
+		for _, e := range x.Find(t.Type) { // a table can have the same name
+			if e.Type == "SqlUserDefinedDataType" {
+				alias = e
+			}
+		}
+		if alias == nil {
+			return t, fmt.Errorf("%w: %s is not an alias type", ErrFormat, t.Type)
+		}
+		a, err := View[AliasType](alias)
+		if err != nil {
+			return t, err
+		}
+		t = DataType{Type: a.Type, Length: a.Length, IsMax: a.IsMax, Precision: a.Precision, Scale: a.Scale}
+	}
+	if t.Type.External != "BuiltIns" {
+		return t, errors.New("its type " + t.Type.String() + " is not one of the server")
+	}
+	return t, nil
 }

@@ -48,6 +48,11 @@ type Options struct {
 	// CompareUsingTargetCollation decides by the target's collation, not the source's,
 	// whether names that differ in their case are the same.
 	CompareUsingTargetCollation bool
+
+	// Normalize, unless nil, is a server that is asked how it would write the expressions that
+	// differ, as it keeps BETWEEN as two comparisons: see [Normalizer]. Without it, or where the
+	// server does not take an expression, such a change is Uncertain.
+	Normalize Normalizer
 }
 
 // DefaultOptions are the defaults of Microsoft's Publish and Script.

@@ -103,7 +103,7 @@ back the state that they were created in, identities, the `AfterRows` batches.
 
 `dac.Extract(ctx, db, w, options)` (`dac/extract.go`) reads the catalog, refuses what the package cannot have
 (the same `UnsupportedError`) or, with `Verify`, names that stand for nothing (`UnresolvedError`), and then writes: `w` gets
-nothing before. `dac.Unpack` (`dac/unpack.go`) writes the parts of a package and a script of `ddl` into a folder, through an `os.Root`.
+nothing before. `dac/verify.go` has that check, and the one of Export (`NotExportableError`). `dac.Unpack` (`dac/unpack.go`) writes the parts of a package and a script of `ddl` into a folder, through an `os.Root`.
 
 `dac/internal/module` reads the head of a module's text (`module.Parse`): what the catalog
 does not have, and where the head, the body and the foot of a package begin. `module.Names`
@@ -116,6 +116,7 @@ then the numbers that tell elements of one name apart (`number.go`).
 What a package of ours cannot have is found by `searches` (`inventory.go`) or on the way, and refused or left out with all
 that needs it (`refused.go`): `Options.AllowUnsupportedObjects`.
 The other options leave out what the properties of Extract do.
+`catalog.MissingColumns` finds the modules that name a column that is not there: the server binds them all.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

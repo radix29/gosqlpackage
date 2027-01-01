@@ -123,3 +123,10 @@ CREATE PROCEDURE dbo.PQuoted AS SELECT "unused" AS a, Id FROM dbo.T;
 GO
 SET QUOTED_IDENTIFIER ON;
 GO
+-- Objects of the server with a database, which sys.sql_expression_dependencies does not have.
+CREATE PROCEDURE dbo.PServer AS EXEC master..xp_cmdshell 'x'; EXEC msdb.sys.sp_executesql N'x'; SELECT d.name FROM dbo.T AS z, master.sys.databases d; SELECT master.dbo.fn_varbintohexstr(0x01) AS h;
+SELECT 1 FROM master.INFORMATION_SCHEMA.TABLES; SELECT 1 FROM master..sysdatabases; SELECT 1 FROM tempdb.sys.objects; SELECT 1 FROM tempdb..sysobjects; INSERT tempdb..#x SELECT 1; SELECT 1 FROM master.sys.dm_exec_sql_text(0x);
+SELECT y.Name, n.c.value('.', 'int') AS v FROM dbo.T AS y CROSS APPLY y.x.nodes('/a') n (c);
+GO
+CREATE VIEW dbo.VServer AS SELECT d.name FROM master..sysdatabases d JOIN msdb..sysjobs j ON j.name = d.name;
+GO

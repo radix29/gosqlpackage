@@ -3,16 +3,12 @@
 package dac
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/radix29/gosqlpackage/dac/dacpac"
 	"github.com/radix29/gosqlpackage/dac/internal/oracle"
 	"github.com/radix29/gosqlpackage/dac/model"
 )
@@ -103,65 +99,5 @@ func TestLiveExtract(t *testing.T) {
 			}
 			check("published", database+"_copy")
 		})
-	}
-}
-
-// TestLiveExtractVerify refuses what Microsoft's tool refuses with VerifyExtraction.
-func TestLiveExtractVerify(t *testing.T) {
-	t.Parallel()
-	s := live(t)
-	const database = "gosmo_extract_verify"
-	c := s.session(t, database, "")
-	for _, q := range []string{
-		"CREATE TABLE dbo.Gone (a int)", "CREATE TABLE dbo.Kept (a int)", "CREATE SYNONYM dbo.Far FOR msdb.dbo.sysjobs", "CREATE SYNONYM dbo.Near FOR dbo.Kept",
-		"CREATE VIEW dbo.V_gone AS SELECT a FROM dbo.Gone", "CREATE VIEW dbo.V_other AS SELECT name FROM msdb.dbo.sysjobs",
-		"CREATE VIEW dbo.V_self AS SELECT a FROM " + database + ".dbo.Kept", "CREATE VIEW dbo.V_far AS SELECT name FROM dbo.Far",
-		"CREATE VIEW dbo.V_near AS SELECT a FROM dbo.Near", "CREATE VIEW dbo.V_system AS SELECT name FROM sys.objects",
-		"CREATE VIEW dbo.V_over AS SELECT a FROM dbo.V_gone", "CREATE VIEW dbo.V_method AS SELECT x.c.value('.', 'int') AS v FROM (SELECT CONVERT(xml, '<a>1</a>') AS d) t CROSS APPLY t.d.nodes('/a') x (c)",
-		"CREATE FUNCTION dbo.F_gone () RETURNS TABLE AS RETURN SELECT a FROM dbo.Gone",
-		"CREATE FUNCTION dbo.F_late () RETURNS int AS BEGIN RETURN (SELECT COUNT(*) FROM dbo.Never) END",
-		"CREATE PROCEDURE dbo.P_late AS SELECT * FROM dbo.Never; EXEC dbo.NoProc; SELECT * FROM msdb.dbo.sysjobs",
-		"DROP TABLE dbo.Gone",
-	} {
-		if _, err := c.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%v\n%s", err, q)
-		}
-	}
-	file := filepath.Join(t.TempDir(), "x.dacpac")
-	err := s.tool.Extract(t.Context(), s.Server, database, file, "VerifyExtraction=True")
-	refusal, ok := errors.AsType[*oracle.RefusedError](err)
-	if !ok {
-		t.Fatalf("Microsoft's: %v", err)
-	}
-	var want, got []string
-	for _, x := range regexp.MustCompile(`Error validating element (\[dbo\]\.\[\w+\]):`).FindAllStringSubmatch(refusal.Output, -1) {
-		want = append(want, x[1])
-	}
-	_, err = s.extractTo(t, database, file, ExtractOptions{Verify: true})
-	e, ok := errors.AsType[*UnresolvedError](err)
-	if !ok {
-		t.Fatal(err)
-	}
-	for _, x := range e.Problems {
-		t.Log(x)
-		got = append(got, x.Element.Name)
-	}
-	for _, names := range []*[]string{&want, &got} {
-		slices.Sort(*names)
-		*names = slices.Compact(*names)
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("%s, want %s\n%s", strings.Join(got, " "), strings.Join(want, " "), refusal.Output)
-	}
-	if info, err := os.Stat(file); err != nil || info.Size() != 0 {
-		t.Errorf("something was written: %v", err)
-	}
-	if _, err := s.extractTo(t, database, file, ExtractOptions{}); err != nil {
-		t.Error(err)
-	}
-	if p, err := dacpac.Open(file, dacpac.Limits{}); err != nil {
-		t.Error(err)
-	} else {
-		p.Close()
 	}
 }

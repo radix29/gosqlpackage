@@ -26,7 +26,7 @@ planned features are in `docs/plan.md`, its open questions there too.
   damage (`model.ErrFormat`) rather than `ddl.ErrUnsupported`: the file has unresolved
   internal names (`docs/format.md` § Details that will bite), which `model.View` does
   not take. They map to `$node_id`, `$edge_id`, `$from_id` and `$to_id`. Seen in
-  extracted dacpacs; Export refuses such a unique constraint, a statistic was not tried.
+  extracted dacpacs; Export refuses both.
 
 - An extended property on a constraint without a name of its own is refused: the file has
   the source's made-up name, and the new one has to be looked up by table and content.

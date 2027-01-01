@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/radix29/gosqlpackage/dac/internal/module"
 	"github.com/radix29/gosqlpackage/dac/model"
@@ -223,6 +224,13 @@ func (r *reader) bodyDependencies(m *sqlModule) error {
 			s.sources = append(s.sources, &source{object: o, schema: d.schema, name: d.name})
 		}
 	}
+	for _, n := range names {
+		if d, ok := r.ofOtherDatabase(n); ok {
+			if n, ok := r.unresolved(m, d, names); ok {
+				to.add(n)
+			}
+		}
+	}
 	if m.parentID != 0 {
 		if o := r.objects[m.parentID]; o != nil {
 			s.sources = append(s.sources, &source{object: o, aliases: []string{"inserted", "deleted"}})
@@ -265,6 +273,25 @@ func (r *reader) isNamed(name string, names []module.NameUse) bool {
 	return slices.ContainsFunc(names, func(n module.NameUse) bool { return r.same(n.Parts[len(n.Parts)-1], name) })
 }
 
+// ofOtherDatabase tells whether a text names an object of the server with a database, this one
+// included, such as master..xp_cmdshell or msdb.sys.objects: sys.sql_expression_dependencies leaves these out. Their schemas
+// tell them from a column with its table.
+func (r *reader) ofOtherDatabase(n module.NameUse) (dependency, bool) {
+	count := len(n.Parts)
+	if count != 3 && count != 4 || strings.HasPrefix(n.Parts[count-1], "#") { // in tempdb..#t the database is ignored
+		return dependency{}, false
+	}
+	schema := n.Parts[count-2]
+	if schema != "" && !slices.ContainsFunc([]string{"dbo", "sys", "INFORMATION_SCHEMA"}, func(s string) bool { return r.same(s, schema) }) {
+		return dependency{}, false
+	}
+	d := dependency{database: n.Parts[count-3], schema: schema, name: n.Parts[count-1]}
+	if count == 4 {
+		d.server = n.Parts[0]
+	}
+	return d, true
+}
+
 // unresolved is an entry for a name that nothing here has: a missing object, or one of
 // another database.
 func (r *reader) unresolved(m *sqlModule, d dependency, names []module.NameUse) (model.Entry, bool) {
@@ -300,7 +327,13 @@ func (r *reader) unresolved(m *sqlModule, d dependency, names []module.NameUse) 
 		break
 	}
 	schemas := []string{d.schema}
-	if d.schema == "" && d.database == "" { // db..x has the schema [], as Extract writes it
+	switch {
+	case d.schema != "":
+	case d.database != "":
+		if kind != "SqlSubroutine" { // EXEC db..x has the schema [], as Extract writes it
+			schemas = []string{"dbo"}
+		}
+	default:
 		schemas = []string{"dbo"}
 		if m.schema != "" && m.schema != "dbo" {
 			schemas = append(schemas, m.schema)

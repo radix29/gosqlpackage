@@ -112,8 +112,12 @@ func (t *Tool) Extract(ctx context.Context, s Server, database, file string, pro
 }
 
 // Export writes database to file as a bacpac.
-func (t *Tool) Export(ctx context.Context, s Server, database, file string) error {
-	return t.run(ctx, "Export", append(s.source(ctx, database), "/TargetFile:"+file, "/OverwriteFiles:True")...)
+func (t *Tool) Export(ctx context.Context, s Server, database, file string, properties ...string) error {
+	args := append(s.source(ctx, database), "/TargetFile:"+file, "/OverwriteFiles:True")
+	for _, p := range properties {
+		args = append(args, "/p:"+p)
+	}
+	return t.run(ctx, "Export", args...)
 }
 
 // Import creates database from a bacpac.

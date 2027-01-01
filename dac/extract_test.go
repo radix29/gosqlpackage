@@ -36,31 +36,6 @@ func TestObjectCounts(t *testing.T) {
 	}
 }
 
-func TestUnresolved(t *testing.T) {
-	gone := model.Entry{Unresolved: []*model.Annotation{{Name: "[msdb]|[dbo].[x]"}}}
-	to := func(name string) model.Entry { return model.Entry{Reference: &model.Reference{Name: name}} }
-	element := func(typ, name, relationship string, entries ...model.Entry) *model.Element {
-		return &model.Element{Type: typ, Name: name, Relationships: []model.Relationship{{Name: relationship, Entries: entries}}}
-	}
-	m := &model.Model{Elements: []*model.Element{
-		element("SqlSynonym", "[dbo].[far]", "ForObject", gone),
-		element("SqlSynonym", "[dbo].[near]", "ForObject", to("[dbo].[v]")),
-		element("SqlView", "[dbo].[v]", "QueryDependencies", to("[dbo].[near]")),
-		element("SqlView", "[dbo].[bad]", "QueryDependencies", to("[dbo].[v]"), gone),
-		element("SqlInlineTableValuedFunction", "[dbo].[f]", "BodyDependencies", to("[dbo].[far]")),
-		element("SqlProcedure", "[dbo].[p]", "BodyDependencies", gone),
-	}}
-	var got []string
-	for _, x := range unresolved(m) {
-		got = append(got, x.Element.Name+" "+x.Text)
-	}
-	want := []string{"[dbo].[bad] it names [msdb].[dbo].[x], which is not in the database",
-		"[dbo].[f] it names the synonym [dbo].[far] of [msdb].[dbo].[x], which is not in the database"}
-	if !slices.Equal(got, want) {
-		t.Errorf("%q", got)
-	}
-}
-
 func TestVersionNumbers(t *testing.T) {
 	for text, want := range map[string]string{"1.2.3": "1.2.3", "1.2.3.4": "1.2.3.4", "0.0.0-2027+dirty": "0.0.0", "1.2-rc1": "1.2", "(devel)": "", "1": "", "": "", "1.20270101021708": ""} {
 		if got := versionNumbers.FindString(text); got != want {

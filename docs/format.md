@@ -333,13 +333,14 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   whose meaning is not known. `Script` does without. In a schema other than `dbo`, a name without one
   has two annotations, `[dbo].[x]` and `[s].[x]`. Procedures and views in `sys` are unresolved as well.
 - **A name with a database is unresolved, `[db]|[dbo].[T]`, also if it is this database.** `db..x` of an
-  `EXEC` is `[db]|[].[x]`, of a synonym `[db]|[dbo].[x]`.
+  `EXEC` is `[db]|[].[x]`, of all else `[db]|[dbo].[x]`.
 - `$PARTITION.pf` is not there, though `pf` has to exist first. We write it. Nor is a parameter in
   `FOR SYSTEM_TIME AS OF @at`.
 - The check and default constraints of a table type have none.
 
 `sys.sql_expression_dependencies`: [O]
 
+- **No system object with a database**: `master..xp_cmdshell`, `msdb.sys.objects`. Extract has them, we take them from the text.
 - Columns only if `is_schema_bound_reference`, which every expression of a table is.
 - An `EXEC` without a schema has no `referenced_id` even if the procedure is there. `x.value(…)`, a method
   of a column, looks like a missing function, with `is_ambiguous`. `inserted` and `deleted` are
@@ -440,10 +441,26 @@ Attributes of supported objects travel too, and are easy to miss:
 
 ### What Export refuses
 
-Export validates and fails (exit 1) where Extract does not: a view on a dropped
-table or a missing column (SQL71501), a three-part name to another database,
-`msdb` included (SQL71562). [O] Objects are limited to Azure SQL Database's
-surface area. [D]
+Export validates and fails (exit 1) where Extract does not. With `VerifyExtraction=True`, its default: [O]
+
+- a view or an inline function that names a missing object or column (SQL71501), or a synonym for something that is not there;
+- **a name of another database in any module or synonym** (SQL71561, SQL71562), of this one by its name too, and of a system object
+  such as `master..xp_cmdshell`; not one in `tempdb`, but for a view over a synonym for it. Missing objects and columns in
+  procedures, scalar and multi-statement functions and triggers are taken;
+- a user whose login is gone, an encrypted module (SQL71564);
+- a unique constraint or a statistic on a graph pseudocolumn. Our package names the pseudocolumn, and Microsoft's Publish creates the
+  constraint, so we take that one.
+
+And whatever `VerifyExtraction` is, for Azure SQL Database does not have it: [O]
+
+- Service Broker but for routes, event notifications, certificates and keys, signatures, search property lists, FileTables (SQL71626), FILESTREAM;
+- a Windows user or login, a procedure `FOR REPLICATION` (SQL71627), `CONNECT` for `guest` (SQL71624; every other permission is taken),
+  an extended property of a security policy (SQL70539; those of all else are taken);
+- a trigger for one of 22 events of a database (SQL46010), of libraries, languages, streams, classifications and keys most
+  (`eventsNotInBacpac` in `dac/verify.go`).
+
+Filegroups, application roles, selective XML indexes, rules and defaults are taken. An index that includes a graph pseudocolumn
+ends Export with "Object reference not set to an instance of an object". A disabled clustered index fails it at the rows. [O]
 
 ## Row data (`.BCP`)
 
@@ -663,9 +680,11 @@ Seen with 170.4.83.3; its help is wrong or silent on most of it. [O]
 - The properties of Extract: `IgnorePermissions` is True by default. `IgnoreUserLoginMappings=True` gives the users of logins `IsWithoutLogin`, and
   the logins are still there. `ExtractReferencedServerScopedElements=False` leaves the logins out, and the users name them as unresolved.
   With `IgnoreExtendedProperties=True` a constraint without a name of its own still gets its name from having a property.
-- `VerifyExtraction=True` fails for a view or an inline function that names a missing object or column (SQL71501), or another database, be it
-  by the name of this one or through a synonym (SQL71561, SQL71501), and for an encrypted module (SQL71564). It takes the same in procedures,
-  scalar and multi-statement functions, triggers, synonyms and default schemas.
+- `VerifyExtraction=True` of Extract fails for a view or an inline function that names a missing object (SQL71501), or another database, be it
+  by the name of this one, `tempdb`, or through a synonym (SQL71561, SQL71501); **for a missing column in any module**, a procedure and a trigger
+  too; for a user whose login is gone and an encrypted module (SQL71564). It takes missing objects and other databases in
+  procedures, scalar and multi-statement functions, triggers, and synonyms, and default schemas that are not there. That of Export is another
+  (§ What Export refuses).
 - Extract wants a file `.dacpac` (in any case) in a folder that is there, and a `DacMajorVersion` of 0 or more. The name in the package is the
   database's as the command line has it.
 - `TableRowCountTotalTag` of `Origin.xml` is also in a DACPAC without data, so it is

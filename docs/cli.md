@@ -78,7 +78,7 @@ the schema of a database, without rows (`/p:ExtractAllTableData=` and `/p:TableD
 - `/p:IgnoreUserLoginMappings=True` makes each user of a login one without; the logins stay.
   `/p:ExtractReferencedServerScopedElements=False` leaves those out.
 - `/p:VerifyExtraction=True` refuses a database with a view or an inline function that names an object that is missing or in
-  another database: `BLOCKED` (7), with the set `unresolved`. It does not see a missing column yet, as Microsoft's does (W19).
+  another database, with a module of any kind that names a missing column, or with a user whose login is gone: `BLOCKED` (7), with the set `unresolved`.
 - `/p:DacApplicationName=` (the name of the database), `/p:DacApplicationDescription=`, `/p:DacMajorVersion=` (1),
   `/p:DacMinorVersion=` (0), `/p:CompressionOption=`.
 - `/p:CommandTimeout=` is for each query. `/MaxParallelism:`, `/p:LongRunningCommandTimeout=` and `/p:TempDirectoryForTableData=`

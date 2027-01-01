@@ -7,8 +7,8 @@ and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cl
 W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same day, and with them
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
-`dac/unpack.go`) 2027-01-01, and with them phase 3.
-Next: W19. Facts it rests on: `docs/format.md`.
+`dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`) the same day.
+Next: W20. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -444,21 +444,23 @@ equal those of the source, on all three versions, for the corpus's `empty`, `nam
 - **W18 (M)** Done. `Extract` (`dac/extract.go`) and its properties, `VerifyExtraction` and `OverwriteFiles`
   included, table data excepted. With `/SourceFile:` it unpacks a DACPAC into the
   folder `/TargetFile:` names (`dac/unpack.go`): its parts and `model.sql`; no property applies.
-  `TestLiveExtract` has Script compare and Publish create. `VerifyExtraction` checks views and inline functions for
-  objects that are missing or of another database, as Microsoft's does, but for a missing column: W19.
+  `TestLiveExtract` has Script compare and Publish create. `VerifyExtraction`: W19.
 
 *Usable:* `/Action:Extract`. *Done when* the strict oracle finds no difference
 between our dacpac and its source, and MS publishes it to an empty database.
 
 ### Phase 4: Export
 
-- **W19 (M)** Validation: unresolved references (W15 writes objects that are not there, but does not
-  know of a missing column), cross-database names, types a
-  bacpac cannot hold; `VerifyExtraction`.
-- **W20 (S)** Row SELECT per table, in model column order, with casts, measured.
+- **W19 (M)** Done. Validation (`dac/verify.go`): unresolved references, missing columns (`catalog.MissingColumns`: the
+  server's binder finds them), cross-database names, what a bacpac cannot hold; `VerifyExtraction` of Extract. Export calls
+  `checkExport`, which finds what Microsoft's refuses, with its `VerifyExtraction` and without
+  (`docs/format.md` § What Export refuses); `TestLiveExportCheck` compares the two.
+- **W20 (S)** Row SELECT per table, in model column order, with casts, measured. A table whose clustered index is disabled
+  cannot be read, and Microsoft's Export fails at its rows: say so before the file is begun.
 - **W21 (L)** Parallel readers, part cutting, compression, single writer; memory
   measured.
-- **W22 (S)** `Export`; `ExtractAllTableData` and `TableData` for Extract.
+- **W22 (S)** `Export`, with `checkExport` and a set of its problems, which `AllowUnsupportedObjects` has to take a stand on;
+  `ExtractAllTableData` and `TableData` for Extract.
 
 *Usable:* `/Action:Export`; a full move between servers. *Done when* MS imports
 our bacpac and rows and schema match.

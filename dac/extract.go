@@ -41,7 +41,8 @@ type ExtractOptions struct {
 	// logins of the users, which name them still.
 	IgnoreLogins, IgnoreServerObjects bool
 	// Verify refuses a database with a view or an inline function that names an object that is
-	// not there, or in another database.
+	// not there, or in another database; with a module that names a column that is not there; and with
+	// a user whose login is gone.
 	Verify bool
 
 	// Compression is that of the package.
@@ -77,13 +78,6 @@ type ExtractResult struct {
 	Lost []ddl.Refused
 }
 
-// UnresolvedError is that [ExtractOptions.Verify] found names that stand for nothing in the database.
-type UnresolvedError struct{ Problems []model.Problem }
-
-func (e *UnresolvedError) Error() string {
-	return fmt.Sprintf("%d names in the database stand for nothing in it, the first in %s", len(e.Problems), e.Problems[0])
-}
-
 // Extract writes the schema of db to w as a DACPAC.
 //
 // What the package cannot have in full is refused with an [UnsupportedError], and by
@@ -117,7 +111,11 @@ func extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOpti
 		return nil, err
 	}
 	if o.Verify {
-		if problems := unresolved(m); len(problems) > 0 {
+		columns, err := catalog.MissingColumns(ctx, db, o.CommandTimeout)
+		if err != nil {
+			return nil, err
+		}
+		if problems := unresolved(m, columns); len(problems) > 0 {
 			return nil, &UnresolvedError{problems}
 		}
 	}
@@ -212,46 +210,6 @@ func objectCounts(m *model.Model) []dacpac.ObjectCount {
 		out = append(out, dacpac.ObjectCount{Type: typ, Count: counts[typ]})
 	}
 	return out
-}
-
-// unresolved finds the views and inline functions that name what is not there. Microsoft's
-// tool takes the same in anything that the server binds only when it runs, such as a procedure.
-func unresolved(m *model.Model) []model.Problem {
-	x := m.Index()
-	var out []model.Problem
-	for _, e := range m.Elements {
-		if e.Type != "SqlView" && e.Type != "SqlInlineTableValuedFunction" {
-			continue
-		}
-		for _, r := range e.Relationships {
-			if r.Name != "QueryDependencies" && r.Name != "BodyDependencies" {
-				continue
-			}
-			for _, n := range r.Entries {
-				if len(n.Unresolved) > 0 {
-					out = append(out, model.Problem{Element: e, Text: "it names " + nameSought(n) + ", which is not in the database"})
-				}
-				if n.Reference == nil || n.Reference.External != "" {
-					continue
-				}
-				for _, to := range x.Find(*n.Reference) {
-					if to.Type != "SqlSynonym" {
-						continue
-					}
-					if target := to.Relationship("ForObject"); len(target) == 1 && len(target[0].Unresolved) > 0 {
-						out = append(out, model.Problem{Element: e, Text: "it names the synonym " + to.Name + " of " + nameSought(target[0]) + ", which is not in the database"})
-					}
-				}
-			}
-		}
-	}
-	return out
-}
-
-// nameSought is the name behind an entry that stands for nothing. One of another database has
-// it before a bar.
-func nameSought(n model.Entry) string {
-	return strings.ReplaceAll(n.Unresolved[0].Name, "]|[", "].[")
 }
 
 // newGUID is a random one.

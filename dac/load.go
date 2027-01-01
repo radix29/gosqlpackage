@@ -102,11 +102,18 @@ func newTableLoader(ctx context.Context, db *gosmo.Database, x *model.Index, tab
 		}
 	}
 	if l.stage != nil {
+		l.stage.inMemory = isInMemory(table)
 		if err := db.InSession(ctx, l.stage.prepare); err != nil {
 			return fail(err)
 		}
 	}
 	return l, nil
+}
+
+// isInMemory tells of a memory-optimized table.
+func isInMemory(table *model.Element) bool {
+	p := table.Property("IsMemoryOptimized")
+	return p != nil && p.Value == "True"
 }
 
 // finish puts the table back as it was before newTableLoader, once nothing is loading.

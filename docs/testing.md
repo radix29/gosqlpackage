@@ -38,6 +38,7 @@ Commands: `CLAUDE.md` § Build & verify.
   value with Microsoft's Export.
 - A change to `dac/export_parts.go` runs `TestLiveWriteRows` of `./dac`, on every version: it compares the files with Microsoft's Export, and
   has its Import take them.
+- A change to what is done for memory-optimized tables runs the `TestLiveMemory` tests of `./dac`, on every version.
 - A change to `dac/export.go` or to `contents` runs the `TestLiveExport`, `TestLiveTableData` and `TestLiveMasked` tests of `./dac`, on every version.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.

@@ -34,6 +34,12 @@ func TestImportRefuses(t *testing.T) {
 		p, _ := openPackage(t, "testdata/packages/17/"+name+".bacpac")
 		return p
 	}
+	_, refused := openPackage(t, "testdata/packages/17/memory.bacpac") // an index that the server would not take, so neither its table
+	for _, e := range refused.Elements {
+		if e.Name == "[dbo].[Mem].[ix_a]" {
+			e.Properties = append(e.Properties, model.Property{Name: "FillFactor", Value: "50"})
+		}
+	}
 	for _, c := range []struct {
 		name string
 		p    *dacpac.Package
@@ -42,7 +48,7 @@ func TestImportRefuses(t *testing.T) {
 		want error
 		says string
 	}{
-		{"unsupported", full("memory"), ImportOptions{}, nil, nil, "cannot be created"},
+		{"unsupported", full("memory"), ImportOptions{Model: refused}, nil, nil, "cannot be created"},
 		{"wrong checksum", changedModel(t, "testdata/packages/17/empty.bacpac"), ImportOptions{}, nil, dacpac.ErrChecksum, ""},
 		{"rows of no table", full("types"), ImportOptions{Model: func() *model.Model { _, m := openPackage(t, "testdata/packages/17/empty.bacpac"); return m }()}, nil, dacpac.ErrFormat, "no table for the rows"},
 		{"unknown schema version", full("empty"), ImportOptions{AllowUnsupportedObjects: true, Model: &model.Model{SchemaVersion: "9.9", Provider: "Microsoft.Data.Tools.Schema.Sql.Sql160DatabaseSchemaProvider"}}, nil, nil, "schema version"},
@@ -63,7 +69,7 @@ func TestImportRefuses(t *testing.T) {
 	}
 	// All of it is listed, and nothing else: a full-text index has the name of its table. Without full-text search there are
 	// its six indexes, and the three modules that search one; the procedure that reads one of these is none of them.
-	for name, n := range map[string]int{"memory": 9, "fulltext": 9} {
+	for name, n := range map[string]int{"fulltext": 9} {
 		_, err := Import(t.Context(), fullTextServer(t, false).Server(), full(name), "d", ImportOptions{})
 		if e, ok := errors.AsType[*UnsupportedError](err); !ok || len(e.Refused) != n {
 			t.Errorf("%s: want %d: %v", name, n, err)

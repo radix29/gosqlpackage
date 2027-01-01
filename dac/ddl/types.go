@@ -2,6 +2,7 @@ package ddl
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/radix29/gosqlpackage/dac/model"
@@ -108,9 +109,6 @@ func nullable(is bool) string {
 
 // tableType writes the constraints with the columns: a type cannot be altered.
 func (b *builder) tableType(t model.TableType) {
-	if t.IsMemoryOptimized {
-		b.unsupported("a memory-optimized table type")
-	}
 	var parts []string
 	var scripts []model.Script
 	defaults := map[string]model.Script{} // by column
@@ -124,11 +122,11 @@ func (b *builder) tableType(t model.TableType) {
 			}
 		case "SqlTableTypePrimaryKeyConstraint":
 			if k, ok := view[model.TableTypePrimaryKey](b, e); ok {
-				constraints = append(constraints, b.typeKey("PRIMARY KEY", k.IsClustered, k.DoIgnoreDuplicateKey, k.ColumnSpecifications))
+				constraints = append(constraints, b.typeKey("PRIMARY KEY", k.IsClustered, k.DoIgnoreDuplicateKey, k.IsHash, k.BucketCount, k.ColumnSpecifications))
 			}
 		case "SqlTableTypeUniqueConstraint":
 			if k, ok := view[model.TableTypeUnique](b, e); ok {
-				constraints = append(constraints, b.typeKey("UNIQUE", k.IsClustered, k.DoIgnoreDuplicateKey, k.ColumnSpecifications))
+				constraints = append(constraints, b.typeKey("UNIQUE", k.IsClustered, k.DoIgnoreDuplicateKey, k.IsHash, k.BucketCount, k.ColumnSpecifications))
 			}
 		case "SqlTableTypeCheckConstraint":
 			if c, ok := view[model.TableTypeCheck](b, e); ok {
@@ -171,17 +169,35 @@ func (b *builder) tableType(t model.TableType) {
 		b.invalid("a default for %s, which is not one of its columns", column)
 	}
 	parts = append(parts, constraints...)
-	for _, x := range t.Indexes {
+	indexes := t.Indexes
+	if t.IsMemoryOptimized {
+		// The server numbers them from the last one on, and Extract goes by the number.
+		indexes = slices.Clone(indexes)
+		slices.Reverse(indexes)
+	}
+	for _, x := range indexes {
 		unique := ""
 		if x.IsUnique {
 			unique = " UNIQUE"
 		}
-		parts = append(parts, "INDEX "+b.quotedLast(x.Name)+unique+" ("+b.keyColumns(x.ColumnSpecifications)+")")
+		key := "(" + b.keyColumns(x.ColumnSpecifications) + ")"
+		if x.IsHash || x.BucketCount != 0 {
+			key = b.hashed(x.IsHash, x.BucketCount, x.ColumnSpecifications)
+		}
+		parts = append(parts, "INDEX "+b.quotedLast(x.Name)+unique+" "+key)
 	}
-	b.add("CREATE TYPE "+b.name(t.Name, 2)+" AS TABLE (\n\t"+strings.Join(parts, ",\n\t")+"\n);", scripts...)
+	var options []string
+	if t.IsMemoryOptimized {
+		options = append(options, "MEMORY_OPTIMIZED = ON")
+	}
+	b.add("CREATE TYPE "+b.name(t.Name, 2)+" AS TABLE (\n\t"+strings.Join(parts, ",\n\t")+"\n)"+with(options)+";", scripts...)
 }
 
-func (b *builder) typeKey(kind string, isClustered, ignoreDuplicates bool, cols []model.IndexedColumn) string {
+func (b *builder) typeKey(kind string, isClustered, ignoreDuplicates, isHash bool, buckets int, cols []model.IndexedColumn) string {
+	if isHash || buckets != 0 {
+		b.refuse(isClustered || ignoreDuplicates, "a hash index with options of another")
+		return kind + " " + b.hashed(isHash, buckets, cols)
+	}
 	s := kind + " " + clustered(isClustered) + " (" + b.keyColumns(cols) + ")"
 	if ignoreDuplicates {
 		s += " WITH (IGNORE_DUP_KEY = ON)"

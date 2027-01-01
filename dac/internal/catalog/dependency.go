@@ -213,6 +213,9 @@ func (r *reader) bodyDependencies(m *sqlModule) error {
 		if d.class != ofObject && !r.isNamed(d.name, names) {
 			continue // in the head: the type of a parameter
 		}
+		if d.id == m.parentID && m.parentID != 0 && d.column == 0 && !r.isNamed(d.name, names) {
+			continue // the table of a native trigger, which is bound to its schema
+		}
 		if err := r.addBound(&to, d); err != nil {
 			return err
 		}

@@ -83,12 +83,13 @@ for {
 version of SQL Server: the options of the database, logins, users, roles, permissions,
 extended properties, schemas, types, tables (temporal and graph too), constraints,
 indexes, partitioning, filegroups, modules, triggers, sequences, synonyms, XML
-schemas, rules, defaults, security policies and full-text search so far. It refuses with
+schemas, rules, defaults, security policies, full-text search, memory-optimized tables and native modules so far. It refuses with
 `ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
 object. `CreateAll` gives the batches of many elements in the order that they need, those
 marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
 `Secret` holds a password, one marked `Master` runs in `master` (a login of Azure SQL Database).
 `Advance` gives the batch for a sequence's last value. A full-text index, and a module that searches one, is `AfterRows`.
+The keys and indexes of a memory-optimized table have no batch of their own: that of the table has them (`inlineParts`).
 
 A `tableLoader` (`dac/load.go`) loads the files of rows of one table with gosmo's bulk load,
 each file one transaction, several at a time. It runs between the batches before the rows

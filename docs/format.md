@@ -348,6 +348,23 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   of a column, looks like a missing function, with `is_ambiguous`. `inserted` and `deleted` are
   there, objects in `sys` are not.
 
+### Memory-optimized tables
+
+- `IsMemoryOptimized` and, for `SCHEMA_ONLY`, `Durability="1"`; `ContainsMemoryOptimizedData` of the filegroup. `FilegroupForTextImage` names
+  that filegroup when the table has a `(max)` column, though no statement can. [O]
+- Every key and index is noted as written inside its table, one added later too, and so is a default with a name. The note is on the
+  one of the two that comes first by name. Annotations and attached ones are mixed there. [O]
+- `IsHash` and `BucketCount` are on primary keys, unique constraints and indexes, and on those of table types. The count is the one that the
+  server made of it, the next power of two. Row and page locks are always `False`, and the server refuses both options. [O]
+- The indexes of a table type come in the reverse order of their making, so each trip of Microsoft's turns them round. [O]
+- `IsNativeCompiled` is on procedures, scalar and inline functions and triggers; `IsNullable="False"` on a parameter that is `NOT NULL`. [O]
+- `TableRowCountTotalTag` leaves out the rows of such a table with a columnstore index, as `sys.partitions` does. [O]
+- **The server takes no such table without an index, nor a durable one without a primary key** (Msg 41327, 41321). Defaults, checks, foreign
+  keys, a period and versioning can come later, with a native module on the table too. [O]
+- **A package without the filegroup**, as from Azure, is one that Microsoft's Import fails on (Msg 41337). A database takes one such filegroup (Msg 10797). [O]
+- Not for them: extended properties on the table or its parts, `ALTER INDEX`, `DBCC CHECKIDENT`, the hint `TABLOCKX`, a session in snapshot isolation (Msg 41332),
+  also for the history table. So Microsoft's Import drops `PreserveIdentityLastValues` for them, without a word. [O]
+
 ### Full-text search
 
 - `ChangeTrackingOption` is 1 for `AUTO`, left out, 2 for `MANUAL`, 3 for `OFF` and 4 for `OFF, NO POPULATION`; Extract writes 3

@@ -30,7 +30,7 @@ func (s *liveServer) exportTo(t *testing.T, database, file string, o ExportOptio
 func TestLiveExport(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "fulltext"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "fulltext", "memory"} {
 		t.Run(name, func(t *testing.T) {
 			s.skipWithout(t, name)
 			t.Parallel()
@@ -42,7 +42,11 @@ func TestLiveExport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got.LeftOut)+len(got.Notes) > 0 {
+			notes := 0
+			if name == "memory" {
+				notes = 1 // of the rows that its security policy filters
+			}
+			if len(got.LeftOut) > 0 || len(got.Notes) != notes {
 				t.Errorf("%v, %q", got.LeftOut, got.Notes)
 			}
 			p, _ := openPackage(t, ours)

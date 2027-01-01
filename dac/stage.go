@@ -27,6 +27,7 @@ import (
 // needs may not be there yet. So they are switched off from prepare to finish.
 type staging struct {
 	target   string // the table, quoted
+	inMemory bool   // a memory-optimized table: it has no locks, and refuses the hint for one
 	identity bool
 	columns  []stageColumn
 	kinds    int // the most different kinds of sql_variant in one INSERT
@@ -399,7 +400,11 @@ func (s *staging) insert(ctx context.Context, conn *sql.Conn, row *stageRow) (st
 		b.WriteString(" END")
 		from = append(from, b.String())
 	}
-	return "INSERT " + s.target + " WITH (TABLOCKX) (" + strings.Join(into, ", ") + ") SELECT " + strings.Join(from, ", ") + " FROM " + stageTable, nil
+	hint := " WITH (TABLOCKX)"
+	if s.inMemory {
+		hint = ""
+	}
+	return "INSERT " + s.target + hint + " (" + strings.Join(into, ", ") + ") SELECT " + strings.Join(from, ", ") + " FROM " + stageTable, nil
 }
 
 // stageCollation is a collation of text in a sql_variant.

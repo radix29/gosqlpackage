@@ -347,9 +347,6 @@ func TestCorpusRefusals(t *testing.T) {
 		}
 	}
 	want := []string{
-		"a filegroup for memory-optimized data", "a hash index", "a memory-optimized table", "a memory-optimized table type",
-		"a natively compiled procedure",
-		"an object on a memory-optimized table",
 		"the sensitivity classification of",
 	}
 	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
@@ -408,11 +405,16 @@ func TestNothingIsOverlooked(t *testing.T) {
 	}
 	// Of a module, all else is in its text.
 	ofModule := []string{
-		"BodyScript", "QueryScript", "FunctionBody", "IsAnsiNullsOn", "IsQuotedIdentifierOn", "IsNativeCompiled",
+		"BodyScript", "QueryScript", "FunctionBody", "IsAnsiNullsOn", "IsQuotedIdentifierOn",
 		"Parent", "IsDisabled", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction", "EventType", "Order",
 	}
+	// The server has no locks for what is in memory, and Extract says so; its texts have no filegroup to choose.
+	inlined := map[*model.Element]bool{}
+	noLocks := func(e *model.Element, v string) bool { return inlined[e] && v == "False" }
+	idle["DoAllowRowLocks"], idle["DoAllowPageLocks"] = noLocks, noLocks
+	idle["FilegroupForTextImage"] = func(e *model.Element, _ string) bool { return inMemory(e) }
 	seen := 0
-	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "17/fulltext", "17/search", "projects/shop",
+	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "17/fulltext", "17/search", "17/memory", "projects/shop",
 		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables", "projects/principals", "projects/security_objects"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})
@@ -420,7 +422,17 @@ func TestNothingIsOverlooked(t *testing.T) {
 			if !slices.Contains(written, top.Type) {
 				continue
 			}
-			before, err := g.Create(top)
+			create := g.Create
+			if table := g.inlineIn(top); table != nil {
+				inlined[top] = true
+				create = func(*model.Element) ([]Statement, error) {
+					if out, err := g.Create(top); err != nil {
+						return out, err
+					}
+					return g.Create(table)
+				}
+			}
+			before, err := create(top)
 			if err != nil || before == nil {
 				continue
 			}
@@ -431,7 +443,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 					return
 				}
 				seen++
-				after, err := g.Create(top)
+				after, err := create(top)
 				if err == nil && text(after) == text(before) && (idle[name] == nil || !idle[name](e, value)) {
 					t.Errorf("%s: %s: no statement tells %s %s = %q", file, label(top), e.Type, name, value)
 				}

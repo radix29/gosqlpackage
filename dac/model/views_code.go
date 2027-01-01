@@ -38,6 +38,8 @@ type TableTypePrimaryKey struct {
 	ColumnSpecifications []IndexedColumn `dac:"required"`
 	IsClustered          bool            // unlike a table's, not unless the file says so
 	DoIgnoreDuplicateKey bool
+	IsHash               bool // in memory
+	BucketCount          int
 }
 
 // TableTypeUnique is an element of type SqlTableTypeUniqueConstraint.
@@ -46,6 +48,8 @@ type TableTypeUnique struct {
 	ColumnSpecifications []IndexedColumn `dac:"required"`
 	IsClustered          bool
 	DoIgnoreDuplicateKey bool
+	IsHash               bool // in memory
+	BucketCount          int
 }
 
 // TableTypeCheck is an element of type SqlTableTypeCheckConstraint.
@@ -67,6 +71,8 @@ type TableTypeIndex struct {
 	*Element
 	ColumnSpecifications []IndexedColumn `dac:"required"`
 	IsUnique             bool
+	IsHash               bool // in memory
+	BucketCount          int
 }
 
 // AliasType is an element of type SqlUserDefinedDataType.
@@ -178,6 +184,7 @@ type ScalarFunction struct {
 	IsAnsiNullsOn            bool
 	IsQuotedIdentifierOn     bool `dac:"default=True"`
 	IsSchemaBound            bool
+	IsNativeCompiled         bool
 	DoReturnNullForNullInput bool
 	IsInline                 bool // has an INLINE option, also when that is OFF
 	IsCaller                 bool `dac:"default=True"`
@@ -198,6 +205,7 @@ type InlineFunction struct {
 	IsAnsiNullsOn        bool
 	IsQuotedIdentifierOn bool `dac:"default=True"`
 	IsSchemaBound        bool
+	IsNativeCompiled     bool
 }
 
 // TableFunction is an element of type SqlMultiStatementTableValuedFunction. The
@@ -231,6 +239,7 @@ type Parameter struct {
 	*Element
 	Type                    DataType `dac:"required"`
 	DefaultExpressionScript Script
+	IsNullable              bool `dac:"default=True"` // of a natively compiled module
 	IsOutput, IsReadOnly    bool
 	IsVarying               bool // of a cursor
 }
@@ -248,6 +257,7 @@ type Trigger struct {
 	BodyDependencies                                  []Entry
 	DynamicObjects                                    []DynamicColumnSource
 	IsDisabled, IsNotForReplication                   bool
+	IsNativeCompiled, IsSchemaBound                   bool
 	IsAnsiNullsOn                                     bool
 	IsQuotedIdentifierOn                              bool `dac:"default=True"`
 	IsCaller                                          bool `dac:"default=True"`

@@ -10,9 +10,9 @@ import (
 )
 
 // table writes the columns only; constraints and indexes are elements of their
-// own.
+// own, but for the keys and indexes of a memory-optimized table.
 func (b *builder) table(t model.Table) {
-	b.refuse(t.IsMemoryOptimized || t.Durability != model.SchemaAndData, "a memory-optimized table")
+	b.refuse(!t.IsMemoryOptimized && t.Durability != model.SchemaAndData, "DURABILITY of a table that is not memory-optimized")
 	b.refuse(t.PartitionScheme != nil && t.FilegroupForTextImage != nil, "a filegroup for the texts of a partitioned table")
 	var cols []string
 	var scripts []model.Script
@@ -44,13 +44,22 @@ func (b *builder) table(t model.Table) {
 			b.unsupported("a part of type %s", e.Type)
 		}
 	}
+	for _, e := range b.inline[t.Element] {
+		cols = append(cols, b.inlinePart(e))
+	}
 	name := b.name(t.Name, 2)
 	sql := "CREATE TABLE " + name
 	if len(cols) > 0 || !t.IsEdge {
 		sql += " (\n\t" + strings.Join(cols, ",\n\t") + "\n)"
 	}
 	sql += b.graph(t, pseudo) + b.on(placement{t.Filegroup, t.PartitionScheme, t.PartitionColumn})
+	options := b.compression(t.DataCompressionOptions, t.XmlCompressionOptions, t.PartitionScheme != nil)
 	switch {
+	case t.IsMemoryOptimized: // Extract gives the filegroup of all such tables as that of its texts
+		b.refuse(len(options) > 0, "compression of a memory-optimized table")
+		b.refuse(t.Filegroup != nil || t.PartitionScheme != nil, "a place for a memory-optimized table")
+		options = []string{"MEMORY_OPTIMIZED = ON", "DURABILITY = " + keyword(b, "durability", t.Durability,
+			map[model.Durability]string{model.SchemaAndData: "SCHEMA_AND_DATA", model.SchemaOnly: "SCHEMA_ONLY"})}
 	case t.FilegroupForTextImage != nil:
 		b.checkFilegroup(t.FilegroupForTextImage.Name)
 		sql += " TEXTIMAGE_ON " + b.name(t.FilegroupForTextImage.Name, 1)
@@ -59,7 +68,7 @@ func (b *builder) table(t model.Table) {
 		// would put them with the table.
 		sql += " TEXTIMAGE_ON [default]"
 	}
-	b.add(sql+with(b.compression(t.DataCompressionOptions, t.XmlCompressionOptions, t.PartitionScheme != nil))+";", scripts...).Settings.AnsiNulls = t.IsAnsiNullsOn
+	b.add(sql+with(options)+";", scripts...).Settings.AnsiNulls = t.IsAnsiNullsOn
 
 	option := func(option string, value int) *Statement {
 		return b.add(fmt.Sprintf("EXEC sys.sp_tableoption %s, N'%s', %d;", tsql.QuoteLiteral(name), option, value))

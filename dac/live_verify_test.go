@@ -177,7 +177,7 @@ func TestLiveExportCheck(t *testing.T) {
 func TestLiveExportCheckTakes(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"names", "schema", "types", "attributes", "fulltext"} {
+	for _, name := range []string{"names", "schema", "types", "attributes", "fulltext", "memory"} {
 		t.Run(name, func(t *testing.T) {
 			s.skipWithout(t, name)
 			t.Parallel()

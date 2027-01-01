@@ -8,7 +8,8 @@ W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same d
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
-(`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 the same day. Next: W24. Facts it rests on: `docs/format.md`.
+(`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
+and with them phase 5 but for the round trips of AdventureWorks and WideWorldImporters, which no test server has. Next: W26. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -477,7 +478,9 @@ our bacpac and rows and schema match.
   indexes, stoplists, search property lists, permissions on them. The words of a stoplist are lost by Extract: a warning. Import makes the
   indexes, and the modules that search them, after the rows, and refuses them where full-text search is not installed. Facts:
   `docs/format.md` § Full-text search. AdventureWorks was not tried: no test server has it.
-- **W24 (M)** v1 B: memory-optimized tables, native modules.
+- **W24 (M)** Done. v1 B: memory-optimized tables and table types, hash indexes, native modules, the filegroup
+  (`dac/ddl/memory.go`). The keys and indexes are in the `CREATE TABLE`. Import makes the filegroup when a package from Azure has
+  none. Facts: `docs/format.md` § Memory-optimized tables. WideWorldImporters was not tried: no test server has it.
 
 *Usable:* Extract, Export and Import of real databases. *Done when*
 AdventureWorks and WideWorldImporters round-trip both ways. (W25 and W40 were

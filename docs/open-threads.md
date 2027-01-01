@@ -63,6 +63,8 @@ planned features are in `docs/plan.md`, its open questions there too.
   against 15.2 and 15.5 s with 300 MB of Microsoft's.
 - An existing database that has a user, role, schema or type of the package is refused.
   Microsoft's Import compares the two and changes what differs: possible with the planner (W29).
+- `PreserveIdentityLastValues` does nothing for a memory-optimized table but warn, as `DBCC CHECKIDENT` does not take one. A row that is inserted with the
+  last value under `IDENTITY_INSERT` and rolled back moves the identity (seen on 2025): it needs a value for each `NOT NULL` column that the checks take.
 - Progress is only in the diagnostic log. Microsoft's prints phases and tables to stdout.
 - A `varchar` with a byte that its code page leaves undefined, such as 0x81 in 1252, stops
   the bulk load of its table: `BulkColumn.Converter` of gosmo refuses U+0081, which SQL

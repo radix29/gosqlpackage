@@ -226,6 +226,8 @@ type UniqueConstraint struct {
 	DoAllowPageLocks                 bool `dac:"default=True"`
 	DoRecomputeStatistics            bool `dac:"default=True"`
 	DoOptimizeForSequentialKey       bool
+	IsHash                           bool
+	BucketCount                      int
 	Filegroup                        *Reference
 	PartitionScheme, PartitionColumn *Reference
 	DataCompressionOptions           []DataCompression

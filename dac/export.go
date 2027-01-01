@@ -126,7 +126,7 @@ func export(ctx context.Context, db *gosmo.Database, w io.Writer, o ExportOption
 	c := contents{model: res.Model, metadata: dacpac.Metadata{Name: db.Name, Version: "0.0.0.0"}, isBacpac: true, started: started,
 		productName: o.ProductName, productVersion: o.ProductVersion, level: o.Compression.level(), tables: tables, limit: o.CommandTimeout}
 	c.rows = o.rows(c.level)
-	c.rows.snapshot = o.SnapshotIsolation
+	c.rows.snapshot, c.rows.inMemory = o.SnapshotIsolation, readInMemory(res.Model)
 	if res.Tables, res.Notes, err = c.write(ctx, db, w); err != nil {
 		return nil, err
 	}

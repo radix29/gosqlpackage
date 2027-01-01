@@ -62,8 +62,8 @@ func written(t testing.TB, m *Model) []byte {
 // annotationTags is a run of the one-line tags of an element's annotations.
 var annotationTags = regexp.MustCompile(`(?:\t*<(?:Attached)?Annotation [^>]*/>\n){2,}`)
 
-// sortAnnotations orders each such run: a project build writes the two kinds mixed,
-// and the model keeps them apart, since they are found by number.
+// sortAnnotations orders each such run: a project build writes the two kinds mixed, and so does
+// Extract for a memory-optimized table, and the model keeps them apart, since they are found by number.
 func sortAnnotations(b []byte) []byte {
 	return annotationTags.ReplaceAllFunc(b, func(run []byte) []byte {
 		lines := bytes.SplitAfter(run, []byte("\n"))
@@ -82,6 +82,8 @@ func TestCorpusRoundTrip(t *testing.T) {
 		if strings.Contains(file, "projects") { // built on Windows, with CR LF between the tags
 			b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
 			got = bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n"))
+		}
+		if strings.Contains(file, "projects") || strings.Contains(file, "memory") {
 			b, got = sortAnnotations(b), sortAnnotations(got)
 		}
 		if !bytes.Equal(got, b) {

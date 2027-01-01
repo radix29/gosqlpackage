@@ -50,6 +50,9 @@ func TestInspectCorpus(t *testing.T) {
 		if s := p.Origin.Statistics; s != nil && p.Origin.ContainsExportedData {
 			want = s.TableRowCount
 		}
+		if strings.HasSuffix(file, "memory.bacpac") {
+			want += 2 // sys.partitions counts none in a memory-optimized table with a columnstore index
+		}
 		if in.Rows != want {
 			t.Errorf("%s: %d rows, Origin.xml says %d", file, in.Rows, want)
 		}

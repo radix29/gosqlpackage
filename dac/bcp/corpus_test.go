@@ -161,6 +161,9 @@ func TestCorpus(t *testing.T) {
 			if s := p.Origin.Statistics; s != nil {
 				want = s.TableRowCount
 			}
+			if strings.HasSuffix(file, "memory.bacpac") {
+				want += 2 // sys.partitions counts none in a memory-optimized table with a columnstore index
+			}
 			if rows != want {
 				t.Errorf("%d rows, Origin.xml says %d", rows, want)
 			}

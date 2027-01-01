@@ -232,6 +232,9 @@ var importLoses = map[string][]struct {
 		{13, "[dbo].[FactsNc].[NCCI]"},     // columnstore archive compression
 		{13, "ALTER INDEX [NCCI]\n    ON"}, // the same, in the script
 	},
+	"memory": {
+		{13, `Name="[dbo].[MemRows]" Type="SqlTableType"`}, // the indexes of a type in memory come back the other way round
+	},
 	"fulltext": {
 		{14, `Name="[dbo].[Elsewhere]" Type="SqlFullTextIndex"`}, // it goes to the filegroup of its table
 	},

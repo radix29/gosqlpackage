@@ -33,6 +33,8 @@ type rowsOptions struct {
 	partSize    int // for tests; 0 is partSize
 	// snapshot has each table read as it was when the read of it began. The database has to allow it.
 	snapshot bool
+	// inMemory is the tables that a session in snapshot isolation cannot read, by their quoted names (readInMemory).
+	inMemory map[string]bool
 	timeout  time.Duration // for the rows of one table; 0 is no limit
 	// progress, unless nil, is told when a table is read, one call at a time.
 	progress func(TableRows)
@@ -110,7 +112,7 @@ func writeRows(ctx context.Context, db *gosmo.Database, p *dacpac.Writer, x *mod
 					if n >= len(order) {
 						return nil
 					}
-					if err := w.table(ctx, conn, readers[order[n]], &out[order[n]]); err != nil {
+					if err := w.isolated(ctx, conn, readers[order[n]], &out[order[n]]); err != nil {
 						return err
 					}
 					w.tell(out[order[n]])
@@ -146,6 +148,39 @@ func (w *rowsWriter) session(ctx context.Context, f func(context.Context, *sql.C
 		}
 		return err
 	})
+}
+
+// readInMemory is the memory-optimized tables of m, and the history tables of those: the server adds to the rows on
+// disk those that it still has in memory.
+func readInMemory(m *model.Model) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range m.Elements {
+		if e.Type != "SqlTable" || !isInMemory(e) {
+			continue
+		}
+		out[e.Name] = true
+		for _, n := range e.Relationship("TemporalSystemVersioningHistoryTable") {
+			out[n.Name()] = true
+		}
+	}
+	return out
+}
+
+// isolated is table for a session of w.session. The server refuses a memory-optimized table to one in snapshot isolation,
+// and gives a single statement in any other the table as it was when the statement began: the same. That is not so for
+// the part of a history table that is on disk, to which the server only adds.
+func (w *rowsWriter) isolated(ctx context.Context, conn *sql.Conn, r *tableReader, out *rowsRead) error {
+	if !w.snapshot || !w.inMemory[r.name] {
+		return w.table(ctx, conn, r, out)
+	}
+	if _, err := conn.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"); err != nil {
+		return err
+	}
+	if err := w.table(ctx, conn, r, out); err != nil {
+		return err
+	}
+	_, err := conn.ExecContext(ctx, "SET TRANSACTION ISOLATION LEVEL SNAPSHOT")
+	return err
 }
 
 func (w *rowsWriter) tell(r rowsRead) {

@@ -40,6 +40,16 @@ func (r *reader) turnNote(key, table *model.Element) {
 	key.Attached = append(key.Attached, a.ID)
 }
 
+// noteInline notes that a constraint with a name of its own is written inside its table, as Extract does for a
+// key or a default of one in memory. to is the table, or the column of the default.
+func (r *reader) noteInline(constraint, to *model.Element) {
+	first, second := constraint, to
+	if strings.ToLower(to.Name) < strings.ToLower(constraint.Name) {
+		first, second = to, constraint
+	}
+	r.annotate(first, annInlineConstraint, "", second)
+}
+
 func notTrusted(e *model.Element) {
 	e.Annotations = append(e.Annotations, &model.Annotation{Type: annNotTrusted})
 }
@@ -75,6 +85,9 @@ SELECT d.object_id, d.parent_object_id, d.parent_column_id, d.name, d.is_system_
 			} else {
 				e = r.add("SqlDefaultConstraint", "")
 				r.nameConstraint(e, o, name, systemNamed, false, c.Element)
+				if o.inMemory && !systemNamed {
+					r.noteInline(e, c.Element)
+				}
 				relate(e, "DefiningTable", refer(o.path()))
 			}
 			setScript(e, "DefaultExpressionScript", sql)

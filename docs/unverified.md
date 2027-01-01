@@ -5,6 +5,7 @@ Checks that could not be run.
 - Azure SQL Database and Managed Instance: untested (`docs/plan.md` S4).
 - Import into Azure: the service tier of `CREATE DATABASE`, and logins, made in `master` with
   `EXEC ('CREATE LOGIN …')`, are only tested against a fake server.
+- Memory-optimized tables in Azure: that a package from there has no filegroup for them, and that a database there needs none (`dac/ddl/storage.go`).
 - A contained database and user, and a user of Microsoft Entra ID: the statements of
   `dac/ddl` were not run, only compared with those of Microsoft's Script.
 - `catalog.Read` of a contained database (its languages, users with a password), of a user of Microsoft Entra ID,

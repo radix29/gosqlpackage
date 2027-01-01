@@ -22,7 +22,7 @@ func (b *builder) primaryKey(k model.PrimaryKey) {
 		return
 	}
 	if k.IsHash || k.BucketCount != 0 {
-		b.unsupported("a hash index")
+		b.unsupported("a hash index on a table that is not memory-optimized")
 	}
 	b.add(fmt.Sprintf("ALTER TABLE %s ADD %sPRIMARY KEY %s (%s)%s%s;", table, b.constraintName(k.Element), clustered(k.IsClustered), b.keyColumns(k.ColumnSpecifications),
 		with(b.indexOptions(indexOptions{
@@ -36,6 +36,9 @@ func (b *builder) uniqueConstraint(k model.UniqueConstraint) {
 	table, ok := b.owner(k.DefiningTable)
 	if !ok {
 		return
+	}
+	if k.IsHash || k.BucketCount != 0 {
+		b.unsupported("a hash index on a table that is not memory-optimized")
 	}
 	b.add(fmt.Sprintf("ALTER TABLE %s ADD %sUNIQUE %s (%s)%s%s;", table, b.constraintName(k.Element), clustered(k.IsClustered), b.keyColumns(k.ColumnSpecifications),
 		with(b.indexOptions(indexOptions{

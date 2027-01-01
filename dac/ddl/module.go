@@ -30,7 +30,6 @@ func (b *builder) view(v model.SQLView) {
 }
 
 func (b *builder) procedure(p model.Procedure) {
-	b.refuse(p.IsNativeCompiled, "a natively compiled procedure")
 	b.module(p.BodyScript, p.IsQuotedIdentifierOn, p.IsAnsiNullsOn)
 }
 

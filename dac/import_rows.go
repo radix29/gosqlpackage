@@ -115,7 +115,8 @@ func parallel(ctx context.Context, n int, jobs []func(context.Context) error) er
 // disabledIndex is one that is to be rebuilt.
 type disabledIndex struct{ table, rebuild string }
 
-// disableIndexes disables the nonclustered indexes of the tables that get rows. The
+// disableIndexes disables the nonclustered indexes of the tables that get rows, but for memory-optimized ones,
+// whose indexes the server neither disables nor writes. The
 // server forgets the compression of a disabled index, so that a rebuild has to name it:
 // Microsoft's Import loses it. A foreign key to a disabled one is disabled with it;
 // restoreConstraints sees to that.
@@ -137,7 +138,7 @@ func (r *runner) disableIndexes(ctx context.Context, files []*tableFiles) (map[i
 	if err := r.read(ctx, `SELECT t.object_id, i.index_id, s.name, t.name, i.name, CONVERT(bit, CASE d.type WHEN 'PS' THEN 1 ELSE 0 END), p.data_compression_desc
 FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
 JOIN sys.data_spaces d ON d.data_space_id = i.data_space_id JOIN sys.partitions p ON p.object_id = i.object_id AND p.index_id = i.index_id
-WHERE i.type IN (2, 6) AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND t.is_ms_shipped = 0
+WHERE i.type IN (2, 6) AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND t.is_ms_shipped = 0 AND t.is_memory_optimized = 0
 ORDER BY t.object_id, i.index_id, p.partition_number`, func(scan func(...any) error) error {
 		var x index
 		var schema, table, compression string
@@ -339,12 +340,30 @@ func (r *runner) identities(ctx context.Context, elements []*model.Element) erro
 			if err != nil {
 				return err
 			}
+			if isInMemory(e) {
+				if err := r.identityInMemory(ctx, e.Name, last); err != nil {
+					return fmt.Errorf("the identity of %s: %w", e.Name, err)
+				}
+				continue
+			}
 			if err := r.exec(ctx, reseed(gosmo.QualifiedName(parts[0], parts[1]), last), r.im.o.CommandTimeout); err != nil {
 				return fmt.Errorf("the identity of %s: %w", e.Name, err)
 			}
 		}
 	}
 	return nil
+}
+
+// identityInMemory notes that an identity column of a memory-optimized table does not go on after last. DBCC CHECKIDENT
+// does not take such a table, whose identities all are IDENTITY(1,1). Microsoft's Import says nothing.
+func (r *runner) identityInMemory(ctx context.Context, table string, last model.Number) error {
+	var behind bool
+	err := r.read(ctx, "SELECT CONVERT(bit, IIF(CONVERT(decimal(38, 0), ISNULL(last_value, 0)) < "+string(last)+", 1, 0)) FROM sys.identity_columns WHERE object_id = OBJECT_ID("+gosmo.QuoteLiteral(table)+")",
+		func(scan func(...any) error) error { return scan(&behind) })
+	if behind {
+		r.im.result.Notes = append(r.im.result.Notes, fmt.Sprintf("The identity of %s goes on after its last row, not after %s: the server cannot set that of a memory-optimized table.", table, last))
+	}
+	return err
 }
 
 // reseed never goes back: rows can have come between the model and the data. The last value

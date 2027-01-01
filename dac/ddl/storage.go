@@ -16,18 +16,22 @@ import (
 // folder; its name has "_fg_", or a filegroup named log would take the name of
 // the log file.
 func (b *builder) filegroup(f model.Filegroup) {
+	contains, extension := "", ".ndf"
 	if f.ContainsMemoryOptimizedData {
-		b.unsupported("a filegroup for memory-optimized data")
+		if b.target.Azure { // a database there that can have such tables needs none
+			return
+		}
+		contains, extension = " CONTAINS MEMORY_OPTIMIZED_DATA", "" // it is a folder
 	}
 	b.checkFilegroup(f.Name)
 	name := b.lastName(f.Name)
-	b.add("ALTER DATABASE CURRENT ADD FILEGROUP " + tsql.QuoteName(name) + ";")
+	b.add("ALTER DATABASE CURRENT ADD FILEGROUP " + tsql.QuoteName(name) + contains + ";")
 
 	inLiteral := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	b.add("DECLARE @folder nvarchar(max) = CONVERT(nvarchar(max), SERVERPROPERTY('InstanceDefaultDataPath')), @db nvarchar(max) = DB_NAME();\n" +
 		"DECLARE @sql nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = N''' + REPLACE(@db, N'''', N'''''') + " +
 		tsql.QuoteLiteral("_fg_"+inLiteral(name)+"', FILENAME = N'") + " + REPLACE(@folder + @db, N'''', N'''''') + " +
-		tsql.QuoteLiteral("_fg_"+inLiteral(fileName(name))+".ndf') TO FILEGROUP "+tsql.QuoteName(name)+";") + ";\n" +
+		tsql.QuoteLiteral("_fg_"+inLiteral(fileName(name))+extension+"') TO FILEGROUP "+tsql.QuoteName(name)+";") + ";\n" +
 		"EXEC (@sql);")
 	if f.IsReadOnly {
 		s := b.add("ALTER DATABASE CURRENT MODIFY FILEGROUP " + tsql.QuoteName(name) + " READ_ONLY;")

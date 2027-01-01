@@ -62,7 +62,7 @@ func (b *builder) tableIndex(x model.TableIndex) {
 		return
 	}
 	if x.IsHash || x.BucketCount != 0 {
-		b.unsupported("a hash index")
+		b.unsupported("a hash index on a table that is not memory-optimized")
 	}
 	for _, c := range x.IncludedColumns {
 		if b.isPseudo(c) {

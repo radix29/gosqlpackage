@@ -52,6 +52,11 @@ func (g *Generator) Supported(elements []*model.Element, refused map[*model.Elem
 		}
 	}
 	for i, e := range elements {
+		for _, part := range g.inline[e] { // in its statement
+			if j, ok := at[part]; ok {
+				needs = append(needs, need{i, j})
+			}
+		}
 		switch e.Type { // needs leaves out what has a stage of its own
 		case "SqlPermissionStatement", "SqlExtendedProperty":
 			g.references(e, func(relationship string, n model.Entry) {

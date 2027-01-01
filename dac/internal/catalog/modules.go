@@ -337,6 +337,7 @@ FROM sys.numbered_procedure_parameters ORDER BY 1, 2, 3`, func(scan func(...any)
 		if h.Default != "" {
 			r.setText(e, "DefaultExpressionScript", h.Default, m)
 		}
+		setBool(e, "IsNullable", !h.NotNull, true)
 		setBool(e, "IsOutput", output || h.Output, false)
 		setBool(e, "IsReadOnly", h.ReadOnly, false)
 		setBool(e, "IsVarying", h.Varying, false)

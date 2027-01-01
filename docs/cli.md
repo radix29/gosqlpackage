@@ -108,7 +108,7 @@ the schema and the rows of a database.
 - `/p:TableData=dbo.t` or `=[dbo].[my table]`, once for each table, exports the rows of these only; the schema is whole.
 - **Each table is read by itself**: what others write meanwhile can be in one table and not in another, or a row missing or there twice,
   as with Microsoft's. `/p:SnapshotIsolation=True` has each table as it was when the read of it began; the database has to allow it
-  (`BLOCKED`). For one instant, stop the writing or export a database snapshot. `consistency` in the record is `none` or `table`.
+  (`BLOCKED`). The history table of a memory-optimized one is read without it, as the server refuses that. For one instant, stop the writing or export a database snapshot. `consistency` in the record is `none` or `table`.
 - A security policy that filters rows does so here too: a warning names each such table.
 - `/MaxParallelism:` tables at a time (8). `/p:CompressionOption=`; `/OverwriteFiles:` and the file as with Extract.
 - `/p:LongRunningCommandTimeout=` is for the rows of one table, `/p:CommandTimeout=` for any other query.
@@ -128,6 +128,8 @@ a database made from a BACPAC, its constraints as trusted as those of the source
 - **What gosqlpackage cannot create in full** is `UNSUPPORTED` (11), all of it in the set
   `unsupported` (`type`, `object`, `problem`), before anything is changed.
   `/p:AllowUnsupportedObjects=True` leaves it out, with its rows and what needs it.
+- **Memory-optimized tables** need a filegroup of their own, which a package from Azure does not have: Import makes one, `memory_optimized`,
+  or uses that of the database that is there. `/p:PreserveIdentityLastValues=True` cannot move the identity of such a table: a warning.
 - **Full-text indexes** are made after the rows, and fill in the background. A server without full-text search makes them
   `UNSUPPORTED`, with the modules that search them. Stoplists come without their words, which no package has.
 - **A failure or Ctrl+C** later leaves the database as it is, with a warning and what is loaded.

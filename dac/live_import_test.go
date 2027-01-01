@@ -98,7 +98,7 @@ func (s *liveServer) skipWithout(t *testing.T, name string) {
 func TestLiveImport(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "unimportable", "attributes", "fulltext"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "unimportable", "attributes", "fulltext", "memory"} {
 		t.Run(name, func(t *testing.T) {
 			s.skipWithout(t, name)
 			t.Parallel()

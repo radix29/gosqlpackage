@@ -130,6 +130,7 @@ type importer struct {
 	target        model.Platform
 	inMaster      []ddl.Statement
 	before, after []ddl.Statement // the rows
+	memory        []ddl.Statement // a filegroup for memory-optimized tables that the package has none for
 
 	mu          sync.Mutex // the rest
 	result      *ImportResult
@@ -276,6 +277,9 @@ func (im *importer) elementsOf(ctx context.Context) error {
 			im.before = append(im.before, s)
 		}
 	}
+	if err := im.memoryFilegroup(); err != nil {
+		return err
+	}
 	for _, e := range im.model.Elements { // also when they are left out
 		if e.Type == "SqlDatabaseOptions" && e.Property("Collation") != nil {
 			im.collation = e.Property("Collation").Value
@@ -292,6 +296,33 @@ func (im *importer) elementsOf(ctx context.Context) error {
 		im.before = append(im.before, out...)
 	}
 	return nil
+}
+
+// memoryFilegroup prepares the filegroup that memory-optimized tables and types need outside of Azure, when the package
+// has none, as one from Azure: Microsoft's Import fails on that.
+func (im *importer) memoryFilegroup() error {
+	needed := false
+	names := map[string]bool{}
+	for _, e := range im.elements {
+		if e.Type == "SqlFilegroup" {
+			if e.Property("ContainsMemoryOptimizedData") != nil {
+				return nil
+			}
+			names[strings.ToLower(e.Name)] = true
+		}
+		needed = needed || isInMemory(e)
+	}
+	if !needed || im.target.Azure {
+		return nil
+	}
+	name := "[memory_optimized]"
+	for n := 2; names[name]; n++ {
+		name = fmt.Sprintf("[memory_optimized_%d]", n)
+	}
+	e := &model.Element{Type: "SqlFilegroup", Name: name, Properties: []model.Property{{Name: "ContainsMemoryOptimizedData", Value: "True"}}}
+	var err error
+	im.memory, err = ddl.New(&model.Model{Elements: []*model.Element{e}}, im.target).Create(e)
+	return err
 }
 
 func (im *importer) filesOf(p *dacpac.Package) error {
@@ -445,6 +476,24 @@ UNION ALL SELECT 'SqlFilegroup', QUOTENAME(name) FROM sys.filegroups WHERE data_
 	if len(both) > 0 {
 		return fmt.Errorf("%w: %s has %s already, which the package has too", ErrNotEmpty, im.name, strings.Join(both, ", "))
 	}
+	return im.memoryTaken(ctx, r)
+}
+
+// memoryTaken looks for a filegroup for memory-optimized data, of which a database has one at most.
+func (im *importer) memoryTaken(ctx context.Context, r *runner) error {
+	there := ""
+	if err := r.read(ctx, "SELECT QUOTENAME(name) FROM sys.filegroups WHERE type = 'FX'", func(scan func(...any) error) error { return scan(&there) }); err != nil {
+		return fmt.Errorf("read the database: %w", err)
+	}
+	if there == "" {
+		return nil
+	}
+	im.memory = nil
+	for _, e := range im.elements {
+		if e.Type == "SqlFilegroup" && e.Property("ContainsMemoryOptimizedData") != nil {
+			return fmt.Errorf("%w: %s has the filegroup %s for memory-optimized data already, and the package has %s", ErrNotEmpty, im.name, there, e.Name)
+		}
+	}
 	return nil
 }
 
@@ -459,6 +508,9 @@ func (im *importer) run(ctx context.Context) error {
 		}
 	}
 	if err := im.session(ctx, im.name, func(ctx context.Context, r *runner) error {
+		if err := r.run(ctx, im.memory, im.o.CommandTimeout); err != nil {
+			return err
+		}
 		if err := r.run(ctx, im.before, im.o.CommandTimeout); err != nil {
 			return err
 		}

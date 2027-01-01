@@ -280,7 +280,7 @@ func (x *index) rowstore(r *reader, o *object) error {
 			r.nameConstraint(e, o, x.name, x.systemNamed, false, o.Element)
 		}
 		if o.inMemory && !x.systemNamed {
-			r.annotate(o.Element, annInlineConstraint, "", e)
+			r.noteInline(e, o.Element)
 		}
 		relate(e, "DefiningTable", refer(o.path()))
 		setBool(e, "IsClustered", x.kind == clustered, x.constraint == "PK")
@@ -334,6 +334,9 @@ func (x *index) columnstore(r *reader, o *object) error {
 	x.keyColumns(e, "SqlIndexedColumnSpecification", x.included)
 	relateColumns(e, "OrderedColumns", x.ordered) // in the order that counts; Extract has that of the table
 	relateParts(e, "DataCompressionOptions", r.compressed[x.key])
+	if o.inMemory {
+		r.annotate(o.Element, annInlineIndex, e.Name, e)
+	}
 	return r.place(e, o, x.space, x.partition)
 }
 
@@ -417,6 +420,8 @@ func (x *index) ofTableType(r *reader, o *object) {
 		r.annotate(e, annInlineIndex, e.Name, o.Element)
 		setBool(e, "IsUnique", x.unique, false)
 	}
+	setBool(e, "IsHash", x.kind == hash, false)
+	setInt(e, "BucketCount", x.buckets, 0)
 	x.keyColumns(e, "SqlTableTypeIndexedColumnSpecification", x.keys)
 }
 

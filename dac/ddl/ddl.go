@@ -56,6 +56,8 @@ type Generator struct {
 	// fullText is the full-text index of a table or a view.
 	fullText        map[*model.Element]*model.Element
 	unsaidFilegroup *model.Reference
+	// inline is the keys and indexes of each memory-optimized table.
+	inline map[*model.Element][]*model.Element
 }
 
 // New makes a Generator of the elements of m, for a server of the version of
@@ -69,13 +71,14 @@ func New(m *model.Model, target model.Platform) *Generator {
 	for _, e := range m.Elements {
 		g.isTop[e] = true
 	}
+	g.inline = inlineParts(g, m)
 	g.late = g.lateModules(m)
 	return g
 }
 
 // Create gives the batches that create an element of [model.Model.Elements], in
 // their order. There is none for a part of another element's text, such as a
-// default in the table that a function returns. The current value of an identity
+// default in the table that a function returns or an index of a memory-optimized table. The current value of an identity
 // column is left to whoever loads the rows, that of a sequence to
 // [Generator.Advance].
 //
@@ -97,6 +100,10 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 
 func (g *Generator) build(e *model.Element) *builder {
 	b := &builder{Generator: g, element: e, afterRows: g.late[e]}
+	if g.inlineIn(e) != nil {
+		b.inlinePart(e) // the table has it: only for what is wrong with it
+		return b
+	}
 	switch e.Type {
 	case "SqlSchema":
 		create(b, b.schema)
@@ -367,9 +374,6 @@ func (b *builder) owner(r model.Reference) (string, bool) {
 			b.invalid("%s, which it is on, is not there", r)
 		}
 		return "", false
-	}
-	if isTrue(e, "IsMemoryOptimized") {
-		b.unsupported("an object on a memory-optimized table")
 	}
 	b.afterRows = b.afterRows || b.late[e]
 	return b.name(e.Name, 2), true

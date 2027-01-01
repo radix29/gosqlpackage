@@ -108,7 +108,7 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "heads", "attributes", "fulltext", "search", "extra", "database", "order", "shop", "blind_order", "blind_schema",
+		for _, name := range []string{"schema", "options", "types", "names", "heads", "attributes", "fulltext", "search", "memory", "extra", "database", "order", "shop", "blind_order", "blind_schema",
 			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -373,7 +373,7 @@ func keepWritten(t *testing.T, m *model.Model) {
 		if refused[e.Name] {
 			return true
 		}
-		if slices.Contains(written, e.Type) {
+		if slices.Contains(written, e.Type) && g.inlineIn(e) == nil {
 			if out, err := g.Create(e); out == nil && err == nil {
 				return true // in the text of a function
 			}

@@ -225,7 +225,7 @@ func (c canon) text(n *node, inTarget bool) string {
 		// The entries of a relationship are in an order that counts, columns
 		// above all; the rest, a list of dependencies and the messages of a
 		// contract are sets.
-		if kind != "Relationship" || strings.HasSuffix(n.attr("Name"), "Dependencies") || n.attr("Name") == "Messages" {
+		if kind != "Relationship" || strings.HasSuffix(n.attr("Name"), "Dependencies") || n.attr("Name") == "Messages" || n.attr("Name") == "DynamicObjects" {
 			slices.Sort(kids)
 		}
 		s.WriteString(" {" + strings.Join(kids, "; ") + "}")

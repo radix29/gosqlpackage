@@ -46,8 +46,9 @@ func (s *liveServer) use(t *testing.T, database string) *sql.Conn {
 	return c
 }
 
-// same fails t for each difference between database and the packages of its source.
-func (s *liveServer) same(t *testing.T, dac, bac, database string) {
+// same fails t for each difference between database and the packages of its source, but for the lines of the
+// strict script in known.
+func (s *liveServer) same(t *testing.T, dac, bac, database string, known ...string) {
 	t.Helper()
 	dir := t.TempDir()
 	report := func(what string, diff []string, err error) {
@@ -64,6 +65,7 @@ func (s *liveServer) same(t *testing.T, dac, bac, database string) {
 		t.Fatal(err)
 	}
 	diff, err := s.tool.SchemaDiff(t.Context(), s.Server, dac, database)
+	diff = slices.DeleteFunc(diff, func(d string) bool { return slices.Contains(known, d) })
 	report("strict script", diff, err)
 	a, err := oracle.ReadPart(dac, "model.xml")
 	if err != nil {

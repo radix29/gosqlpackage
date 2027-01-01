@@ -38,6 +38,8 @@ Commands: `CLAUDE.md` § Build & verify.
   value with Microsoft's Export.
 - A change to `dac/export_parts.go` runs `TestLiveWriteRows` of `./dac`, on every version: it compares the files with Microsoft's Export, and
   has its Import take them.
+- At the end of a phase, `go test -tags livedb ./dac -run TestLiveSamples -timeout 40m` on 2017 and 2025: AdventureWorks and WideWorldImporters there and
+  back, 4 to 10 minutes each.
 - A change to what is done for memory-optimized tables runs the `TestLiveMemory` tests of `./dac`, on every version.
 - A change to `dac/export.go` or to `contents` runs the `TestLiveExport`, `TestLiveTableData` and `TestLiveMasked` tests of `./dac`, on every version.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`

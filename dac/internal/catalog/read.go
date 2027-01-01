@@ -37,6 +37,10 @@ type Options struct {
 	// logins themselves out, which a user then names all the same.
 	IgnoreLogins, IgnoreServerObjects bool
 
+	// LeaveOut, unless nil, finds more that the package cannot have, in the whole model but for the numbers of its
+	// elements. It is left out as what AllowUnsupportedObjects leaves out, each element with what needs it.
+	LeaveOut func(*model.Model) []model.Problem
+
 	// Timeout is the longest that a query may take; 0 is no limit.
 	Timeout time.Duration
 }
@@ -264,6 +268,9 @@ func (r *reader) finish() error {
 		if o.tracked {
 			o.changeTable()
 		}
+	}
+	if r.o.LeaveOut != nil {
+		r.leaveOutMore(r.o.LeaveOut(r.m))
 	}
 	r.leaveOut()
 	r.number()

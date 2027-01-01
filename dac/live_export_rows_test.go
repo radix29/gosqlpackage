@@ -283,7 +283,7 @@ func TestLiveUnreadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, ok := errors.AsType[*NotExportableError](checkExport(t.Context(), db, m, false, 0))
+	e, ok := errors.AsType[*NotExportableError](checkExport(t.Context(), db, m, allTables(t, m), false, 0))
 	if !ok {
 		t.Fatal("nothing is refused")
 	}
@@ -306,6 +306,7 @@ func (s *liveServer) writePackage(t *testing.T, database, file string, o rowsOpt
 	defer f.Close()
 	w := dacpac.NewWriter(f)
 	w.Metadata = dacpac.Metadata{Name: database, Version: "1.0"}
+	w.Origin.ContainsExportedData = true
 	to, err := w.CreateModel()
 	if err != nil {
 		t.Fatal(err)

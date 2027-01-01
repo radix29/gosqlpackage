@@ -135,7 +135,7 @@ func TestAppendVariant(t *testing.T) {
 
 func TestUnreadable(t *testing.T) {
 	m := &model.Model{Elements: []*model.Element{{Type: "SqlTable", Name: "[dbo].[a]"}, {Type: "SqlTable", Name: "[dbo].[b]"}, {Type: "SqlPrimaryKeyConstraint", Name: "[dbo].[b]"}}}
-	got := texts(unreadable(m, map[string]string{"[dbo].[b]": "PK]b", "[dbo].[left_out]": "x"}))
+	got := texts(unreadable(allTables(t, m), map[string]string{"[dbo].[b]": "PK]b", "[dbo].[left_out]": "x"}))
 	if want := []string{"[dbo].[b] its rows cannot be read, as its clustered index [PK]]b] is disabled"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}

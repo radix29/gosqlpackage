@@ -2,7 +2,7 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Extract`, `Import` and `Inspect`, which is ours; the others are read and checked in full, then
+`Extract`, `Export`, `Import` and `Inspect`, which is ours; the others are read and checked in full, then
 refused (exit 2) until their step of `docs/plan.md`.
 
 ## Syntax
@@ -66,7 +66,7 @@ errors on stderr still have the names.
 ## Extract
 
 `gosqlpackage /Action:Extract /SourceServerName:… /SourceDatabaseName:… /TargetFile:<file>.dacpac`:
-the schema of a database, without rows (`/p:ExtractAllTableData=` and `/p:TableData=` are refused until W22).
+the schema of a database, and rows when asked for.
 
 - **What the package cannot have in full** is `UNSUPPORTED` (11), all of it in the set `unsupported`
   (`type`, `object`, `problem`). `/p:AllowUnsupportedObjects=True` leaves it out, with what needs it. What
@@ -81,15 +81,41 @@ the schema of a database, without rows (`/p:ExtractAllTableData=` and `/p:TableD
   another database, with a module of any kind that names a missing column, or with a user whose login is gone: `BLOCKED` (7), with the set `unresolved`.
 - `/p:DacApplicationName=` (the name of the database), `/p:DacApplicationDescription=`, `/p:DacMajorVersion=` (1),
   `/p:DacMinorVersion=` (0), `/p:CompressionOption=`.
-- `/p:CommandTimeout=` is for each query. `/MaxParallelism:`, `/p:LongRunningCommandTimeout=` and `/p:TempDirectoryForTableData=`
-  change nothing: one session reads it all.
+- **Rows**: `/p:ExtractAllTableData=True`, or `/p:TableData=` as for Export. A foreign key between a table whose rows are in
+  the package and one whose rows are not is `BLOCKED` (7), as with Microsoft's, whichever refers to the other.
+- `/p:CommandTimeout=` is for each query. `/MaxParallelism:` and `/p:LongRunningCommandTimeout=` are for the rows only.
+  `/p:TempDirectoryForTableData=` changes nothing: there is no temporary file.
 
-Record: `file`, `database`, `name`, `version`, `platform`, `objects`. Set: `objects` (`type`, `count`).
+Record: `file`, `database`, `name`, `version`, `platform`, `objects`. Sets: `objects` (`type`, `count`) and, with rows, `tables` (`schema`, `table`, `rows`).
 
 **With `/SourceFile:<file>.dacpac`** it unpacks that into the folder `/TargetFile:`, with a script `model.sql` that creates the
 schema; no server, and no property applies. A file that is there is never replaced (`BLOCKED`), as with Microsoft's.
 What gosqlpackage has no T-SQL for is in a comment at the head of the script, and in the set `unsupported`.
 Logins and contained users have in the script the password that is in the package. Record: `file`, `folder`. Set: `files` (`name`).
+
+## Export
+
+`gosqlpackage /Action:Export /SourceServerName:… /SourceDatabaseName:… /TargetFile:<file>.bacpac`:
+the schema and the rows of a database.
+
+- **What the package cannot have in full** is `UNSUPPORTED` (11) as with Extract. What no BACPAC can hold, as Microsoft's
+  Export refuses it, is `BLOCKED` (7), all of it in the set `notExportable` (`type`, `object`, `problem`):
+  - Windows logins and their users, procedures `FOR REPLICATION`, `CONNECT` for `guest` and a few more.
+    `/p:AllowUnsupportedObjects=True` leaves these out too, with what needs them;
+  - names of another database or of nothing, and users whose login is gone. `/p:VerifyExtraction=False` takes them as they are;
+  - a table that cannot be read, as its clustered index is disabled or the login lacks `UNMASK` for a masked column, and a foreign
+    key from a table whose rows are in the package to one whose rows are not. No property takes these.
+- `/p:TableData=dbo.t` or `=[dbo].[my table]`, once for each table, exports the rows of these only; the schema is whole.
+- **Each table is read by itself**: what others write meanwhile can be in one table and not in another, or a row missing or there twice,
+  as with Microsoft's. `/p:SnapshotIsolation=True` has each table as it was when the read of it began; the database has to allow it
+  (`BLOCKED`). For one instant, stop the writing or export a database snapshot. `consistency` in the record is `none` or `table`.
+- A security policy that filters rows does so here too: a warning names each such table.
+- `/MaxParallelism:` tables at a time (8). `/p:CompressionOption=`; `/OverwriteFiles:` and the file as with Extract.
+- `/p:LongRunningCommandTimeout=` is for the rows of one table, `/p:CommandTimeout=` for any other query.
+  `/p:TempDirectoryForTableData=` changes nothing, nor does `/p:TargetEngineVersion=`; `V11` gives a warning.
+
+Record: `file`, `database`, `platform`, `objects`, `tables`, `rows`, `consistency`. Sets: `objects` (`type`, `count`), `tables` with
+rows (`schema`, `table`, `rows`). The diagnostic log has the progress.
 
 ## Import
 

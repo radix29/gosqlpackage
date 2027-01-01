@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -73,11 +72,7 @@ func importPackage(ctx context.Context, r *Request) (*output.Result, error) {
 		add("tables", strconv.Itoa(len(got.Tables)))
 		add("rows", strconv.FormatInt(got.Rows, 10))
 		add("complete", strconv.FormatBool(err == nil))
-		set := newSet("tables", textual("schema"), textual("table"), number("rows"))
-		for _, t := range got.Tables {
-			set.add(t.Schema, t.Table, strconv.FormatInt(t.Rows, 10))
-		}
-		res.Sets = append(res.Sets, set.done())
+		res.Sets = append(res.Sets, rowsSet(got.Tables))
 		res.Warnings = append(res.Warnings, got.Notes...)
 		if len(refused) > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%d objects are not supported and were left out: see unsupported.", len(refused)))
@@ -112,11 +107,9 @@ func (r *Request) importOptions() (dac.ImportOptions, error) {
 	if o.MaxSizeGB, _ = strconv.Atoi(r.property("DatabaseMaximumSize")); o.MaxSizeGB < 0 {
 		return o, usage("It is in GB; 0 is the default of the edition.", "/p:DatabaseMaximumSize=%d is not a valid value", o.MaxSizeGB)
 	}
-	o.MaxParallelism, _ = strconv.Atoi(cmp.Or(r.Value("MaxParallelism"), "8"))
-	if o.MaxParallelism < 1 {
-		return o, usage("It is 1 or more.", "/MaxParallelism:%d is not a valid value", o.MaxParallelism)
-	}
-	return o, nil
+	var err error
+	o.MaxParallelism, err = r.parallelism()
+	return o, err
 }
 
 // logImport puts the progress in the diagnostic log.

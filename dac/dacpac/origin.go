@@ -32,7 +32,7 @@ type Metadata struct {
 // model has an effect; the rest is information.
 type Origin struct {
 	PackageVersion       string // of the format; the writer's default is Microsoft's
-	ContainsExportedData bool   // the writer sets it when there are data files
+	ContainsExportedData bool   // of a BACPAC, also without rows; never of a DACPAC, also with rows: Publish refuses it then
 	StreamVersions       []StreamVersion
 
 	Identity       string    // a GUID, new for each package

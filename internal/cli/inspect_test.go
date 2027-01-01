@@ -52,6 +52,7 @@ func testPackage(t *testing.T, extra string, rows []byte, counted int64) string 
 	w.Metadata = dacpac.Metadata{Name: "app", Version: "1.0.0.0"}
 	w.Origin.ProductName = "Tool, Version=1"
 	w.Origin.ProductVersion = "9.1"
+	w.Origin.ContainsExportedData = true
 	w.Origin.Statistics = &dacpac.ExportStatistics{TableRowCount: counted}
 	m, err := w.CreateModel()
 	if err == nil {
@@ -171,7 +172,7 @@ func TestInspectFindings(t *testing.T) {
 }
 
 func TestRunNotAvailable(t *testing.T) {
-	r, err := Read([]string{"/a:Export", "/ssn:s"}, Env{})
+	r, err := Read([]string{"/a:Publish", "/ssn:s"}, Env{})
 	if err != nil {
 		t.Fatal(err)
 	}

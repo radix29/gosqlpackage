@@ -4,90 +4,45 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/radix29/gokit/fileutil"
+	"github.com/radix29/gosmo"
 	"github.com/radix29/gosqlpackage/dac"
-	"github.com/radix29/gosqlpackage/dac/ddl"
 	"github.com/radix29/gosqlpackage/internal/output"
 	"github.com/radix29/gosqlpackage/internal/version"
 )
 
 // extract is /Action:Extract. The file is there only when it is whole.
 func extract(ctx context.Context, r *Request) (*output.Result, error) {
-	file := r.Value(paramTargetFile)
-	if file == "" {
-		return nil, usage(helpHint, "the Extract action needs /TargetFile:")
-	}
-	if r.Value(paramSourceFile) != "" {
+	if r.Value(paramSourceFile) != "" && r.Value(paramTargetFile) != "" {
 		return unpack(ctx, r)
 	}
 	o, err := r.extractOptions()
 	if err != nil {
 		return nil, err
 	}
-	source, err := r.database("Source")
+	var got *dac.ExtractResult
+	res, err := r.writePackage(ctx, ".dacpac", func(db *gosmo.Database, to io.Writer) (err error) {
+		got, err = dac.Extract(ctx, db, to, o)
+		return err
+	})
 	if err != nil {
-		return nil, err
+		return res, err
 	}
-	if err := r.checkTargetFile(file, ".dacpac"); err != nil {
-		return nil, err
-	}
-	s, err := source.open(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
-	to, err := fileutil.CreateStream(file, 0o666)
-	if err != nil {
-		return nil, usage("", "/TargetFile: %v", err)
-	}
-	defer to.Abort()
-	start := time.Now()
-	got, err := dac.Extract(ctx, s.DatabaseRef(source.options.Database), to, o)
-	if e, ok := errors.AsType[*dac.UnsupportedError](err); ok {
-		return &output.Result{Sets: []output.Set{refusedSet(e.Refused)}}, output.NewError(output.CodeUnsupported, err.Error(),
-			"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. No file was written.")
-	}
-	if e, ok := errors.AsType[*dac.UnresolvedError](err); ok {
-		return &output.Result{Sets: []output.Set{problemsSet("unresolved", e.Problems)}}, output.NewError(output.CodeBlocked, err.Error(),
-			"The set unresolved lists all of them. /p:VerifyExtraction=False takes the database as it is. No file was written.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := to.Commit(); err != nil {
-		return nil, fmt.Errorf("write /TargetFile: %w", err)
-	}
-	slog.Info("extracted", "elements", len(got.Model.Elements), "elapsed", time.Since(start))
-
-	res := &output.Result{Sets: []output.Set{objectsSet(got.Model)}}
-	for _, f := range [][2]string{{"file", file}, {"database", source.options.Database}, {"name", got.Metadata.Name}, {"version", got.Metadata.Version},
-		{"platform", platformName(got.Model)}, {"objects", strconv.Itoa(len(got.Model.Elements))}} {
+	for _, f := range [][2]string{{"name", got.Metadata.Name}, {"version", got.Metadata.Version}, {"platform", platformName(got.Model)}, {"objects", strconv.Itoa(len(got.Model.Elements))}} {
 		res.Fields = append(res.Fields, output.Field{Key: f[0], Value: f[1]})
 	}
-	for _, x := range got.Lost {
-		res.Warnings = append(res.Warnings, "Not in the package, as it would not be in one of Microsoft's: "+lostText(x))
+	res.Sets = append(res.Sets, objectsSet(got.Model))
+	if o.AllTableData || len(o.Tables) > 0 {
+		res.Sets = append(res.Sets, rowsSet(got.Tables))
 	}
-	if len(got.LeftOut) > 0 {
-		res.Sets = append(res.Sets, refusedSet(got.LeftOut))
-		res.Warnings = append(res.Warnings, fmt.Sprintf("%d objects or attributes are not supported and were left out: see unsupported.", len(got.LeftOut)))
-	}
+	addLeftOut(res, got.Notes, got.Lost, got.LeftOut)
 	return res, nil
-}
-
-func lostText(x ddl.Refused) string {
-	typ := strings.TrimPrefix(x.Element.Type, "Sql")
-	if x.Element.Name != "" {
-		typ += " " + x.Element.Name
-	}
-	return typ + ": " + strings.TrimPrefix(x.Err.Error(), "not supported: ")
 }
 
 // checkTargetFile looks at the file to write, before a server is asked for anything.
@@ -125,9 +80,9 @@ func (r *Request) extractOptions() (dac.ExtractOptions, error) {
 		IgnoreLogins:             is("IgnoreUserLoginMappings"),
 		IgnoreServerObjects:      !is("ExtractReferencedServerScopedElements"),
 		Verify:                   is("VerifyExtraction"),
-		Compression: map[string]dac.Compression{"Maximum": dac.CompressionMaximum, "Fast": dac.CompressionFast,
-			"SuperFast": dac.CompressionSuperFast, "NotCompressed": dac.CompressionNone}[r.property("CompressionOption")],
-		CommandTimeout: r.timeouts.command,
+		AllTableData:             is("ExtractAllTableData"),
+		Compression:              r.compression(),
+		CommandTimeout:           r.timeouts.command,
 	}
 	var numbers []string
 	for _, name := range []string{"DacMajorVersion", "DacMinorVersion"} {
@@ -138,8 +93,12 @@ func (r *Request) extractOptions() (dac.ExtractOptions, error) {
 		numbers = append(numbers, strconv.Itoa(n))
 	}
 	o.Version = strings.Join(numbers, ".")
-	if is("ExtractAllTableData") || r.property("TableData") != "" {
-		return o, usage("Leave it out: the DACPAC has the schema then.", "table data in a DACPAC is not supported yet")
+	var err error
+	if o.DataOptions, err = r.dataOptions(); err != nil {
+		return o, err
+	}
+	if o.AllTableData && len(o.Tables) > 0 {
+		return o, usage("Leave one of them out.", "/p:ExtractAllTableData=True is for all tables, and /p:TableData= for some")
 	}
 	return o, nil
 }

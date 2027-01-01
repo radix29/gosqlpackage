@@ -8,7 +8,7 @@ W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same d
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
-(`dac/export_parts.go`) the same day. Next: W22. Facts it rests on: `docs/format.md`.
+(`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`). Next: W23. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -463,8 +463,10 @@ between our dacpac and its source, and MS publishes it to an empty database.
   `TestLiveWriteRows` compares the rows with Microsoft's Export, and with what its Import makes of ours. 2,700,000 rows of 8 columns in
   5 tables (570 MB), on 2025, 8 readers: 5.5 to 5.9 s with 165 MB of memory, against 28 and 39 s with 393 MB of Microsoft's; one reader 11.6 s
   with 56 MB. 960 values of 1 MB in 8 tables: up to 287 MB of memory.
-- **W22 (S)** `Export`, with a warning for the values that lost characters (`tableReader.read` counts them), with `checkExport` and a set of its problems, which `AllowUnsupportedObjects` has to take a stand on;
-  `ExtractAllTableData` and `TableData` for Extract.
+- **W22 (S)** Done. `Export` (`dac/export.go`) and its properties; `ExtractAllTableData` and `TableData` of Extract. A warning for values that
+  lost characters and for rows that a security policy filters; masked tables are refused. `AllowUnsupportedObjects` leaves out also what no
+  BACPAC can hold (`catalog.Options.LeaveOut`), but not names that stand for nothing: `VerifyExtraction=False` is for these. `TestLiveExport`
+  has our Import make the source again, and Microsoft's make what it makes of its own package; `TestLiveTableData` compares what is refused.
 
 *Usable:* `/Action:Export`; a full move between servers. *Done when* MS imports
 our bacpac and rows and schema match.

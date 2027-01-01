@@ -22,21 +22,21 @@ func (e *UnresolvedError) Error() string {
 	return fmt.Sprintf("%d names in the database stand for nothing in it, the first in %s", len(e.Problems), e.Problems[0])
 }
 
-// NotExportableError is that a database has what cannot be in a BACPAC.
+// NotExportableError is that a database has what cannot be in a BACPAC, or in a DACPAC with rows.
 type NotExportableError struct{ Problems []model.Problem }
 
 func (e *NotExportableError) Error() string {
-	return fmt.Sprintf("the database has %d things that cannot be in a BACPAC, the first is %s", len(e.Problems), e.Problems[0])
+	return fmt.Sprintf("the database has %d things that cannot be in a package with rows, the first is %s", len(e.Problems), e.Problems[0])
 }
 
-// checkExport refuses, with a [NotExportableError], the model m of db when it cannot be in a BACPAC.
+// checkExport refuses, with a [NotExportableError], the model m of db when it cannot be in a BACPAC with the rows of tables.
 // Without verify it leaves out what Microsoft's VerifyExtraction=False does: what the names in it stand for.
-func checkExport(ctx context.Context, db *gosmo.Database, m *model.Model, verify bool, limit time.Duration) error {
-	disabled, err := catalog.UnreadableTables(ctx, db, limit)
+func checkExport(ctx context.Context, db *gosmo.Database, m *model.Model, tables []*model.Element, verify bool, limit time.Duration) error {
+	rows, err := checkRows(ctx, db, m, tables, false, limit)
 	if err != nil {
 		return err
 	}
-	problems := append(notInBacpac(m), unreadable(m, disabled)...)
+	problems := append(notInBacpac(m), rows...)
 	if verify {
 		columns, err := catalog.MissingColumns(ctx, db, limit)
 		if err != nil {
@@ -50,13 +50,73 @@ func checkExport(ctx context.Context, db *gosmo.Database, m *model.Model, verify
 	return nil
 }
 
-// unreadable finds the tables that the server refuses to read, as their clustered index is disabled.
-// Microsoft's Export fails only when it comes to their rows, also when there are none. disabled is
-// of [catalog.UnreadableTables].
-func unreadable(m *model.Model, disabled map[string]string) []model.Problem {
+// checkRows finds why a package of m cannot have the rows of tables and of no others.
+func checkRows(ctx context.Context, db *gosmo.Database, m *model.Model, tables []*model.Element, inDacpac bool, limit time.Duration) ([]model.Problem, error) {
+	disabled, err := catalog.UnreadableTables(ctx, db, limit)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := maskedFor(ctx, db, tables, limit)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(unreadable(tables, disabled), hidden, cutKeys(m, tables, inDacpac)), nil
+}
+
+// maskedFor finds those of tables with a column that the login sees masked. They cannot be read as Microsoft's Export does, which
+// warns and has the masks in the package: the server masks what tableReader converts a column to, which then is no value of its type.
+func maskedFor(ctx context.Context, db *gosmo.Database, tables []*model.Element, limit time.Duration) ([]model.Problem, error) {
+	if !slices.ContainsFunc(tables, func(e *model.Element) bool {
+		return slices.ContainsFunc(e.Relationship("Columns"), func(c model.Entry) bool { return c.Element != nil && c.Element.Property("MaskingFunction") != nil })
+	}) {
+		return nil, nil
+	}
+	names, err := maskedTables(ctx, db, limit)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.Problem
+	for _, e := range tables {
+		if slices.Contains(names, e.Name) {
+			out = append(out, model.Problem{Element: e, Text: "the login sees masks in place of its values: it needs the permission UNMASK"})
+		}
+	}
+	return out, nil
+}
+
+// cutKeys finds the foreign keys between a table whose rows are in the package and one whose rows are not. Microsoft's Export
+// takes one to a table that is in it, its Extract neither.
+func cutKeys(m *model.Model, tables []*model.Element, inDacpac bool) []model.Problem {
+	in := map[string]bool{}
+	for _, e := range tables {
+		in[e.Name] = true
+	}
 	var out []model.Problem
 	for _, e := range m.Elements {
-		if index, ok := disabled[e.Name]; ok && e.Type == "SqlTable" {
+		if e.Type != "SqlForeignKeyConstraint" {
+			continue
+		}
+		from, to := e.Relationship("DefiningTable"), e.Relationship("ForeignTable")
+		if len(from) != 1 || len(to) != 1 {
+			continue
+		}
+		switch a, b := from[0].Name(), to[0].Name(); {
+		case in[a] && !in[b]:
+			out = append(out, model.Problem{Element: e, Text: "the rows of " + a + " are to be in the package without those of " + b + ", which it refers to"})
+		case inDacpac && in[b] && !in[a]:
+			out = append(out, model.Problem{Element: e, Text: "the rows of " + b + " are to be in the package without those of " + a + ", which refers to it"})
+		}
+	}
+	return out
+}
+
+// unreadable finds those of tables that the server refuses to read, as their clustered index is disabled.
+// Microsoft's Export fails only when it comes to their rows, also when there are none. disabled is
+// of [catalog.UnreadableTables].
+func unreadable(tables []*model.Element, disabled map[string]string) []model.Problem {
+	var out []model.Problem
+	for _, e := range tables {
+		if index, ok := disabled[e.Name]; ok {
 			out = append(out, model.Problem{Element: e, Text: "its rows cannot be read, as its clustered index " + gosmo.QuoteName(index) + " is disabled"})
 		}
 	}

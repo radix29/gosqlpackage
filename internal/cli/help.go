@@ -10,6 +10,7 @@ var Examples = []string{
 	"gosqlpackage /Action:Inspect /SourceFile:app.bacpac",
 	"gosqlpackage /a:Inspect /sf:app.dacpac /OutputFormat:json",
 	"gosqlpackage /a:Extract /ssn:server /sdn:app /su:sa /SourcePasswordEnv:SQL_PASSWORD /tf:app.dacpac",
+	"gosqlpackage /a:Export /ssn:server /sdn:app /su:sa /SourcePasswordEnv:SQL_PASSWORD /tf:app.bacpac",
 	"gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD",
 }
 

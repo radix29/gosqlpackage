@@ -154,7 +154,7 @@ func TestLiveExportCheck(t *testing.T) {
 					want[i] = "[guest]"
 					slices.Sort(want)
 				}
-				e, ok := errors.AsType[*NotExportableError](checkExport(t.Context(), db, m, verify, 0))
+				e, ok := errors.AsType[*NotExportableError](checkExport(t.Context(), db, m, allTables(t, m), verify, 0))
 				if !ok {
 					t.Fatal("nothing is refused")
 				}
@@ -178,7 +178,7 @@ func TestLiveExportCheckTakes(t *testing.T) {
 			db := s.smo.DatabaseRef(database)
 			m, _, err := catalog.Read(t.Context(), db, catalog.Options{})
 			if err == nil {
-				err = checkExport(t.Context(), db, m, true, 0)
+				err = checkExport(t.Context(), db, m, allTables(t, m), true, 0)
 			}
 			if err != nil {
 				t.Error(err)

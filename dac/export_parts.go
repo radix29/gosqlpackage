@@ -34,6 +34,8 @@ type rowsOptions struct {
 	// snapshot has each table read as it was when the read of it began. The database has to allow it.
 	snapshot bool
 	timeout  time.Duration // for the rows of one table; 0 is no limit
+	// progress, unless nil, is told when a table is read, one call at a time.
+	progress func(TableRows)
 }
 
 // rowsRead is what [writeRows] read of a table.
@@ -52,6 +54,8 @@ type rowsRead struct {
 type rowsWriter struct {
 	rowsOptions
 	db *gosmo.Database
+
+	telling sync.Mutex // progress
 
 	mu sync.Mutex // p
 	p  *dacpac.Writer
@@ -109,6 +113,7 @@ func writeRows(ctx context.Context, db *gosmo.Database, p *dacpac.Writer, x *mod
 					if err := w.table(ctx, conn, readers[order[n]], &out[order[n]]); err != nil {
 						return err
 					}
+					w.tell(out[order[n]])
 				}
 			})
 		}
@@ -141,6 +146,14 @@ func (w *rowsWriter) session(ctx context.Context, f func(context.Context, *sql.C
 		}
 		return err
 	})
+}
+
+func (w *rowsWriter) tell(r rowsRead) {
+	if w.progress != nil {
+		w.telling.Lock()
+		defer w.telling.Unlock()
+		w.progress(TableRows{Schema: r.schema, Table: r.table, Rows: r.rows})
+	}
 }
 
 // table reads one table into files. The last of them may be still on its way when it returns.

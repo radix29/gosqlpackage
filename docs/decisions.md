@@ -20,3 +20,6 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **What the Query Store has gathered is not schema**: forced plans and query hints are neither in the package nor refused.
 - **That `public` may no longer read a view in `sys` is not seen when it was a `REVOKE`**, only as a `DENY`: every new
   database grants these, and the catalog does not have what was taken away.
+- **Export refuses a table with a column that the login sees masked**, where Microsoft's only warns and exports the masks. The server masks what we convert a
+  column to, which gives no value of its type, and a package of masks is a loss. The login needs `UNMASK`.
+- **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.

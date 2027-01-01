@@ -42,8 +42,8 @@ var actions = []struct {
 	help   string
 	run    handler
 }{
-	{Extract, "Extract", "Write a database's schema to a DACPAC, or unpack one", extract},
-	{Export, "Export", "Write a database's schema and data to a BACPAC", nil},
+	{Extract, "Extract", "Write a database's schema to a DACPAC, with data if asked for, or unpack one", extract},
+	{Export, "Export", "Write a database's schema and data to a BACPAC", export},
 	{Import, "Import", "Create a database from a BACPAC", importPackage},
 	{Publish, "Publish", "Bring a database to the schema of a DACPAC", nil},
 	{Script, "Script", "Write the script that Publish would run", nil},

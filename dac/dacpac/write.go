@@ -280,12 +280,9 @@ func (w *Writer) finish() error {
 	}
 	o := &w.Origin
 	o.Checksums = []Checksum{{URI: modelURI, Value: strings.ToUpper(hex.EncodeToString(w.model.Sum(nil)))}}
-	if len(w.rels) > 0 {
-		o.ContainsExportedData = true
-	}
 	if o.PackageVersion == "" {
 		o.PackageVersion = "3.0.0.0"
-		if o.ContainsExportedData {
+		if o.ContainsExportedData || len(w.rels) > 0 {
 			o.PackageVersion = "3.1.0.0"
 		}
 	}

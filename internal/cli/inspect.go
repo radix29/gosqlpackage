@@ -63,7 +63,7 @@ func inspect(ctx context.Context, r *Request) (*output.Result, error) {
 		add("collationLcid", strconv.Itoa(m.CollationLCID))
 		add("caseSensitive", strconv.FormatBool(m.CaseSensitive))
 	}
-	add("containsData", strconv.FormatBool(o.ContainsExportedData))
+	add("containsData", strconv.FormatBool(o.ContainsExportedData || in.Rows > 0)) // a DACPAC with rows does not say so
 	created := ""
 	if !o.Start.IsZero() {
 		created = o.Start.Format(time.RFC3339)

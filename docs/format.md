@@ -86,6 +86,8 @@ GUID, start, end, product name, version, schema), `Server` (`@@VERSION` text and
 `ObjectCounts`), `ExportStatistics` (`SourceDatabaseSize`,
 `TableRowCountTotalTag`), `Checksums`, `ModelSchemaVersion`. [O]
 
+- **A DACPAC with rows says `ContainsExportedData` false**, at `Version` 3.1.0.0. With true, Publish refuses it: "Cannot create a DAC package from
+  a file that contains exported data". A bacpac has true also without a row. [O]
 - **The checksum is mandatory and enforced**: upper-case hex SHA-256 of the raw
   `model.xml` bytes. Wrong: "calculated checksum … is different". Absent:
   "missing or corrupted". [O]
@@ -461,6 +463,17 @@ And whatever `VerifyExtraction` is, for Azure SQL Database does not have it: [O]
 
 Filegroups, application roles, selective XML indexes, rules and defaults are taken. An index that includes a graph pseudocolumn
 ends Export with "Object reference not set to an instance of an object". A disabled clustered index of a table fails it at the rows, also when there are none. [O]
+
+### Choosing tables
+
+`/p:TableData=` of Export and Extract, seen on 2025: [O]
+
+- A name has two parts, each with or without brackets, and is found as the collation compares it. One that is not there is an error, as is a view.
+  The same text twice is refused, and the same table in another case fails at the rows; we take it once.
+- **A foreign key from a table that is listed to one that is not** is refused (SQL71564), a disabled one too. Extract refuses it the other way round as well.
+- `ExtractAllTableData=True` beside `TableData` is an error. Extract with rows refuses nothing else that it takes without: not what § What Export refuses has.
+- A masked column and a security policy give a warning whoever the login is, and the policy filters the rows of sysadmin too.
+- `TargetEngineVersion=V11` refuses more: tables without a clustered index, masked columns, security policies. `V12` is as `Latest`.
 
 ## Row data (`.BCP`)
 

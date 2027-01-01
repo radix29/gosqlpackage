@@ -91,6 +91,19 @@ func notKnown(problem string) error {
 	return fmt.Errorf("%w: %s", ErrNotKnown, problem)
 }
 
+// leaveOutMore refuses the elements of problems, and takes them out of the model: not each has a name that leaveOut
+// goes by.
+func (r *reader) leaveOutMore(problems []model.Problem) {
+	out := map[*model.Element]bool{}
+	for _, p := range problems {
+		if !out[p.Element] {
+			out[p.Element] = true
+			r.refuse(p.Element.Type, p.Element.Name, notKnown(p.Text))
+		}
+	}
+	r.m.Elements = slices.DeleteFunc(r.m.Elements, func(e *model.Element) bool { return out[e] })
+}
+
 // leaveOut takes what is refused out of the model, and what cannot be without it. A part of an
 // object, such as an index, a trigger or a permission, goes with it and is not listed.
 func (r *reader) leaveOut() {

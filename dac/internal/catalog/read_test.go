@@ -505,3 +505,24 @@ func TestLeaveOut(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// What LeaveOut finds goes with its parts, and is listed once.
+func TestReadLeaveOut(t *testing.T) {
+	f := catalog(t, map[string]gosmotest.Responder{"FROM sys.database_permissions": gosmotest.Rows(permissionRow(0, "SELECT", "G", ""))})
+	m, refused, err := Read(t.Context(), f.Server().DatabaseRef("d"), Options{LeaveOut: func(m *model.Model) []model.Problem {
+		find(t, m, "SqlPermissionStatement") // it is there so far
+		u := find(t, m, "SqlUser")
+		return []model.Problem{{Element: u, Text: "one"}, {Element: u, Text: "two"}}
+	}, AllowUnsupportedObjects: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refused) != 1 || refused[0].String() != "SqlUser [u]: not supported: one" {
+		t.Errorf("%v", refused)
+	}
+	for _, e := range m.Elements {
+		if e.Type == "SqlUser" || e.Type == "SqlPermissionStatement" {
+			t.Errorf("%s %s is there", e.Type, e.Name)
+		}
+	}
+}

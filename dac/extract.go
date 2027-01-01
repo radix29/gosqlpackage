@@ -1,6 +1,7 @@
 package dac
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -45,6 +46,10 @@ type ExtractOptions struct {
 	// a user whose login is gone.
 	Verify bool
 
+	// AllTableData has the rows of all tables in the package, and DataOptions.Tables those of some.
+	AllTableData bool
+	DataOptions
+
 	// Compression is that of the package.
 	Compression Compression
 	// CommandTimeout is the longest that a query may take. 0 is no limit.
@@ -76,12 +81,16 @@ type ExtractResult struct {
 	// Lost is the attributes that the package does not have, nor would one of Microsoft's. The
 	// objects are there. An Element here is only a type and a name, in LeftOut too.
 	Lost []ddl.Refused
+	// Tables is those whose rows were asked for, with how many there are; Notes is what the caller may not expect of them.
+	Tables []TableRows
+	Notes  []string
 }
 
 // Extract writes the schema of db to w as a DACPAC.
 //
 // What the package cannot have in full is refused with an [UnsupportedError], and by
-// ExtractOptions.Verify with an [UnresolvedError], before anything is written.
+// ExtractOptions.Verify with an [UnresolvedError]; with rows also what keeps them out, with a [NotExportableError].
+// All of that is before anything is written.
 func Extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOptions) (*ExtractResult, error) {
 	res, err := extract(ctx, db, w, o)
 	if err != nil {
@@ -92,21 +101,18 @@ func Extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOpti
 
 func extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOptions) (*ExtractResult, error) {
 	started := time.Now()
-	info := db.Server().Info()
-	if err := checkServer(info); err != nil {
+	if o.AllTableData && len(o.Tables) > 0 {
+		return nil, errors.New("the rows of all tables are asked for, and those of some")
+	}
+	if err := checkServer(db.Server().Info()); err != nil {
 		return nil, err
 	}
-	m, left, err := catalog.Read(ctx, db, catalog.Options{
+	res := &ExtractResult{Metadata: dacpac.Metadata{Name: cmp.Or(o.Name, db.Name), Version: cmp.Or(o.Version, "1.0"), Description: o.Description}}
+	var err error
+	res.Model, res.LeftOut, res.Lost, err = readCatalog(ctx, db, catalog.Options{
 		AllowUnsupportedObjects: o.AllowUnsupportedObjects, IgnorePermissions: !o.Permissions, IgnoreExtendedProperties: o.IgnoreExtendedProperties,
 		IgnoreLogins: o.IgnoreLogins, IgnoreServerObjects: o.IgnoreServerObjects, Timeout: o.CommandTimeout,
 	})
-	if e, ok := errors.AsType[*catalog.RefusedError](err); ok {
-		u := &UnsupportedError{ofDatabase: true}
-		for _, r := range e.Refused {
-			u.Refused = append(u.Refused, refusedOf(r))
-		}
-		return nil, u
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -115,48 +121,116 @@ func extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOpti
 		if err != nil {
 			return nil, err
 		}
-		if problems := unresolved(m, columns); len(problems) > 0 {
+		if problems := unresolved(res.Model, columns); len(problems) > 0 {
 			return nil, &UnresolvedError{problems}
 		}
 	}
-	res := &ExtractResult{Model: m, Metadata: dacpac.Metadata{Name: o.Name, Version: o.Version, Description: o.Description}}
-	if o.Name == "" {
-		res.Metadata.Name = db.Name
-	}
-	if o.Version == "" {
-		res.Metadata.Version = "1.0"
-	}
-	for _, r := range left {
-		if r.Lost {
-			res.Lost = append(res.Lost, refusedOf(r))
-		} else {
-			res.LeftOut = append(res.LeftOut, refusedOf(r))
+	c := contents{model: res.Model, metadata: res.Metadata, started: started, productName: o.ProductName, productVersion: o.ProductVersion,
+		level: o.Compression.level(), limit: o.CommandTimeout}
+	if o.AllTableData || len(o.Tables) > 0 {
+		if c.tables, err = chosenTables(res.Model, o.Tables); err != nil {
+			return nil, err
 		}
+		problems, err := checkRows(ctx, db, res.Model, c.tables, true, o.CommandTimeout)
+		if err != nil {
+			return nil, err
+		}
+		if len(problems) > 0 {
+			return nil, &NotExportableError{problems}
+		}
+		c.rows = o.rows(c.level)
 	}
-	statistics, err := sourceStatistics(ctx, db, o.CommandTimeout)
+	res.Tables, res.Notes, err = c.write(ctx, db, w)
 	if err != nil {
 		return nil, err
 	}
+	return res, nil
+}
 
+// readCatalog is [catalog.Read] with the errors and lists of this package.
+func readCatalog(ctx context.Context, db *gosmo.Database, o catalog.Options) (m *model.Model, leftOut, lost []ddl.Refused, err error) {
+	m, all, err := catalog.Read(ctx, db, o)
+	if e, ok := errors.AsType[*catalog.RefusedError](err); ok {
+		u := &UnsupportedError{ofDatabase: true}
+		for _, r := range e.Refused {
+			u.Refused = append(u.Refused, refusedOf(r))
+		}
+		return nil, nil, nil, u
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, r := range all {
+		if r.Lost {
+			lost = append(lost, refusedOf(r))
+		} else {
+			leftOut = append(leftOut, refusedOf(r))
+		}
+	}
+	return m, leftOut, lost, nil
+}
+
+// contents is what is in a package.
+type contents struct {
+	model                       *model.Model
+	metadata                    dacpac.Metadata
+	isBacpac                    bool
+	started                     time.Time
+	productName, productVersion string
+	level                       int
+	tables                      []*model.Element // whose rows are in it
+	rows                        rowsOptions
+	limit                       time.Duration // of a query, but for the rows
+}
+
+// write reads the rows from db and writes the package to w. It says how many there are, and what the caller may not expect of them.
+func (c *contents) write(ctx context.Context, db *gosmo.Database, w io.Writer) ([]TableRows, []string, error) {
+	fail := func(err error) ([]TableRows, []string, error) { return nil, nil, err }
+	statistics, err := sourceStatistics(ctx, db, c.limit)
+	if err != nil {
+		return fail(err)
+	}
+	notes, err := filteredRows(c.model, c.tables)
+	if err != nil {
+		return fail(err)
+	}
 	p := dacpac.NewWriter(w)
-	p.SetLevel(o.Compression.level())
-	p.Metadata = res.Metadata
-	p.Origin = dacpac.Origin{Identity: newGUID(), Start: started, ProductName: o.ProductName, ProductVersion: versionNumbers.FindString(strings.TrimPrefix(o.ProductVersion, "v")),
-		ServerVersion: info.OSVersion, ObjectCounts: objectCounts(m), Statistics: statistics, ModelSchemaVersion: m.SchemaVersion}
-	if o.ProductVersion != "" {
-		p.Origin.ProductName += ", Version=" + o.ProductVersion
+	p.SetLevel(c.level)
+	p.Metadata = c.metadata
+	p.Origin = dacpac.Origin{Identity: newGUID(), Start: c.started, ProductName: c.productName, ProductVersion: versionNumbers.FindString(strings.TrimPrefix(c.productVersion, "v")),
+		ServerVersion: db.Server().Info().OSVersion, ObjectCounts: objectCounts(c.model), Statistics: statistics, ModelSchemaVersion: c.model.SchemaVersion,
+		ContainsExportedData: c.isBacpac} // also without a row, as Microsoft's
+	if c.productVersion != "" {
+		p.Origin.ProductName += ", Version=" + c.productVersion
 	}
 	to, err := p.CreateModel()
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
-	if err := m.Write(ctxWriter{ctx, to}); err != nil {
-		return nil, err
+	if err := c.model.Write(ctxWriter{ctx, to}); err != nil {
+		return fail(err)
+	}
+	var tables []TableRows
+	if len(c.tables) > 0 {
+		read, err := writeRows(ctx, db, p, c.model.Index(), c.tables, c.rows)
+		if err != nil {
+			return fail(err)
+		}
+		for _, r := range read {
+			tables = append(tables, TableRows{Schema: r.schema, Table: r.table, Rows: r.rows})
+			if r.lost > 0 {
+				notes = append(notes, fmt.Sprintf("%d values of type sql_variant in %s have characters that the package cannot hold: it has a question mark for each, as one of Microsoft's.",
+					r.lost, gosmo.QualifiedName(r.schema, r.table)))
+			}
+		}
 	}
 	if err := p.Close(); err != nil {
-		return nil, err
+		return fail(err)
 	}
-	return res, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return fail(err)
+	}
+	return tables, notes, nil
 }
 
 // versionNumbers is what Microsoft's tools take for a version. Longer numbers are none.

@@ -95,7 +95,8 @@ func TestCheckExport(t *testing.T) {
 	windows := &model.Element{Type: "SqlLogin", Name: `[d\u]`, Properties: []model.Property{{Name: "IsMappedToWindowsLogin", Value: "True"}}}
 	view := element("SqlView", "[dbo].[v]", "QueryDependencies", model.Entry{Unresolved: []*model.Annotation{{Name: "[dbo].[x]"}}})
 	check := func(f *gosmotest.Fake, verify bool, all ...*model.Element) ([]string, error) {
-		err := checkExport(t.Context(), f.Server().DatabaseRef("d"), &model.Model{Elements: all}, verify, 0)
+		m := &model.Model{Elements: all}
+		err := checkExport(t.Context(), f.Server().DatabaseRef("d"), m, allTables(t, m), verify, 0)
 		if e, ok := errors.AsType[*NotExportableError](err); ok {
 			return texts(e.Problems), nil
 		}

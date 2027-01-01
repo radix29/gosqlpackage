@@ -79,31 +79,42 @@ func (b *builder) xmlSchemaCollection(c model.XMLSchemaCollection) {
 }
 
 func (b *builder) rule(r model.Rule) {
-	b.legacy("RULE", "sys.sp_bindrule", r.Name, r.ExpressionScript, r.BoundTargets)
+	b.legacy("RULE", r.Name, r.ExpressionScript, r.BoundTargets)
 }
 
 func (b *builder) defaultObject(d model.Default) {
-	b.legacy("DEFAULT", "sys.sp_bindefault", d.Name, d.ExpressionScript, d.BoundTargets)
+	b.legacy("DEFAULT", d.Name, d.ExpressionScript, d.BoundTargets)
 }
 
 // legacy binds when the rows are there. A rule does not look at rows that exist,
 // but would refuse those that come. And a table made after its type was bound
 // takes the binding over, though the file may say that its column has none.
-func (b *builder) legacy(kind, bind, name string, expression model.Script, targets []model.Reference) {
+func (b *builder) legacy(kind, name string, expression model.Script, targets []model.Reference) {
 	name = b.name(name, 2)
 	s := b.add("CREATE " + kind + " " + name + " AS " + b.expression(expression) + ";")
 	// Extract does not say under which setting it was made. No name of a column can
 	// be in it, so that what is in double quotes is a string.
 	s.Settings.QuotedIdentifiers = !strings.Contains(expression.Text, `"`)
 	for _, r := range targets {
-		p, err := model.SplitName(r.Name)
-		sql := "EXEC " + bind + " " + tsql.QuoteLiteral(name) + ", " + tsql.QuoteLiteral(model.JoinName(p...))
-		switch {
-		case err != nil || len(p) != 2 && len(p) != 3:
-			b.invalid("the name %q", r.Name)
-		case len(p) == 2: // a type; its columns are targets of their own
-			sql += ", N'futureonly'"
-		}
-		b.add(sql + ";").AfterRows = true
+		b.add(b.bind(b.element, r.Name)).AfterRows = true
 	}
+}
+
+// bind is the statement that binds the rule or default e to a column or a type, in place of what that has.
+func (b *builder) bind(e *model.Element, to string) string {
+	p, err := model.SplitName(to)
+	sql := "EXEC " + legacyProcedures[e.Type].bind + " " + tsql.QuoteLiteral(b.name(e.Name, 2)) + ", " + tsql.QuoteLiteral(model.JoinName(p...))
+	switch {
+	case err != nil || len(p) != 2 && len(p) != 3:
+		b.invalid("the name %q", to)
+	case len(p) == 2: // a type; its columns are targets of their own
+		sql += ", N'futureonly'"
+	}
+	return sql + ";"
+}
+
+// legacyProcedures are those for a rule and a default, and the column of sys.columns and sys.types that has it.
+var legacyProcedures = map[string]struct{ bind, unbind, column string }{
+	"SqlRule":    {"sys.sp_bindrule", "sys.sp_unbindrule", "rule_object_id"},
+	"SqlDefault": {"sys.sp_bindefault", "sys.sp_unbindefault", "default_object_id"},
 }

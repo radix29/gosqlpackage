@@ -24,10 +24,12 @@ import (
 type alterCase struct {
 	name, schema string
 	batches      [2][]string
+	check        string  // a query whose rows are not to change
+	refused      bool    // both ways
 	anew         [2]bool // the table would have to be made anew: to get to the second, and back
 }
 
-func alterCases(t *testing.T, major int) (out []alterCase) {
+func alterCases(t *testing.T, major int, fullText bool) (out []alterCase) {
 	t.Helper()
 	text, err := os.ReadFile("testdata/alter.sql")
 	if err != nil {
@@ -50,10 +52,17 @@ func alterCases(t *testing.T, major int) (out []alterCase) {
 			case "anew":
 				c.anew = [2]bool{rest != "back", rest != ""}
 			case "memory":
+			case "fulltext":
+				skip = !fullText
+			case "refused":
+				c.refused = true
+			case "check":
+				c.check = rest
 			default:
 				t.Fatalf("%s: %s", c.name, line)
 			}
 		}
+		c.check = strings.ReplaceAll(c.check, "'$'", "'"+c.schema+"'")
 		if skip {
 			continue
 		}
@@ -82,7 +91,7 @@ func only(m *model.Model, schema string) *model.Model {
 				name += n[0].Name()
 			}
 		}
-		if part.MatchString(name) {
+		if part.MatchString(name) || e.Type == "SqlFilegroup" {
 			out.Elements = append(out.Elements, e)
 		}
 	}
@@ -130,12 +139,46 @@ func rowsOf(t *testing.T, c *sql.Conn, schema string) map[string]map[string][]st
 	return out
 }
 
+// addFile gives a filegroup a file, or the folder of memory-optimized tables.
+func addFile(filegroup string) string {
+	return "DECLARE @s nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = " + filegroup + ", FILENAME = ''' + CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + DB_NAME() + N'_" +
+		filegroup + "'') TO FILEGROUP " + filegroup + "'; EXEC (@s)"
+}
+
+// checkOf is the rows, of one column, of the query of a case.
+func checkOf(t *testing.T, c *sql.Conn, query string) (out []string) {
+	t.Helper()
+	if query == "" {
+		return nil
+	}
+	rows, err := c.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		t.Fatalf("%d rows, %v: %s", len(out), err, query)
+	}
+	return out
+}
+
 // TestLiveAlter takes each pair of testdata/alter.sql from the first schema to the second and back. Each statement has to
 // do at once, the rows have to be there still, and nothing may differ afterwards.
 func TestLiveAlter(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	cases := alterCases(t, s.major)
+	info, err := s.smo.FullTextInfo(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := alterCases(t, s.major, info.Installed)
 	const database = "gosmo_alter"
 	o := DefaultPublishOptions()
 	o.Compare = compare.Options{IgnoreFillFactor: false, Normalize: s.db}
@@ -145,7 +188,7 @@ func TestLiveAlter(t *testing.T) {
 		name := database + strings.Repeat("_to", j)
 		c := s.session(t, name, "")
 		for _, q := range []string{"ALTER DATABASE CURRENT SET CHANGE_TRACKING = ON", "ALTER DATABASE CURRENT ADD FILEGROUP m CONTAINS MEMORY_OPTIMIZED_DATA",
-			"DECLARE @s nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = m, FILENAME = ''' + CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + DB_NAME() + N'_m'') TO FILEGROUP m'; EXEC (@s)"} {
+			"ALTER DATABASE CURRENT ADD FILEGROUP one", "ALTER DATABASE CURRENT ADD FILEGROUP two", addFile("m"), addFile("one"), addFile("two")} {
 			if _, err := c.ExecContext(t.Context(), q); err != nil {
 				t.Fatal(err)
 			}
@@ -173,6 +216,12 @@ func TestLiveAlter(t *testing.T) {
 			}
 			t.Run([]string{"", "back from "}[way]+x.name, func(t *testing.T) {
 				p, err := NewPlan(t.Context(), only(next, x.schema), only(now, x.schema), o)
+				if x.refused {
+					if !errors.Is(err, ddl.ErrUnsupported) {
+						t.Errorf("not refused: %v", err)
+					}
+					return
+				}
 				if x.anew[way] {
 					if !errors.Is(err, ddl.ErrUnsupported) || !strings.Contains(err.Error(), "made anew") {
 						t.Errorf("not refused: %v", err)
@@ -185,10 +234,13 @@ func TestLiveAlter(t *testing.T) {
 				for _, k := range p.Kept {
 					t.Errorf("kept %s", k)
 				}
-				before := rowsOf(t, c, x.schema)
+				before, was := rowsOf(t, c, x.schema), checkOf(t, c, x.check)
 				t.Log(statementsOf(p))
 				if s.migrate(t, c, p); t.Failed() {
 					return
+				}
+				if is := checkOf(t, c, x.check); !slices.Equal(is, was) {
+					t.Errorf("was %q, is %q", was, is)
 				}
 				after := rowsOf(t, c, x.schema)
 				for table, columns := range before {
@@ -230,7 +282,10 @@ func TestLiveAlter(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, d := range diff {
-			if x := regexp.MustCompile(`\bc\d\d\b`).FindString(d); x == "" || done[x] {
+			if strings.Contains(d, "ABLE TRIGGER ") && strings.HasSuffix(d, "ON DATABASE") { // around all that it does
+				continue
+			}
+			if x := regexp.MustCompile(`c\d\d\b`).FindString(d); x == "" || done[x] {
 				t.Errorf("sqlpackage: %s", d)
 			}
 		}

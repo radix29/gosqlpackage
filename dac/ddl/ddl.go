@@ -82,6 +82,8 @@ type Generator struct {
 	// clustered is the clustered index or key of each table or view, keysOf its unique ones.
 	clustered, keysOf map[*model.Element][]*model.Element
 	withOption        []*model.Element // the permissions WITH GRANT OPTION
+	// rests is what each element rests on, resting the other way round: see relations.
+	rests, resting map[*model.Element][]*model.Element
 	// inline is the keys and indexes of each memory-optimized table.
 	inline map[*model.Element][]*model.Element
 }
@@ -259,8 +261,10 @@ type builder struct {
 	out       []Statement
 	problems  []error
 
-	dropExisting      bool // an index takes the place of the one with its name
-	spells, spellsXML bool // the compression in full: see spell
+	formerOwner       string          // who can grant no more what is granted again
+	dropExisting      bool            // an index takes the place of the one with its name
+	spells, spellsXML bool            // the compression in full: see spell
+	only              map[string]bool // the options of the database that differ; nil to write all
 }
 
 // create calls write with the view of b's element.

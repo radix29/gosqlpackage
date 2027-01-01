@@ -54,6 +54,9 @@ var restorable = map[string]bool{
 	"SqlIndex": true, "SqlColumnStoreIndex": true, "SqlXmlIndex": true, "SqlSpatialIndex": true, "SqlStatistic": true, "SqlFullTextIndex": true,
 	"SqlView": true, "SqlProcedure": true, "SqlScalarFunction": true, "SqlInlineTableValuedFunction": true, "SqlMultiStatementTableValuedFunction": true,
 	"SqlDmlTrigger": true, "SqlSecurityPolicy": true, "SqlTableType": true, "SqlPermissionStatement": true, "SqlExtendedProperty": true,
+	"SqlUserDefinedDataType": true, "SqlXmlSchemaCollection": true, "SqlSynonym": true, "SqlRule": true, "SqlDefault": true,
+	"SqlSequence": true, // Migrate takes it to its value
+	"SqlUser":     true, "SqlRoleMembership": true, "SqlFullTextCatalog": true, "SqlSearchProperty": true, "SqlPartitionFunction": true, "SqlPartitionScheme": true,
 }
 
 type fate uint8
@@ -144,8 +147,9 @@ func (w Work) Around() Around {
 
 func newAround(w Work) *around {
 	g := w.Target
-	a := &around{Work: w, isGone: map[*model.Element]bool{}, altered: map[*model.Element]Change{}, rests: map[*model.Element][]*model.Element{}, resting: map[*model.Element][]*model.Element{},
+	a := &around{Work: w, isGone: map[*model.Element]bool{}, altered: map[*model.Element]Change{},
 		along: map[*model.Element][]*model.Element{}, users: map[column][]user{}, hinder: map[*model.Element]bool{}, parts: map[column][]*model.Element{}, why: map[*model.Element]error{}, cannot: map[*model.Element]error{}}
+	a.rests, a.resting = g.relations()
 	for _, e := range w.Gone {
 		a.isGone[e] = true
 	}
@@ -155,10 +159,6 @@ func newAround(w Work) *around {
 		}
 	}
 	for _, e := range g.elements {
-		a.rests[e] = g.restsOn(e)
-		for _, x := range a.rests[e] {
-			a.resting[x] = append(a.resting[x], e)
-		}
 		for _, x := range g.goesWith(e) {
 			a.along[x] = append(a.along[x], e)
 		}
@@ -179,12 +179,66 @@ func newAround(w Work) *around {
 			refuse(e, err)
 		}
 	}
+	for e, c := range a.altered {
+		if err := a.loses(c); err != nil {
+			a.why[e], a.hinder[e] = err, true
+		}
+	}
 	for _, e := range w.Gone {
 		if a.why[e] == nil && w.Wanted(e) {
 			a.why[e] = errors.Join(g.buildDrop(e).problems...)
 		}
 	}
 	return a
+}
+
+// loses is what the server would take along without a word when c is altered, and that is not known here.
+func (a *around) loses(c Change) error {
+	if c.Replace {
+		return nil // as with a drop
+	}
+	g := a.Target
+	switch c.Target.Type {
+	case "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction":
+		return a.Refused[c.Target] // its signature
+	case "SqlDmlTrigger", "SqlDatabaseDdlTrigger":
+		if hasOther(c.differing(), "IsDisabled", "EventType", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction") {
+			return a.Refused[c.Target]
+		}
+	}
+	if !g.changesOwner(c) {
+		return nil
+	}
+	if err := a.Refused[c.Target]; err != nil {
+		return err
+	}
+	for _, p := range g.permissionsOn(c.Target) {
+		if err := errors.Join(append(g.build(p).problems, a.Refused[p])...); err != nil {
+			return fmt.Errorf("%s goes with another owner: %w", label(p), err)
+		}
+	}
+	return nil
+}
+
+// losesPart reports whether e, a permission or a property that only the target has, is on a column or a parameter that x,
+// which is created again, does not have any more.
+func (a *around) losesPart(e, x *model.Element) bool {
+	s := a.Pairs[x]
+	if s == nil || a.Pairs[e] != nil || e.Type != "SqlPermissionStatement" && e.Type != "SqlExtendedProperty" || !isRefreshed(x) {
+		return false
+	}
+	name, err := model.SplitName(nameIn(e, map[string]string{"SqlPermissionStatement": "SecuredObject", "SqlExtendedProperty": "Host"}[e.Type]))
+	if err != nil || len(name) != 3 {
+		return false
+	}
+	for _, r := range []string{"Columns", "Parameters"} {
+		for _, n := range s.Relationship(r) {
+			if n.Element != nil && a.Target.columnKey(n.Element.Name) == a.Target.lexicon.key(name[2]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // onColumns notes the columns that e refers to, of tables other than itself.
@@ -374,7 +428,7 @@ func (a *around) follow() map[*model.Element]fate {
 		x := next[0]
 		next = next[1:]
 		for _, e := range a.along[x] {
-			if fates[x] == goes && a.Pairs[e] == nil {
+			if fates[x] == goes && a.Pairs[e] == nil || a.losesPart(e, x) {
 				take(e, goes)
 			} else {
 				take(e, returns)
@@ -516,7 +570,7 @@ func (a *around) refused(e *model.Element, fates map[*model.Element]fate) error 
 		return nil
 	}
 	for _, x := range a.rests[e] {
-		if fates[x] == goes {
+		if fates[x] == goes || e.Type == "SqlPermissionStatement" && a.altered[x].Source != nil && !isTrue(a.altered[x].Source, "IsWithGrantOption") {
 			return errNeedsIt
 		}
 	}
@@ -572,7 +626,7 @@ func (g *Generator) circle(e *model.Element) *model.Element {
 			x := next[0]
 			next = next[1:]
 			for _, y := range g.reads(x) {
-				if isRefreshed(y) && !seen[y] {
+				if isRefreshed(y) && !seen[y] && y != x { // a function reads its own parameters
 					seen[y] = true
 					next = append(next, y)
 				}

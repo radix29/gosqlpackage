@@ -36,6 +36,9 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **Publish alters a table in place where Microsoft's makes it anew**, if the server can: another clustered key, versioning, the compression of a heap, a stored column that becomes computed.
   The rows stay where they are, and the result is the same to both tools.
 - **Nothing that needs a dropped column is dropped along silently**: an index that only the target has, with `DropIndexesNotInSource=False`, makes the plan an error.
+- **An alteration that would take something unknown along is refused**: the signature of a module, or a permission that cannot be written when a schema gets another owner. Microsoft's loses both.
+- **A sequence with another first value goes on where it was**, so that it gives no value twice. On 2016, which does not tell an unused one, that leaves one value out.
+- **A login with another SID, or of another kind, is not altered**: a new one would lose its rights on the server.
 - **On 2016 a new column `NOT NULL` whose default calls a function bound to its schema is refused**: the server ends the session over it.
 - **Something new in the place of what stays is refused** before anything runs (`ddl.ErrInTheWay`). Microsoft's Script writes the `CREATE`, which fails.
 - **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.

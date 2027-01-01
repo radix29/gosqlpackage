@@ -181,8 +181,8 @@ func TestPlanRefuses(t *testing.T) {
 	}
 	changed := modelOf(t, schema)
 	for _, e := range changed.Elements {
-		if e.Name == "[dbo].[Plain]" {
-			e.Property("Increment").Value = "7"
+		if e.Type == "SqlUserDefinedDataType" && e.Property("Length") != nil {
+			e.Property("Length").Value = "99"
 		}
 	}
 	for _, c := range []struct {
@@ -199,7 +199,7 @@ func TestPlanRefuses(t *testing.T) {
 			dropAll(o)
 			o.DoNotDropObjectTypes = []string{"Permissions"}
 		}, ErrOptions, "goes against DropPermissionsNotInSource"},
-		{"an alteration", changed, nil, ddl.ErrUnsupported, "alter SqlSequence [dbo].[Plain]"},
+		{"an alteration", changed, nil, ddl.ErrUnsupported, "stays, which needs it"},
 	} {
 		o := DefaultPublishOptions()
 		if c.o != nil {
@@ -411,6 +411,88 @@ func TestPlanCycle(t *testing.T) {
 	for _, e := range target.Elements {
 		if s := w.Pairs[e]; e.Type == "SqlView" && (s == nil) != (e.Name == "[dbo].[over]" || e.Name == "[dbo].[base]") {
 			t.Errorf("%s is paired with %v", e.Name, s)
+		}
+	}
+}
+
+func TestPlanDatabaseOptions(t *testing.T) {
+	edited := func(edit func(*model.Element)) *model.Model {
+		m := modelOf(t, "17/empty")
+		for _, e := range m.Elements {
+			edit(e)
+		}
+		return m
+	}
+	set := func(e *model.Element, name, value string) {
+		if p := e.Property(name); p != nil {
+			p.Value = value
+			return
+		}
+		e.Properties = append(e.Properties, model.Property{Name: name, Value: value})
+	}
+	source := edited(func(e *model.Element) {
+		if e.Type == "SqlDatabaseOptions" {
+			set(e, "Collation", "Latin1_General_BIN2")
+			set(e, "CompatibilityMode", "130")
+			set(e, "TargetRecoveryTimePeriod", "5")
+		}
+	})
+	const collation, level, recovery = "ALTER DATABASE CURRENT COLLATE Latin1_General_BIN2;", "ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 130;", "ALTER DATABASE CURRENT SET TARGET_RECOVERY_TIME = 5 SECONDS;"
+	for _, c := range []struct {
+		o    func(*PublishOptions)
+		want string
+	}{
+		{func(o *PublishOptions) {}, recovery},
+		{func(o *PublishOptions) { o.ScriptDatabaseCollation, o.ScriptDatabaseCompatibility = true, true }, collation + "\n" + level + "\n" + recovery},
+		{func(o *PublishOptions) {
+			o.ScriptDatabaseOptions, o.ScriptDatabaseCollation, o.ScriptDatabaseCompatibility = false, true, true
+		}, ""},
+	} {
+		o := DefaultPublishOptions()
+		c.o(&o)
+		p, err := NewPlan(t.Context(), source, modelOf(t, "17/empty"), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := statementsOf(p); got != c.want || (len(p.Changes) == 0) != (c.want == "") {
+			t.Errorf("got %s\nwant %s", got, c.want)
+		}
+	}
+}
+
+// Without the permissions nobody knows whether a new user is not to connect.
+func TestPlanNewUser(t *testing.T) {
+	for _, ignore := range []bool{true, false} {
+		o := DefaultPublishOptions()
+		o.Compare.IgnorePermissions = ignore
+		user := &model.Element{Type: "SqlUser", Name: "[newcomer]", Properties: []model.Property{{Name: "IsWithoutLogin", Value: "True"}}}
+		source := modelOf(t, "17/schema")
+		source.Elements = append(source.Elements, user)
+		p, err := NewPlan(t.Context(), source, modelOf(t, "17/schema"), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(statementsOf(p), "REVOKE CONNECT FROM [newcomer]"); got == ignore {
+			t.Errorf("ignored %v: %s", ignore, statementsOf(p))
+		}
+	}
+}
+
+// What was left out of the model of the target holds its schema.
+func TestLeftOutInSchema(t *testing.T) {
+	m := modelOf(t, "17/schema")
+	for name, want := range map[string]bool{"[sales].[x]": true, "[Grant.Select.Object].[u].[dbo].[sales].[x]": true, "[other].[x]": false} {
+		typ := "SqlProcedure"
+		if strings.HasPrefix(name, "[Grant") {
+			typ = "SqlPermissionStatement"
+		}
+		on := leftOutOn(m, []ddl.Refused{{Element: &model.Element{Type: typ, Name: name}, Err: errors.New("x")}})
+		got := false
+		for e := range on {
+			got = got || e.Type == "SqlSchema" && e.Name == "[sales]"
+		}
+		if got != want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }

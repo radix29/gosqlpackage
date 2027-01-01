@@ -688,3 +688,21 @@ func (p *parser) foot(h *Head) {
 	}
 	p.i = end
 }
+
+// Alter is the text of a module as the statement that alters it: its CREATE is an ALTER. What is before
+// that, such as comments, stays.
+func Alter(text string) (string, error) {
+	p := &parser{text: text}
+	var ok bool
+	if p.tokens, ok = tokens(text); !ok {
+		return "", fmt.Errorf("%w: a comment or something in quotes has no end", ErrSyntax)
+	}
+	start := p.peek().start
+	switch {
+	case p.accept("ALTER"):
+		return text, nil
+	case p.accept("CREATE", "OR", "ALTER"), p.accept("CREATE"):
+		return text[:start] + "ALTER" + text[p.last():], nil
+	}
+	return "", fmt.Errorf("%w: it does not begin with CREATE", ErrSyntax)
+}

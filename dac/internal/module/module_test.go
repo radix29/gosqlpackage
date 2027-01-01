@@ -360,3 +360,17 @@ func TestSearchesFullText(t *testing.T) {
 		}
 	}
 }
+
+func TestAlter(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"CREATE VIEW v AS SELECT 1", "ALTER VIEW v AS SELECT 1"},
+		{"-- CREATE\n/* create */ create\n or  alter proc p AS CREATE TABLE #t (a int)", "-- CREATE\n/* create */ ALTER proc p AS CREATE TABLE #t (a int)"},
+		{"alter VIEW v AS SELECT 1", "alter VIEW v AS SELECT 1"},
+		{"SELECT 1", ""},
+		{"/* CREATE VIEW v", ""},
+	} {
+		if got, err := Alter(c.text); got != c.want || (err != nil) != (c.want == "") {
+			t.Errorf("%q: %q, %v", c.text, got, err)
+		}
+	}
+}

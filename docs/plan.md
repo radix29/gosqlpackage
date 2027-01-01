@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) the same day. Next: W32. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) the same day. Next: W33. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -508,7 +508,7 @@ seeded changes are all found, and nothing else.
 
 - **W29 (M)** Done. `dac.NewPlan` of two models: what the `Drop…NotInSource`, `DoNotDropObjectTypes` and `ExcludeObjectTypes` options choose (`dac/plan.go`),
   what goes along or cannot go (`ddl.Work.Around`), its statements (`Drop`), and one order of drops, alterations and creations (`ddl.Migrate`). An
-  alteration has its place in the order; those of W32 are refused until then. What the server would undo without a word is done again: permissions on a table
+  alteration has its place in the order. What the server would undo without a word is done again: permissions on a table
   and its columns, and disabled indexes. `TestLiveDropOptions` compares the choice with Microsoft's Script; `TestLivePlan` takes databases from one random part
   of their objects to another, where no statement may fail at first and nothing may differ. The data-loss guards of a drop come with W34.
 - **W30 (M)** Done. Planner: what is in the way of a change is dropped and created again (`ddl.Work.Around`), with all that goes along, such as the permissions
@@ -521,8 +521,11 @@ seeded changes are all found, and nothing else.
   calls, or the column that it reads, if it is among the last; versioning and change tracking are off for as long as the key or the history changes (`Work.Settle`). What needs the table made anew is
   refused until W33: another order of the columns, `IDENTITY`, `rowversion`, the type of a period or of the partitioning column. `TestLiveAlter` takes each pair of
   `dac/testdata/alter.sql` there and back, with rows; Microsoft's Script finds no difference. `TestLivePlan` drops and adds columns too.
-- **W32 (S)** `ALTER` for modules, principals, permissions, options, the rest.
-- **W33 (M)** Table rebuild, with the refusal of safeguard 3.
+- **W32 (S)** Done. `ALTER` for modules, principals, permissions, options, the rest (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`). Where the server has none, or none while something
+  rests on it, the object is dropped and created again with all that is on it (`replacesObject`): a view with indexes, a function in use, a synonym, a type. A sequence goes on from its value, partitions are
+  split and merged, permissions come back after another owner. `ScriptDatabaseOptions`, `ScriptDatabaseCollation` and `ScriptDatabaseCompatibility` choose the options. Refused until W33: another alias type, XML schema
+  or partition scheme that a table uses. `TestLiveAlter` has a pair for each, `TestLiveAlterDatabase` the options, `TestLiveAlterKept` what only the target has.
+- **W33 (M)** Table rebuild, with the refusal of safeguard 3; also for a type, an XML schema collection or a partition scheme that the table uses.
 - **W34 (M)** Alerts, guards, smart defaults.
 - **W35 (M)** SQLCMD script and DeployReport writers; profiles, variables,
   pre- and post-deployment scripts, rename log.

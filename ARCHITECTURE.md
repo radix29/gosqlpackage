@@ -89,7 +89,7 @@ object. `CreateAll` gives the batches of many elements in the order that they ne
 marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
 `Secret` holds a password, one marked `Master` runs in `master` (a login of Azure SQL Database).
 `Drop` gives those that drop an element. `Work.Around` (`around.go`) tells what goes along, what cannot go, and what has to be dropped and created again around a change,
-`Work.Refreshes` which modules the server has to read again, `Work.Alteration` (`alter.go`, `alter_index.go`) what the change of a table, constraint or index asks to make way, `Work.Settle` what tables have to do for
+`Work.Refreshes` which modules the server has to read again, `Work.Alteration` (`alter.go`, `alter_index.go`, `alter_object.go`) what a change asks to make way, or that it is a drop and a creation, `Work.Settle` what tables have to do for
 all this (versioning off for a while), and `Migrate` puts all of it in one order, in the same stages. `Advance` gives the batch for a sequence's last value. A full-text index, and a module that searches one, is `AfterRows`.
 The keys and indexes of a memory-optimized table have no batch of their own: that of the table has them (`inlineParts`).
 

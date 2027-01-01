@@ -58,6 +58,8 @@ func (w *Work) Alteration(source, target *model.Element, differs []string) Chang
 		c.Replace = slices.ContainsFunc(differs, func(p string) bool { return p != "IsDisabled" && p != "IsNotTrusted" })
 	case "SqlDefaultConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex":
 		c.Replace = true
+	default:
+		c.Replace = replacesObject(w.Source, w.Target, c)
 	}
 	return c
 }
@@ -459,7 +461,7 @@ func (b *builder) unbind(target *Generator, c Change, a *alteration, isDropped f
 			}
 			for _, s := range b.index.Named(d.Name) {
 				if s.Type == d.Type && binds(s, t.Name) {
-					again = append(again, "EXEC sys.sp_bindefault "+tsql.QuoteLiteral(b.name(d.Name, 2))+", "+name+";")
+					again = append(again, b.bind(d, t.Name))
 				}
 			}
 		}

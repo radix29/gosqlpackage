@@ -70,7 +70,7 @@ func (c Change) String() string {
 // after all that rests on it, or that does so no longer once it is altered. Something is created
 // after what had its name or its place, and after what it needs.
 //
-// Tables, constraints and indexes can be altered, all else only with Replace yet. Changes that wait
+// What the server has no ALTER for needs Replace: [Work.Alteration] tells. Changes that wait
 // for each other are a [CycleError]; one that is altered may do with Replace then.
 func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	changes = withDefaults(source, target, target.expand(changes))
@@ -101,7 +101,9 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				batches[i], err = b.result("create")
 				break
 			}
-			batches[i], err = g.Create(c.Source)
+			if batches[i], err = g.Create(c.Source); err == nil && c.replaces != nil {
+				batches[i], err = again(source, target, c, batches[i], isDropped)
+			}
 		case Drop:
 			batches[i], err = target.Drop(c.Target)
 		case Alter:
@@ -135,10 +137,12 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 			case "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlEdgeConstraint":
 				batches[i], err = alterConstraint(source, target, c)
 			default:
-				err = fmt.Errorf("ddl: %s: %w", c, ErrUnsupported)
-				batches[i], _ = source.Create(c.Source) // for its stage
+				batches[i], err = alterObject(source, target, c, isDropped)
 			}
 			if err != nil {
+				if len(batches[i]) == 0 {
+					batches[i], _ = source.Create(c.Source) // for its stage
+				}
 				alterations, err = append(alterations, err), nil
 			}
 		}
@@ -157,15 +161,20 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	if err != nil {
 		return nil, err
 	}
-	again, err := target.tablePermissions(changes)
+	permissions, given, err := target.ownerPermissions(changes)
 	if err != nil {
 		return nil, err
 	}
+	onTables, err := target.tablePermissions(changes)
+	if err != nil {
+		return nil, err
+	}
+	onTables = slices.DeleteFunc(onTables, func(s Statement) bool { return given[s.Element] })
 	off, err := disabledAgain(source, target, changes, rebuilt)
 	if err != nil {
 		return nil, err
 	}
-	again = append(append(again, off...), inherited(source, target, changes, isDropped)...)
+	rest := append(slices.Concat(permissions, onTables, off), inherited(source, target, changes, isDropped)...)
 	// A table has its versions again when its keys and its history are there.
 	late := stageNone
 	for i, c := range changes {
@@ -179,7 +188,21 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 		}
 	}
 	n := len(batches)
-	return inStages(append(order, n, n+1), append(batches, again, last), append(from, stageNone, late)), nil
+	return inStages(append(order, n, n+1), append(batches, rest, last), append(from, stageNone, late)), nil
+}
+
+// again adds to the batches that create something in place of what c.replaces was what the file of the source does not have: the
+// value that a sequence had, and what was bound to it.
+func again(source, target *Generator, c Change, batches []Statement, isDropped func(*model.Element) bool) ([]Statement, error) {
+	var more []Statement
+	var err error
+	switch c.replaces.Type {
+	case "SqlSequence":
+		more, err = target.Advance(c.replaces)
+	case "SqlRule", "SqlDefault", "SqlUserDefinedDataType":
+		more, err = boundAgain(source, target, c, isDropped)
+	}
+	return append(batches, more...), err
 }
 
 // withDefaults takes the new defaults of columns that are added to a table out of changes, and gives them to that.
@@ -433,7 +456,7 @@ func orderChanges(source, target *Generator, changes []Change, batches [][]State
 		return nil, nil, err
 	}
 	e, g := target.targetNeeds(changes)
-	edges, guessed = slices.Concat(edges, e, target.releaseNeeds(changes, kept), target.offNeeds(changes)), append(guessed, g...)
+	edges, guessed = slices.Concat(edges, e, target.releaseNeeds(changes, kept), target.offNeeds(changes), target.ownerNeeds(changes)), append(guessed, g...)
 	if e, g, err = target.keptNeeds(changes, batches); err != nil {
 		return nil, nil, err
 	}

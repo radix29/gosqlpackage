@@ -62,7 +62,7 @@ planned features are in `docs/plan.md`, its open questions there too.
   server. 800,000 rows in a 45 MB bacpac, three indexes, on 2025: 7.4 and 7.9 s with 38 MB of memory,
   against 15.2 and 15.5 s with 300 MB of Microsoft's.
 - An existing database that has a user, role, schema or type of the package is refused.
-  Microsoft's Import compares the two and changes what differs: possible with the planner once it alters (W31, W32).
+  Microsoft's Import compares the two and changes what differs: possible with the planner (`dac.NewPlan`).
 - `PreserveIdentityLastValues` does nothing for a memory-optimized table but warn, as `DBCC CHECKIDENT` does not take one. A row that is inserted with the
   last value under `IDENTITY_INSERT` and rolled back moves the identity (seen on 2025): it needs a value for each `NOT NULL` column that the checks take.
 - Progress is only in the diagnostic log. Microsoft's prints phases and tables to stdout.
@@ -84,14 +84,14 @@ planned features are in `docs/plan.md`, its open questions there too.
   again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
 - A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.
 - An index or key in a read-only filegroup cannot be dropped (3740, 1924), which `Work.Around` does not know: the plan fails when it runs. `IsReadOnly` of the filegroup tells.
+- A split partition takes over the compression of the one that it is cut from. When the source has another there, without a difference in the numbers of the partitions, only the next Publish sees it.
+- With `ScriptDatabaseCollation=True` the columns that had the old collation by default keep it, and only the next Publish sees that.
+- The planner needs the permissions of the target to put them back after another owner or a replacement: W37 has to read it with `ReadOptions.Permissions`, whatever `IgnorePermissions` says.
+- A rule or default that is also bound to a table that only the target has, and keeps, stays among `Plan.Changes` of each Publish, without a statement.
 - A trigger of the database that is there can refuse or undo what a plan does: `DisableAndReenableDdlTriggers` (W35).
 
-- A rule or a default of the old kind whose `BoundTargets` alone differ is an alteration of that, which is refused: W32.
 - A function or procedure that is gone, while a view that reads it stays and is read by it, cannot be created again: the server binds the view first (4413). `Work.Around` only sees
   such a circle when it takes the module off itself. The view has to make way (found by `TestLivePlan`, which does not go there).
-
-- `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant
-  it. Publish must leave it out with `IgnorePermissions=True`, the default: `ddl.Generator.KeepGrants` (W32).
 
 - `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,
   `IsNewSchemaExternal`), in `dacpac.xsd`. The corpus has only `Rename Refactor`: add one

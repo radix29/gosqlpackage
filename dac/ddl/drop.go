@@ -78,9 +78,9 @@ func (b *builder) drop() {
 	case "SqlDatabaseDdlTrigger":
 		b.add("DROP TRIGGER " + b.name(e.Name, 1) + " ON DATABASE;")
 	case "SqlRule":
-		create(b, func(r model.Rule) { b.dropLegacy("RULE", "sys.sp_unbindrule", r.Name, r.BoundTargets) })
+		create(b, func(r model.Rule) { b.dropLegacy("RULE", r.Name, r.BoundTargets) })
 	case "SqlDefault":
-		create(b, func(d model.Default) { b.dropLegacy("DEFAULT", "sys.sp_unbindefault", d.Name, d.BoundTargets) })
+		create(b, func(d model.Default) { b.dropLegacy("DEFAULT", d.Name, d.BoundTargets) })
 	case "SqlRoleMembership":
 		create(b, func(m model.RoleMembership) {
 			b.add("ALTER ROLE " + b.name(m.Role.Name, 1) + " DROP MEMBER " + b.name(m.Member.Name, 1) + ";")
@@ -129,7 +129,7 @@ func (b *builder) dropConstraint() {
 
 // dropLegacy takes a rule or default off the columns first: taken off a type it would go from
 // the columns of that type too, and the server refuses to take it off twice.
-func (b *builder) dropLegacy(kind, unbind, name string, targets []model.Reference) {
+func (b *builder) dropLegacy(kind, name string, targets []model.Reference) {
 	for _, parts := range []int{3, 2} {
 		for _, r := range targets {
 			p, err := model.SplitName(r.Name)
@@ -140,7 +140,7 @@ func (b *builder) dropLegacy(kind, unbind, name string, targets []model.Referenc
 			if len(p) != parts {
 				continue
 			}
-			sql := "EXEC " + unbind + " " + tsql.QuoteLiteral(model.JoinName(p...))
+			sql := "EXEC " + legacyProcedures[b.element.Type].unbind + " " + tsql.QuoteLiteral(model.JoinName(p...))
 			if parts == 2 {
 				sql += ", N'futureonly'"
 			}
@@ -267,6 +267,20 @@ func holds(e *model.Element, relationship string, to *model.Element) bool {
 		return isTrue(e, "IsSchemaBound")
 	}
 	return true
+}
+
+// relations is what each element rests on, and what rests on each.
+func (g *Generator) relations() (rests, resting map[*model.Element][]*model.Element) {
+	if g.rests == nil {
+		g.rests, g.resting = map[*model.Element][]*model.Element{}, map[*model.Element][]*model.Element{}
+		for _, e := range g.elements {
+			g.rests[e] = g.restsOn(e)
+			for _, x := range g.rests[e] {
+				g.resting[x] = append(g.resting[x], e)
+			}
+		}
+	}
+	return g.rests, g.resting
 }
 
 // restsOn is the elements that e cannot be there without, other than those that it is on.

@@ -721,6 +721,21 @@ Asked of 2016, 2017 and 2025 for 22 alterations of a column and 24 things that r
 - `IGNORE_DUP_KEY` of a key cannot be altered (1979), nor any option of a disabled index (1973). There is no way back to a fill factor of 0 but to create the index again.
 - SQL Server 2016 **ends the session** when a column `NOT NULL` is added with a default that calls a function `WITH SCHEMABINDING`.
 
+Of what is no table, asked of 2016, 2017 and 2025 while building `dac/ddl/alter_object.go`, with the same answers:
+
+- **`ALTER AUTHORIZATION` takes away all permissions on a schema, role or full-text catalog, and on what is in the schema**, without a word.
+- `ALTER VIEW` drops the indexes of the view, and keeps its triggers. Permissions and properties on columns and parameters follow these by name, and go with them.
+- A function in use by a constraint, a computed column or what is bound to the schema cannot be altered (3729), nor can a trigger go to another table (2110).
+- `ALTER TRIGGER` loses the order, not that it is disabled. It fires a trigger of the database that listens to it.
+- A `GRANT` without the option leaves the option there. `REVOKE GRANT OPTION FOR` wants `CASCADE` once something was granted by it (4611).
+- `ALTER SEQUENCE` has no type (11711); `RESTART WITH` sets the first value and the next. The first and the current value have to be in the range (11703, 11704).
+- `ALTER USER` cannot give a user without a login one (33016), and `DEFAULT_SCHEMA = NULL` is for groups only.
+- `ALTER SECURITY POLICY` changes predicates and the state, but not `SCHEMABINDING` or `NOT FOR REPLICATION`. One statement cannot drop and add the same predicate (33262).
+- A scheme needs a `NEXT USED` filegroup for each split (7710), which that uses up. The partition of a boundary is on its left for `RANGE LEFT`, on its right for `RANGE RIGHT`.
+- A type goes although a rule is bound to it, and comes back without. `sp_bindrule` and `sp_bindefault` replace what is bound.
+- `CHANGE_TRACKING = ON` is refused when it is on (5088); without `= ON` its options change. `COLLATE` is refused while something is bound to the schema (5075).
+- Microsoft's `ScriptDatabaseOptions=False` leaves the compatibility level alone too, also with `ScriptDatabaseCompatibility=True`.
+
 What Microsoft's Script does: it makes the table anew for another order of the columns, a new column that is not the last, a clustered key or index with other columns, versioning that
 begins or ends, the compression of a heap, an identity, and a stored column that becomes a computed one. It drops columns that only the target has, whatever `DropObjectsNotInSource` says. [O]
 

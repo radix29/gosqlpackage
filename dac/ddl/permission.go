@@ -71,7 +71,10 @@ func (b *builder) permissionName(p model.Permission) (class, grantor string, ok 
 	switch {
 	case p.Grantor != nil:
 		grantor = " AS " + b.name(p.Grantor.Name, 1)
-	case parts[2] != "dbo":
+		if b.lexicon.key(p.Grantor.Name) == b.lexicon.key(b.formerOwner) {
+			grantor = ""
+		}
+	case parts[2] != "dbo" && b.lexicon.key(model.JoinName(parts[2])) != b.lexicon.key(b.formerOwner):
 		// Microsoft leaves this one out, and the owner becomes the grantor.
 		grantor = " AS " + model.JoinName(parts[2])
 	}

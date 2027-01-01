@@ -80,7 +80,6 @@ func inherited(source, target *Generator, changes []Change, isDropped func(*mode
 	binds := func(e *model.Element, name string) bool {
 		return slices.ContainsFunc(e.Relationship("BoundTargets"), func(n model.Entry) bool { return target.lexicon.key(n.Name()) == target.lexicon.key(name) })
 	}
-	procedures := map[string]string{"SqlRule": "sys.sp_unbindrule", "SqlDefault": "sys.sp_unbindefault"}
 	for _, c := range changes {
 		if c.Source == nil || c.Source.Type != "SqlTable" || c.isOwn() {
 			continue
@@ -95,14 +94,14 @@ func inherited(source, target *Generator, changes []Change, isDropped func(*mode
 				continue
 			}
 			for _, d := range target.elements {
-				procedure, ok := procedures[d.Type]
+				procedure, ok := legacyProcedures[d.Type]
 				if !ok || isDropped(d) || !binds(d, typ.Name) {
 					continue
 				}
 				for _, s := range source.index.Named(d.Name) {
 					if s.Type == d.Type && !binds(s, e.Name) {
 						b := &builder{Generator: source, element: c.Source}
-						b.add("EXEC " + procedure + " " + tsql.QuoteLiteral(b.name(e.Name, 3)) + ";").Action = Alter
+						b.add("EXEC " + procedure.unbind + " " + tsql.QuoteLiteral(b.name(e.Name, 3)) + ";").Action = Alter
 						out = append(out, b.out...)
 					}
 				}

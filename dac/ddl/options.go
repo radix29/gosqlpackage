@@ -1,8 +1,10 @@
 package ddl
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/radix29/gosqlpackage/dac/internal/permission"
@@ -20,58 +22,59 @@ func onOff(is bool) string {
 // to one who is alone in the database, and Last what would change how the statements
 // between run (NUMERIC_ROUNDABORT refuses an indexed view), slow them down or close the
 // database. Nearly all are written, defaults too: a new database has the options of the
-// server's database model.
+// server's database model. In an alteration, only those that differ are.
 //
-// The collation is not here: it belongs to CREATE DATABASE.
+// The collation is not here: it belongs to CREATE DATABASE, or to an alteration.
 func (b *builder) databaseOptions(o model.DatabaseOptions) {
 	azure := b.target.Azure
 	const alone = " WITH ROLLBACK IMMEDIATE;"
 	set := func(option string) *Statement { return b.add("ALTER DATABASE CURRENT SET " + option + ";") }
 
-	// A package does not say the level that is its platform's own. An older server takes
-	// its highest one, as with Microsoft's Import.
-	level := o.CompatibilityMode
-	if level == 0 {
-		level = b.source.Major * 10
+	if b.sets("CompatibilityMode") {
+		// A package does not say the level that is its platform's own. An older server takes
+		// its highest one, as with Microsoft's Import.
+		level := o.CompatibilityMode
+		if level == 0 {
+			level = b.source.Major * 10
+		}
+		if !azure && b.target.Major != 0 {
+			level = min(level, b.target.Major*10)
+		}
+		if level != 0 {
+			set(fmt.Sprintf("COMPATIBILITY_LEVEL = %d", level))
+		}
 	}
-	if !azure && b.target.Major != 0 {
-		level = min(level, b.target.Major*10)
+	b.refuse(b.sets("DefaultLanguage", "DefaultFullTextLanguage") && (b.only != nil || o.DefaultLanguage != "" || o.DefaultFullTextLanguage != ""), "a default language of the database")
+	if b.sets("Containment") && (o.Containment != model.ContainmentNone || b.only != nil) && !azure {
+		b.add("ALTER DATABASE CURRENT SET CONTAINMENT = " + keyword(b, "containment", o.Containment,
+			map[model.Containment]string{model.ContainmentNone: "NONE", model.ContainmentPartial: "PARTIAL"}) + alone)
 	}
-	if level != 0 {
-		set(fmt.Sprintf("COMPATIBILITY_LEVEL = %d", level))
+	if b.sets("DefaultFilegroup") {
+		name := "[PRIMARY]"
+		if o.DefaultFilegroup != nil {
+			name = o.DefaultFilegroup.Name
+		}
+		if b.only != nil || !strings.EqualFold(name, "[PRIMARY]") {
+			b.checkFilegroup(name)
+			b.add("ALTER DATABASE CURRENT MODIFY FILEGROUP " + b.name(name, 1) + " DEFAULT;")
+		}
 	}
-	b.refuse(o.DefaultLanguage != "" || o.DefaultFullTextLanguage != "", "a default language of the database")
-	if o.Containment != model.ContainmentNone && !azure {
-		b.add("ALTER DATABASE CURRENT SET CONTAINMENT = " + keyword(b, "containment", o.Containment, map[model.Containment]string{model.ContainmentPartial: "PARTIAL"}) + alone)
+	if b.sets("IsReadCommittedSnapshot") {
+		b.add("ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT " + onOff(o.IsReadCommittedSnapshot) + alone)
 	}
-	if f := o.DefaultFilegroup; f != nil && !strings.EqualFold(f.Name, "[PRIMARY]") {
-		b.checkFilegroup(f.Name)
-		b.add("ALTER DATABASE CURRENT MODIFY FILEGROUP " + b.name(f.Name, 1) + " DEFAULT;")
+	if b.sets("IsAllowSnapshotIsolation") {
+		set("ALLOW_SNAPSHOT_ISOLATION " + onOff(o.IsAllowSnapshotIsolation))
 	}
-	b.add("ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT " + onOff(o.IsReadCommittedSnapshot) + alone)
-	set("ALLOW_SNAPSHOT_ISOLATION " + onOff(o.IsAllowSnapshotIsolation))
 	// Azure SQL Database has none of these to set.
 	if !azure {
-		b.add("ALTER DATABASE CURRENT SET DATE_CORRELATION_OPTIMIZATION " + onOff(o.IsDateCorrelationOptimizationOn) + alone)
-		b.add("ALTER DATABASE CURRENT SET " + keyword(b, "Service Broker option", o.ServiceBrokerOption,
-			map[model.ServiceBrokerOption]string{model.BrokerEnabled: "ENABLE_BROKER", model.BrokerDisabled: "DISABLE_BROKER"}) + alone)
-		set("PAGE_VERIFY " + keyword(b, "page verification", o.PageVerifyMode,
-			map[model.PageVerify]string{model.PageVerifyChecksum: "CHECKSUM", model.PageVerifyTornPage: "TORN_PAGE_DETECTION", model.PageVerifyNone: "NONE"}))
-		if adr := o.IsAcceleratedDatabaseRecoveryOn; adr != nil && (*adr || b.target.Major == 0 || b.target.Major >= 15) {
-			b.since(15, "2019", "accelerated database recovery")
-			b.add("ALTER DATABASE CURRENT SET ACCELERATED_DATABASE_RECOVERY = " + onOff(*adr) + alone)
-		}
-		if o.IsOptimizedLockingOn {
-			b.since(17, "2025", "optimized locking")
-			b.add("ALTER DATABASE CURRENT SET OPTIMIZED_LOCKING = ON" + alone)
-		}
+		b.serverOptions(o, alone)
 	}
-	if o.IsChangeTrackingOn {
-		set(fmt.Sprintf("CHANGE_TRACKING = ON (AUTO_CLEANUP = %s, CHANGE_RETENTION = %d DAYS)", onOff(o.IsChangeTrackingAutoCleanupOn), o.ChangeTrackingRetentionPeriod))
-	}
+	b.changeTracking(o)
 	b.scopedConfiguration(o)
-	for _, n := range b.granted.public {
-		b.add("REVOKE " + permission.Name(n) + " FROM public;")
+	if b.only == nil {
+		for _, n := range b.granted.public {
+			b.add("REVOKE " + permission.Name(n) + " FROM public;")
+		}
 	}
 
 	b.afterRows = true
@@ -80,73 +83,151 @@ func (b *builder) databaseOptions(o model.DatabaseOptions) {
 	if o.IsAutoCreateStatisticsOn {
 		autoCreate = "ON (INCREMENTAL = " + onOff(o.IsAutoCreateStatisticsIncrementalOn) + ")"
 	}
-	set(strings.Join([]string{
-		"ANSI_NULL_DEFAULT " + onOff(o.IsAnsiNullDefaultOn), "ANSI_NULLS " + onOff(o.IsAnsiNullsOn), "ANSI_PADDING " + onOff(o.IsAnsiPaddingOn),
-		"ANSI_WARNINGS " + onOff(o.IsAnsiWarningsOn), "ARITHABORT " + onOff(o.IsArithAbortOn), "CONCAT_NULL_YIELDS_NULL " + onOff(o.IsConcatNullYieldsNullOn),
-		"NUMERIC_ROUNDABORT " + onOff(o.IsNumericRoundAbortOn), "QUOTED_IDENTIFIER " + onOff(o.IsQuotedIdentifierOn),
-		"RECURSIVE_TRIGGERS " + onOff(o.IsRecursiveTriggersOn), "CURSOR_CLOSE_ON_COMMIT " + onOff(o.IsCursorCloseOnCommitOn),
-		"CURSOR_DEFAULT " + map[bool]string{true: "GLOBAL", false: "LOCAL"}[o.IsCursorDefaultScopeGlobal],
-		"PARAMETERIZATION " + keyword(b, "parameterization", o.ParameterizationOption,
-			map[model.Parameterization]string{model.ParameterizationSimple: "SIMPLE", model.ParameterizationForced: "FORCED"}),
-		"AUTO_CREATE_STATISTICS " + autoCreate, "AUTO_UPDATE_STATISTICS " + onOff(o.IsAutoUpdateStatisticsOn),
-		"AUTO_UPDATE_STATISTICS_ASYNC " + onOff(o.IsAutoUpdateStatisticsAsyncOn),
-		"MEMORY_OPTIMIZED_ELEVATE_TO_SNAPSHOT = " + onOff(o.IsMemoryOptimizedElevatedToSnapshot),
-		"DELAYED_DURABILITY = " + keyword(b, "delayed durability", o.DelayedDurabilityMode,
-			map[model.DelayedDurability]string{model.DelayedDisabled: "DISABLED", model.DelayedAllowed: "ALLOWED", model.DelayedForced: "FORCED"}),
-	}, ", "))
-	set(fmt.Sprintf("TARGET_RECOVERY_TIME = %d SECONDS", o.TargetRecoveryTimePeriod))
-	if !o.TemporalHistoryRetentionEnabled {
-		b.since(14, "2017", "TEMPORAL_HISTORY_RETENTION")
-		set("TEMPORAL_HISTORY_RETENTION OFF")
+	var together []string
+	for _, x := range []struct{ name, sql string }{
+		{"IsAnsiNullDefaultOn", "ANSI_NULL_DEFAULT " + onOff(o.IsAnsiNullDefaultOn)}, {"IsAnsiNullsOn", "ANSI_NULLS " + onOff(o.IsAnsiNullsOn)},
+		{"IsAnsiPaddingOn", "ANSI_PADDING " + onOff(o.IsAnsiPaddingOn)}, {"IsAnsiWarningsOn", "ANSI_WARNINGS " + onOff(o.IsAnsiWarningsOn)},
+		{"IsArithAbortOn", "ARITHABORT " + onOff(o.IsArithAbortOn)}, {"IsConcatNullYieldsNullOn", "CONCAT_NULL_YIELDS_NULL " + onOff(o.IsConcatNullYieldsNullOn)},
+		{"IsNumericRoundAbortOn", "NUMERIC_ROUNDABORT " + onOff(o.IsNumericRoundAbortOn)}, {"IsQuotedIdentifierOn", "QUOTED_IDENTIFIER " + onOff(o.IsQuotedIdentifierOn)},
+		{"IsRecursiveTriggersOn", "RECURSIVE_TRIGGERS " + onOff(o.IsRecursiveTriggersOn)}, {"IsCursorCloseOnCommitOn", "CURSOR_CLOSE_ON_COMMIT " + onOff(o.IsCursorCloseOnCommitOn)},
+		{"IsCursorDefaultScopeGlobal", "CURSOR_DEFAULT " + map[bool]string{true: "GLOBAL", false: "LOCAL"}[o.IsCursorDefaultScopeGlobal]},
+		{"ParameterizationOption", "PARAMETERIZATION " + keyword(b, "parameterization", o.ParameterizationOption,
+			map[model.Parameterization]string{model.ParameterizationSimple: "SIMPLE", model.ParameterizationForced: "FORCED"})},
+		{"IsAutoCreateStatisticsOn IsAutoCreateStatisticsIncrementalOn", "AUTO_CREATE_STATISTICS " + autoCreate},
+		{"IsAutoUpdateStatisticsOn", "AUTO_UPDATE_STATISTICS " + onOff(o.IsAutoUpdateStatisticsOn)},
+		{"IsAutoUpdateStatisticsAsyncOn", "AUTO_UPDATE_STATISTICS_ASYNC " + onOff(o.IsAutoUpdateStatisticsAsyncOn)},
+		{"IsMemoryOptimizedElevatedToSnapshot", "MEMORY_OPTIMIZED_ELEVATE_TO_SNAPSHOT = " + onOff(o.IsMemoryOptimizedElevatedToSnapshot)},
+		{"DelayedDurabilityMode", "DELAYED_DURABILITY = " + keyword(b, "delayed durability", o.DelayedDurabilityMode,
+			map[model.DelayedDurability]string{model.DelayedDisabled: "DISABLED", model.DelayedAllowed: "ALLOWED", model.DelayedForced: "FORCED"})},
+	} {
+		if b.sets(strings.Fields(x.name)...) {
+			together = append(together, x.sql)
+		}
 	}
-	b.queryStore(o)
-	set("AUTO_SHRINK " + onOff(o.IsAutoShrinkOn))
+	if len(together) > 0 {
+		set(strings.Join(together, ", "))
+	}
+	if b.sets("TargetRecoveryTimePeriod") {
+		set(fmt.Sprintf("TARGET_RECOVERY_TIME = %d SECONDS", o.TargetRecoveryTimePeriod))
+	}
+	if b.sets("TemporalHistoryRetentionEnabled") && (!o.TemporalHistoryRetentionEnabled || b.only != nil) {
+		b.since(14, "2017", "TEMPORAL_HISTORY_RETENTION")
+		set("TEMPORAL_HISTORY_RETENTION " + onOff(o.TemporalHistoryRetentionEnabled))
+	}
+	if b.sets("QueryStoreDesiredState", "QueryStoreCaptureMode", "QueryStoreMaxStorageSize", "QueryStoreFlushInterval", "QueryStoreIntervalLength", "QueryStoreMaxPlansPerQuery",
+		"QueryStoreStaleQueryThreshold") {
+		b.queryStore(o)
+	}
+	if b.sets("IsAutoShrinkOn") {
+		set("AUTO_SHRINK " + onOff(o.IsAutoShrinkOn))
+	}
 	if !azure {
-		set("RECOVERY " + keyword(b, "recovery model", o.RecoveryMode,
-			map[model.RecoveryModel]string{model.RecoverySimple: "SIMPLE", model.RecoveryBulkLogged: "BULK_LOGGED", model.RecoveryFull: "FULL"}))
+		if b.sets("RecoveryMode") {
+			set("RECOVERY " + keyword(b, "recovery model", o.RecoveryMode,
+				map[model.RecoveryModel]string{model.RecoverySimple: "SIMPLE", model.RecoveryBulkLogged: "BULK_LOGGED", model.RecoveryFull: "FULL"}))
+		}
 		// These need rights on the server, and are off in every new database.
-		if o.IsTrustworthyOn {
-			set("TRUSTWORTHY ON")
+		for _, x := range []struct {
+			name, option string
+			on           bool
+		}{{"IsTrustworthyOn", "TRUSTWORTHY ", o.IsTrustworthyOn}, {"IsDBChainingOn", "DB_CHAINING ", o.IsDBChainingOn}, {"IsBrokerPriorityHonored", "HONOR_BROKER_PRIORITY ", o.IsBrokerPriorityHonored}} {
+			if b.sets(x.name) && (x.on || b.only != nil) {
+				set(x.option + onOff(x.on))
+			}
 		}
-		if o.IsDBChainingOn {
-			set("DB_CHAINING ON")
+		if b.sets("IsAutoCloseOn") {
+			set("AUTO_CLOSE " + onOff(o.IsAutoCloseOn))
 		}
-		if o.IsBrokerPriorityHonored {
-			set("HONOR_BROKER_PRIORITY ON")
-		}
-		set("AUTO_CLOSE " + onOff(o.IsAutoCloseOn))
+	}
+	if b.sets("IsChangeTrackingOn") && b.only != nil && !o.IsChangeTrackingOn {
+		set("CHANGE_TRACKING = OFF") // when no table has it any more
 	}
 	for i := range b.out[first:] {
 		b.out[first+i].Last = true
 	}
 }
 
+// sets reports whether one of the options is to be written: each that is created, or that differs.
+func (b *builder) sets(names ...string) bool {
+	return b.only == nil || slices.ContainsFunc(names, func(n string) bool { return b.only[n] })
+}
+
+func (b *builder) serverOptions(o model.DatabaseOptions, alone string) {
+	if b.sets("IsDateCorrelationOptimizationOn") {
+		b.add("ALTER DATABASE CURRENT SET DATE_CORRELATION_OPTIMIZATION " + onOff(o.IsDateCorrelationOptimizationOn) + alone)
+	}
+	if b.sets("ServiceBrokerOption") {
+		b.add("ALTER DATABASE CURRENT SET " + keyword(b, "Service Broker option", o.ServiceBrokerOption,
+			map[model.ServiceBrokerOption]string{model.BrokerEnabled: "ENABLE_BROKER", model.BrokerDisabled: "DISABLE_BROKER"}) + alone)
+	}
+	if b.sets("PageVerifyMode") {
+		b.add("ALTER DATABASE CURRENT SET PAGE_VERIFY " + keyword(b, "page verification", o.PageVerifyMode,
+			map[model.PageVerify]string{model.PageVerifyChecksum: "CHECKSUM", model.PageVerifyTornPage: "TORN_PAGE_DETECTION", model.PageVerifyNone: "NONE"}) + ";")
+	}
+	locking := func(on bool) {
+		b.since(17, "2025", "optimized locking")
+		b.add("ALTER DATABASE CURRENT SET OPTIMIZED_LOCKING = " + onOff(on) + alone)
+	}
+	if b.only["IsOptimizedLockingOn"] && !o.IsOptimizedLockingOn { // before what it needs
+		locking(false)
+	}
+	adr := o.IsAcceleratedDatabaseRecoveryOn
+	if b.only != nil && adr == nil {
+		adr = new(false)
+	}
+	if b.sets("IsAcceleratedDatabaseRecoveryOn") && adr != nil && (*adr || b.target.Major == 0 || b.target.Major >= 15) {
+		b.since(15, "2019", "accelerated database recovery")
+		b.add("ALTER DATABASE CURRENT SET ACCELERATED_DATABASE_RECOVERY = " + onOff(*adr) + alone)
+	}
+	if b.sets("IsOptimizedLockingOn") && o.IsOptimizedLockingOn {
+		locking(true)
+	}
+}
+
+func (b *builder) changeTracking(o model.DatabaseOptions) {
+	if !o.IsChangeTrackingOn || !b.sets("IsChangeTrackingOn", "IsChangeTrackingAutoCleanupOn", "ChangeTrackingRetentionPeriod") {
+		return
+	}
+	on := " = ON"
+	if b.only != nil && !b.only["IsChangeTrackingOn"] { // refused when it is on (5088)
+		on = ""
+	}
+	b.add(fmt.Sprintf("ALTER DATABASE CURRENT SET CHANGE_TRACKING%s (AUTO_CLEANUP = %s, CHANGE_RETENTION = %d DAYS);", on, onOff(o.IsChangeTrackingAutoCleanupOn), o.ChangeTrackingRetentionPeriod))
+}
+
 // scopedConfiguration writes a setting of the secondaries only when the package has
 // one: they follow the primary otherwise.
 func (b *builder) scopedConfiguration(o model.DatabaseOptions) {
 	var sql []string
-	add := func(name, primary string, secondary string) {
-		sql = append(sql, "ALTER DATABASE SCOPED CONFIGURATION SET "+name+" = "+primary+";")
-		if secondary != "" {
+	add := func(property, name, primary, secondary string) {
+		if b.sets(property) {
+			sql = append(sql, "ALTER DATABASE SCOPED CONFIGURATION SET "+name+" = "+primary+";")
+		}
+		if b.only != nil {
+			secondary = cmp.Or(secondary, "PRIMARY")
+		}
+		if b.sets(property+"ForSecondary") && secondary != "" {
 			sql = append(sql, "ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET "+name+" = "+secondary+";")
 		}
 	}
-	addSwitch := func(name string, primary bool, secondary *bool) {
+	addSwitch := func(property, name string, primary bool, secondary *bool) {
 		s := ""
 		if secondary != nil {
 			s = onOff(*secondary)
 		}
-		add(name, onOff(primary), s)
+		add(property, name, onOff(primary), s)
 	}
 	dop := ""
 	if o.MaxDopForSecondary != nil {
 		dop = fmt.Sprint(*o.MaxDopForSecondary)
 	}
-	add("MAXDOP", fmt.Sprint(o.MaxDop), dop)
-	addSwitch("LEGACY_CARDINALITY_ESTIMATION", o.LegacyCardinalityEstimation, o.LegacyCardinalityEstimationForSecondary)
-	addSwitch("PARAMETER_SNIFFING", o.ParameterSniffing, o.ParameterSniffingForSecondary)
-	addSwitch("QUERY_OPTIMIZER_HOTFIXES", o.QueryOptimizerHotfixes, o.QueryOptimizerHotfixesForSecondary)
-	b.add(strings.Join(sql, "\n"))
+	add("MaxDop", "MAXDOP", fmt.Sprint(o.MaxDop), dop)
+	addSwitch("LegacyCardinalityEstimation", "LEGACY_CARDINALITY_ESTIMATION", o.LegacyCardinalityEstimation, o.LegacyCardinalityEstimationForSecondary)
+	addSwitch("ParameterSniffing", "PARAMETER_SNIFFING", o.ParameterSniffing, o.ParameterSniffingForSecondary)
+	addSwitch("QueryOptimizerHotfixes", "QUERY_OPTIMIZER_HOTFIXES", o.QueryOptimizerHotfixes, o.QueryOptimizerHotfixesForSecondary)
+	if len(sql) > 0 {
+		b.add(strings.Join(sql, "\n"))
+	}
 }
 
 // configurations is the version that each scoped configuration came with. Of one that is
@@ -188,6 +269,11 @@ func (b *builder) genericConfiguration(c model.ScopedConfiguration) {
 	var sql []string
 	for _, v := range []struct{ of, value string }{{"", c.GenericValue}, {"FOR SECONDARY ", c.GenericSecondaryValue}} {
 		switch {
+		case v.value == "" && v.of == "" && b.only["GenericValue"]:
+			b.unsupported("the way back to the server's own value of the scoped configuration %s", name)
+			continue
+		case v.value == "" && v.of != "" && b.only["GenericSecondaryValue"]:
+			v.value = "PRIMARY"
 		case v.value == "":
 			continue
 		case form == "number" && !wholeNumber.MatchString(v.value), !configurationWord.MatchString(v.value):

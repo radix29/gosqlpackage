@@ -34,6 +34,9 @@ type PublishOptions struct {
 	ExcludeObjectTypes   []string // neither created, altered nor dropped, nor what is on them
 
 	ScriptRefreshModule bool // has the server read the modules again that read what changes
+	// ScriptDatabaseOptions alters the options of the database and its scoped configurations. Its collation and its
+	// compatibility level stay all the same without the other two.
+	ScriptDatabaseOptions, ScriptDatabaseCollation, ScriptDatabaseCompatibility bool
 
 	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
 	// as that would go with it.
@@ -44,7 +47,7 @@ type PublishOptions struct {
 func DefaultPublishOptions() PublishOptions {
 	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
 		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true,
-		ScriptRefreshModule: true}
+		ScriptRefreshModule: true, ScriptDatabaseOptions: true}
 }
 
 // Plan is what makes a database like a source.
@@ -64,12 +67,12 @@ type Plan struct {
 }
 
 // NewPlan compares two models and plans how to make a database, which target was read from, like
-// source. It changes nothing.
+// source. It changes nothing. The model of the target has to have its permissions, whatever the options say of them: some
+// changes take them away, and they are put back.
 //
 // What cannot be done is an error, before anything is planned: to create what
-// [ddl.Generator.Create] refuses, or what has the name of something that stays. Only tables,
-// constraints and indexes can be altered yet, and only tables that do not have to be made anew. All else
-// can when it has to be dropped and created again for another change.
+// [ddl.Generator.Create] refuses, or what has the name of something that stays. A table that would have to be
+// made anew cannot be altered yet, nor a type or a partition scheme that one uses.
 func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
 	p, err := newPlan(ctx, source, target, o)
 	if err != nil {
@@ -84,6 +87,9 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 		return nil, err
 	}
 	from, to := ddl.New(source, platform), ddl.New(target, platform)
+	if o.Compare.IgnorePermissions {
+		from.KeepGrants() // a new user keeps its CONNECT
+	}
 	w, err := o.work(ctx, source, target, from, to)
 	if err != nil {
 		return nil, err
@@ -201,6 +207,9 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder,
 		Wanted: func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }}}
 	for _, c := range diff.Changes {
+		if c = o.scripted(c); c.Kind == 0 {
+			continue
+		}
 		switch {
 		case c.Kind == compare.Drop:
 			if !isIn(to, c.Target, excluded) {
@@ -232,6 +241,30 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 		}
 	}
 	return w, nil
+}
+
+// scripted is c without the options of the database that are left alone, and without a Kind if that is all.
+func (o *PublishOptions) scripted(c compare.Change) compare.Change {
+	if c.Source == nil {
+		return c
+	}
+	switch c.Source.Type {
+	case "SqlGenericDatabaseScopedConfigurationOptions":
+		if !o.ScriptDatabaseOptions {
+			return compare.Change{}
+		}
+	case "SqlDatabaseOptions":
+		if c.Kind != compare.Alter {
+			return c
+		}
+		c.Properties = slices.DeleteFunc(slices.Clone(c.Properties), func(p compare.PropertyChange) bool {
+			return !o.ScriptDatabaseOptions || p.Path == "Collation" && !o.ScriptDatabaseCollation || p.Path == "CompatibilityMode" && !o.ScriptDatabaseCompatibility
+		})
+		if len(c.Properties) == 0 {
+			return compare.Change{}
+		}
+	}
+	return c
 }
 
 // graphIndexes is the indexes that the server made for the graph tables among those created. It makes
@@ -371,6 +404,18 @@ func leftOutOn(m *model.Model, refused []ddl.Refused) map[*model.Element][]ddl.R
 		p, err := model.SplitName(r.Element.Name)
 		if err != nil || len(p) < 2 {
 			continue
+		}
+		schema := p[0]
+		if r.Element.Type == "SqlPermissionStatement" { // [Grant.Select.Object].[grantee].[grantor].[schema]…
+			schema = ""
+			if len(p) > 3 {
+				schema = p[3]
+			}
+		}
+		for _, e := range index.Named(model.JoinName(schema)) {
+			if e.Type == "SqlSchema" {
+				out[e] = append(out[e], r)
+			}
 		}
 		if r.Element.Type == "SqlDmlTrigger" {
 			// It does not say on what it is, but that has the same schema.

@@ -1,6 +1,7 @@
 -- Pairs of schemas with one change each: a batch after "-- @case name" makes the first, one after "-- @to" the second. $. is the schema
 -- of the case. "-- @anew" says that the table would have to be made anew to get there, "-- @anew back" on the way back, "-- @anew both" both.
--- Other tests than that of the alterations can use them too.
+-- "-- @refused" says that it cannot be done either way, "-- @check" has a query whose rows stay the same, and "-- @fulltext" needs that on the server.
+-- There are filegroups one and two. Other tests than that of the alterations can use them too.
 -- @case column widened, and its index
 CREATE TABLE $.t (id int NOT NULL, a varchar(10) NULL); CREATE INDEX ix ON $.t (a);
 INSERT $.t VALUES (1, 'x'), (2, NULL);
@@ -418,3 +419,319 @@ GO
 CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(id) ON $.t;
 GO
 CREATE VIEW $.old AS SELECT id FROM $.t FOR SYSTEM_TIME ALL
+-- @case text of modules, with what is on them
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL, b int NULL);
+GO
+CREATE VIEW $.v AS SELECT a, b FROM $.t
+GO
+CREATE PROCEDURE $.p @a int, @b int = 1 AS SELECT @a AS a
+GO
+/* before */ CREATE   function $.f (@a int) RETURNS int AS BEGIN RETURN 1 END
+GO
+CREATE FUNCTION $.i (@a int) RETURNS TABLE AS RETURN SELECT a, b FROM $.t
+GO
+CREATE FUNCTION $.m (@a int) RETURNS @r TABLE (a int NULL) AS BEGIN RETURN END
+GO
+CREATE PROCEDURE $.reads AS SELECT * FROM $.v
+GO
+GRANT SELECT (b) ON $.v TO u_@; GRANT SELECT ON $.v TO u_@; GRANT EXECUTE ON $.p TO u_@; GRANT SELECT (b) ON $.i TO u_@; DENY SELECT (a) ON $.i TO u_@;
+EXEC sys.sp_addextendedproperty N'p', N'b', N'SCHEMA', N'$', N'VIEW', N'v', N'COLUMN', N'b';
+EXEC sys.sp_addextendedproperty N'p', N'a', N'SCHEMA', N'$', N'PROCEDURE', N'p', N'PARAMETER', N'@a';
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL, b int NULL);
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT b, 1 AS c FROM $.t
+GO
+CREATE PROCEDURE $.p @b int = 2, @c int, @a int WITH RECOMPILE AS SELECT @a AS b
+GO
+CREATE FUNCTION $.f (@a int, @b int) RETURNS bigint WITH SCHEMABINDING AS BEGIN RETURN 2 END
+GO
+CREATE FUNCTION $.i (@a int) RETURNS TABLE AS RETURN SELECT b, a, 1 AS c FROM $.t
+GO
+CREATE FUNCTION $.m (@a int) RETURNS @r TABLE (a int NULL, b int NOT NULL PRIMARY KEY) AS BEGIN RETURN END
+GO
+CREATE PROCEDURE $.reads AS SELECT * FROM $.v
+GO
+GRANT SELECT (b) ON $.v TO u_@; GRANT SELECT ON $.v TO u_@; GRANT EXECUTE ON $.p TO u_@; GRANT SELECT (b) ON $.i TO u_@; DENY SELECT (a) ON $.i TO u_@;
+EXEC sys.sp_addextendedproperty N'p', N'other', N'SCHEMA', N'$', N'VIEW', N'v', N'COLUMN', N'b';
+EXEC sys.sp_addextendedproperty N'p', N'a', N'SCHEMA', N'$', N'PROCEDURE', N'p', N'PARAMETER', N'@a';
+-- @case a view with indexes, and a column less
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NOT NULL, b int NOT NULL);
+INSERT $.t VALUES (1, 1);
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT a, b, COUNT_BIG(*) AS n FROM $.t GROUP BY a, b
+GO
+CREATE UNIQUE CLUSTERED INDEX cx ON $.v (a, b); CREATE INDEX ix ON $.v (b); GRANT SELECT ON $.v TO u_@; GRANT SELECT (b) ON $.v TO u_@;
+EXEC sys.sp_addextendedproperty N'p', N'b', N'SCHEMA', N'$', N'VIEW', N'v', N'COLUMN', N'b';
+GO
+CREATE TRIGGER $.tr ON $.v INSTEAD OF INSERT AS RETURN
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NOT NULL, b int NOT NULL);
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT a, COUNT_BIG(*) AS n FROM $.t GROUP BY a
+GO
+CREATE UNIQUE CLUSTERED INDEX cx ON $.v (a); GRANT SELECT ON $.v TO u_@;
+GO
+CREATE TRIGGER $.tr ON $.v INSTEAD OF INSERT AS RETURN
+-- @case a function that is in use
+CREATE USER u_@ WITHOUT LOGIN;
+GO
+CREATE FUNCTION $.f (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN 1 END
+GO
+CREATE FUNCTION $.g (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN $.f(@a) END
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT ck CHECK ($.f(id) > 0), a int NULL CONSTRAINT df DEFAULT $.g(1), c AS $.g(id));
+INSERT $.t (id, a) VALUES (1, 1);
+GRANT EXECUTE ON $.f TO u_@;
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(id) ON $.t;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+GO
+CREATE FUNCTION $.f (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN 2 END
+GO
+CREATE FUNCTION $.g (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN $.f(@a) END
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one WHERE @a > 0
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT ck CHECK ($.f(id) > 0), a int NULL CONSTRAINT df DEFAULT $.g(1), c AS $.g(id));
+GRANT EXECUTE ON $.f TO u_@;
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(id) ON $.t;
+-- @case triggers: text, order, state, table
+CREATE TABLE $.t (id int NOT NULL); CREATE TABLE $.o (id int NOT NULL);
+INSERT $.t VALUES (1);
+GO
+CREATE TRIGGER $.a ON $.t AFTER INSERT, UPDATE AS PRINT 1
+GO
+CREATE TRIGGER $.b ON $.t AFTER INSERT AS PRINT 2
+GO
+CREATE TRIGGER $.c ON $.t AFTER DELETE AS PRINT 3
+GO
+CREATE TRIGGER $.d ON $.t AFTER DELETE AS PRINT 4
+GO
+CREATE TRIGGER $.e ON $.t AFTER DELETE AS PRINT 5
+GO
+EXEC sys.sp_settriggerorder N'$.a', N'First', N'INSERT'; EXEC sys.sp_settriggerorder N'$.a', N'Last', N'UPDATE'; EXEC sys.sp_settriggerorder N'$.b', N'Last', N'INSERT';
+EXEC sys.sp_settriggerorder N'$.c', N'First', N'DELETE';
+DISABLE TRIGGER $.c ON $.t; DISABLE TRIGGER $.e ON $.t;
+-- @to
+CREATE TABLE $.t (id int NOT NULL); CREATE TABLE $.o (id int NOT NULL);
+GO
+CREATE TRIGGER $.a ON $.t AFTER INSERT, UPDATE AS PRINT 1
+GO
+CREATE TRIGGER $.b ON $.t AFTER INSERT AS PRINT 22
+GO
+CREATE TRIGGER $.c ON $.t AFTER DELETE AS PRINT 33
+GO
+CREATE TRIGGER $.d ON $.o AFTER DELETE AS PRINT 4
+GO
+CREATE TRIGGER $.e ON $.t AFTER DELETE AS PRINT 55
+GO
+EXEC sys.sp_settriggerorder N'$.b', N'First', N'INSERT'; EXEC sys.sp_settriggerorder N'$.a', N'Last', N'INSERT'; EXEC sys.sp_settriggerorder N'$.a', N'Last', N'UPDATE';
+EXEC sys.sp_settriggerorder N'$.c', N'First', N'DELETE';
+DISABLE TRIGGER $.c ON $.t; DISABLE TRIGGER $.a ON $.t;
+-- @case triggers of the database
+CREATE TRIGGER a_@ ON DATABASE FOR CREATE_RULE, DROP_RULE AS PRINT 1
+GO
+CREATE TRIGGER b_@ ON DATABASE FOR CREATE_RULE AS PRINT 2
+GO
+CREATE TRIGGER c_@ ON DATABASE FOR DROP_RULE AS PRINT 3
+GO
+EXEC sys.sp_settriggerorder N'a_@', N'First', N'CREATE_RULE', N'DATABASE'; EXEC sys.sp_settriggerorder N'c_@', N'Last', N'DROP_RULE', N'DATABASE';
+DISABLE TRIGGER c_@ ON DATABASE;
+-- @to
+CREATE TRIGGER a_@ ON DATABASE FOR CREATE_RULE, DROP_RULE AS PRINT 1
+GO
+CREATE TRIGGER b_@ ON DATABASE FOR CREATE_RULE, DROP_DEFAULT AS PRINT 22
+GO
+CREATE TRIGGER c_@ ON DATABASE FOR DROP_RULE AS PRINT 33
+GO
+EXEC sys.sp_settriggerorder N'b_@', N'First', N'CREATE_RULE', N'DATABASE'; EXEC sys.sp_settriggerorder N'c_@', N'Last', N'DROP_RULE', N'DATABASE';
+DISABLE TRIGGER b_@ ON DATABASE;
+-- @case sequences
+-- @check SELECT CONCAT(name, ' ', CONVERT(varchar(40), current_value)) FROM sys.sequences WHERE SCHEMA_NAME(schema_id) = '$' AND name NOT LIKE 'new%' ORDER BY name
+CREATE SEQUENCE $.options AS int START WITH 10 INCREMENT BY 2 MINVALUE 1 MAXVALUE 100 CACHE 5; CREATE SEQUENCE $.start AS int START WITH 5; CREATE SEQUENCE $.down AS int START WITH 50 INCREMENT BY -1;
+CREATE SEQUENCE $.newstart AS int START WITH 1; CREATE SEQUENCE $.type AS int START WITH 3; CREATE SEQUENCE $.cycles AS tinyint START WITH 200 CYCLE;
+CREATE TABLE $.t (id int NOT NULL, a bigint NOT NULL CONSTRAINT df DEFAULT NEXT VALUE FOR $.type);
+INSERT $.t (id) VALUES (1), (2); DECLARE @i bigint = NEXT VALUE FOR $.options; SET @i = NEXT VALUE FOR $.options;
+SET @i = NEXT VALUE FOR $.start; SET @i = NEXT VALUE FOR $.start; SET @i = NEXT VALUE FOR $.start; SET @i = NEXT VALUE FOR $.down; SET @i = NEXT VALUE FOR $.down; SET @i = NEXT VALUE FOR $.cycles;
+-- @to
+CREATE SEQUENCE $.options AS int START WITH 10 INCREMENT BY 1 MAXVALUE 1000 CYCLE NO CACHE; CREATE SEQUENCE $.start AS int START WITH 2; CREATE SEQUENCE $.down AS int START WITH 60 INCREMENT BY -1;
+CREATE SEQUENCE $.newstart AS int START WITH 100; CREATE SEQUENCE $.type AS bigint START WITH 3; CREATE SEQUENCE $.cycles AS tinyint START WITH 200;
+CREATE TABLE $.t (id int NOT NULL, a bigint NOT NULL CONSTRAINT df DEFAULT NEXT VALUE FOR $.type);
+-- @case synonyms, types and XML schemas
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL); CREATE TABLE $.o (a int NULL); CREATE SYNONYM $.s FOR $.t; GRANT SELECT ON $.s TO u_@;
+CREATE TYPE $.alias FROM varchar(10) NOT NULL; CREATE TYPE $.tt AS TABLE (a int NULL);
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="e"/></xsd:schema>';
+GRANT EXECUTE ON TYPE::$.tt TO u_@;
+EXEC sys.sp_addextendedproperty N'p', N'b', N'SCHEMA', N'$', N'TYPE', N'alias';
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.alias', N'futureonly';
+GO
+CREATE PROCEDURE $.p @a $.alias, @t $.tt READONLY, @x xml($.x) AS SELECT a FROM $.s
+GO
+GRANT EXECUTE ON $.p TO u_@;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL); CREATE TABLE $.o (a int NULL); CREATE SYNONYM $.s FOR $.o; GRANT SELECT ON $.s TO u_@;
+CREATE TYPE $.alias FROM varchar(20) NULL; CREATE TYPE $.tt AS TABLE (a int NULL, b int NOT NULL PRIMARY KEY);
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="other"/></xsd:schema>';
+GRANT EXECUTE ON TYPE::$.tt TO u_@;
+EXEC sys.sp_addextendedproperty N'p', N'b', N'SCHEMA', N'$', N'TYPE', N'alias';
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.alias', N'futureonly';
+GO
+CREATE PROCEDURE $.p @a $.alias, @t $.tt READONLY, @x xml($.x) AS SELECT a FROM $.s
+GO
+GRANT EXECUTE ON $.p TO u_@;
+-- @case a type of a column
+-- @refused
+CREATE TYPE $.alias FROM varchar(10) NOT NULL;
+GO
+CREATE TABLE $.t (a $.alias NOT NULL);
+-- @to
+CREATE TYPE $.alias FROM varchar(20) NOT NULL;
+GO
+CREATE TABLE $.t (a $.alias NOT NULL);
+-- @case rules and defaults, and what has them
+CREATE TYPE $.alias FROM int NULL; CREATE TABLE $.t (id int NOT NULL, a int NULL, b int NULL, c int NULL, e int NULL); CREATE TABLE $.gone (a int NULL);
+INSERT $.t VALUES (1, 1, 1, 1, 1);
+GO
+CREATE RULE $.r AS @x > 0
+GO
+CREATE RULE $.same AS @x > 0
+GO
+CREATE DEFAULT $.d AS 1
+GO
+CREATE DEFAULT $.other AS 2
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.t.a'; EXEC sys.sp_bindrule N'$.r', N'$.gone.a'; EXEC sys.sp_bindrule N'$.same', N'$.t.b'; EXEC sys.sp_bindrule N'$.same', N'$.alias', N'futureonly';
+EXEC sys.sp_bindefault N'$.d', N'$.t.a'; EXEC sys.sp_bindefault N'$.d', N'$.t.b'; EXEC sys.sp_bindefault N'$.other', N'$.t.c'; EXEC sys.sp_bindefault N'$.d', N'$.t.e'; EXEC sys.sp_bindefault N'$.d', N'$.gone.a';
+-- @to
+CREATE TYPE $.alias FROM int NULL; CREATE TABLE $.t (id int NOT NULL, a int NULL, b int NULL, c int NULL, n int NULL); CREATE TABLE $.added (a int NULL);
+GO
+CREATE RULE $.r AS @x > 1
+GO
+CREATE RULE $.same AS @x > 0
+GO
+CREATE DEFAULT $.d AS 1
+GO
+CREATE DEFAULT $.other AS 2
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.t.a'; EXEC sys.sp_bindrule N'$.r', N'$.added.a'; EXEC sys.sp_bindrule N'$.same', N'$.t.c'; EXEC sys.sp_bindrule N'$.same', N'$.added.a';
+EXEC sys.sp_bindefault N'$.d', N'$.t.c'; EXEC sys.sp_bindefault N'$.other', N'$.t.b'; EXEC sys.sp_bindefault N'$.d', N'$.t.n'; EXEC sys.sp_bindefault N'$.d', N'$.alias', N'futureonly';
+-- @case security policies
+CREATE TABLE $.t (a int NULL, b int NULL); CREATE TABLE $.o (a int NULL); CREATE TABLE $.gone (a int NULL);
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one
+GO
+CREATE FUNCTION $.q (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(a) ON $.t, ADD BLOCK PREDICATE $.p(a) ON $.t AFTER INSERT, ADD FILTER PREDICATE $.q(a) ON $.gone WITH (STATE = ON);
+GO
+CREATE SECURITY POLICY $.kind ADD FILTER PREDICATE $.p(a) ON $.o WITH (STATE = OFF, SCHEMABINDING = ON);
+-- @to
+CREATE TABLE $.t (a int NULL, b int NULL); CREATE TABLE $.o (a int NULL);
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(b) ON $.t, ADD BLOCK PREDICATE $.p(a) ON $.t BEFORE DELETE, ADD BLOCK PREDICATE $.p(a) ON $.o WITH (STATE = OFF);
+GO
+CREATE SECURITY POLICY $.kind ADD FILTER PREDICATE $.p(a) ON $.o WITH (STATE = OFF, SCHEMABINDING = OFF) NOT FOR REPLICATION;
+-- @case owners, with the permissions that go with them
+CREATE USER u_@ WITHOUT LOGIN WITH DEFAULT_SCHEMA = k_@; CREATE USER v_@ WITHOUT LOGIN; CREATE USER w_@ WITHOUT LOGIN WITH DEFAULT_SCHEMA = k_@;
+CREATE ROLE r_@ AUTHORIZATION u_@;
+CREATE TABLE $.t (a int NULL, b int NULL); CREATE TYPE $.alias FROM int;
+GO
+CREATE SCHEMA s_@ AUTHORIZATION u_@
+GO
+CREATE SCHEMA k_@
+GO
+CREATE TABLE s_@.t (a int NULL, b int NULL); CREATE TYPE s_@.alias FROM int; CREATE TABLE k_@.t (a int NULL, b int NULL);
+GRANT SELECT ON SCHEMA::k_@ TO v_@; GRANT SELECT ON k_@.t TO v_@ WITH GRANT OPTION; DENY UPDATE (b) ON k_@.t TO v_@; GRANT INSERT ON k_@.t TO v_@;
+GRANT SELECT ON k_@.t TO w_@ AS v_@;
+GRANT SELECT ON SCHEMA::s_@ TO v_@; GRANT SELECT ON s_@.t TO v_@; DENY UPDATE (b) ON s_@.t TO v_@; GRANT REFERENCES ON TYPE::s_@.alias TO v_@; GRANT ALTER ON ROLE::r_@ TO v_@;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN; CREATE USER w_@ WITHOUT LOGIN WITH DEFAULT_SCHEMA = s_@;
+CREATE ROLE r_@ AUTHORIZATION w_@;
+CREATE TABLE $.t (a int NULL, b int NULL); CREATE TYPE $.alias FROM int;
+GO
+CREATE SCHEMA s_@ AUTHORIZATION w_@
+GO
+CREATE SCHEMA k_@ AUTHORIZATION u_@
+GO
+CREATE TABLE s_@.t (a int NULL, b int NULL); CREATE TYPE s_@.alias FROM int; CREATE TABLE k_@.t (a int NULL, b int NULL);
+GRANT SELECT ON SCHEMA::k_@ TO v_@; GRANT SELECT ON k_@.t TO v_@ WITH GRANT OPTION; DENY UPDATE (b) ON k_@.t TO v_@; GRANT INSERT ON k_@.t TO v_@;
+GRANT SELECT ON k_@.t TO w_@ AS v_@;
+GRANT SELECT ON SCHEMA::s_@ TO v_@; GRANT SELECT ON s_@.t TO v_@; DENY UPDATE (b) ON s_@.t TO v_@; GRANT REFERENCES ON TYPE::s_@.alias TO v_@; GRANT ALTER ON ROLE::r_@ TO v_@;
+-- @case grant options, and grants that become denials
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL, b int NULL);
+GRANT SELECT ON $.t TO u_@ WITH GRANT OPTION; GRANT SELECT ON $.t TO v_@ AS u_@; GRANT INSERT ON $.t TO u_@; GRANT UPDATE ON $.t TO u_@; GRANT UPDATE (a) ON $.t TO v_@ WITH GRANT OPTION;
+GRANT DELETE ON $.t TO v_@ WITH GRANT OPTION; GRANT SELECT (a) ON $.t TO u_@;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE TABLE $.t (a int NULL, b int NULL);
+GRANT SELECT ON $.t TO u_@; GRANT INSERT ON $.t TO u_@ WITH GRANT OPTION; DENY UPDATE ON $.t TO u_@; GRANT UPDATE (a) ON $.t TO v_@;
+GRANT DELETE ON $.t TO v_@; GRANT INSERT ON $.t TO v_@ AS u_@; GRANT SELECT (a) ON $.t TO u_@;
+-- @case boundaries of partitions
+CREATE PARTITION FUNCTION l_@ (int) AS RANGE LEFT FOR VALUES (10, 20, 30); CREATE PARTITION SCHEME ls_@ AS PARTITION l_@ TO (one, two, [PRIMARY], one);
+CREATE PARTITION FUNCTION r_@ (datetime2(3)) AS RANGE RIGHT FOR VALUES ('2024-01-01', '2024-02-01', '2024-03-01'); CREATE PARTITION SCHEME rs_@ AS PARTITION r_@ TO (one, two, [PRIMARY], one, two);
+CREATE PARTITION SCHEME again_@ AS PARTITION r_@ ALL TO (two);
+CREATE TABLE $.l (id int NOT NULL CONSTRAINT pkl PRIMARY KEY) ON ls_@ (id); CREATE TABLE $.r (id datetime2(3) NOT NULL) ON rs_@ (id);
+INSERT $.l VALUES (5), (10), (15), (20), (25), (30), (35); INSERT $.r VALUES ('2023-06-01'), ('2024-01-01'), ('2024-02-15'), ('2024-06-01');
+-- @to
+CREATE PARTITION FUNCTION l_@ (int) AS RANGE LEFT FOR VALUES (5, 10, 25, 30, 40); CREATE PARTITION SCHEME ls_@ AS PARTITION l_@ TO (two, one, [PRIMARY], [PRIMARY], two, one);
+CREATE PARTITION FUNCTION r_@ (datetime2(3)) AS RANGE RIGHT FOR VALUES ('2024-02-01', '2024-04-01'); CREATE PARTITION SCHEME rs_@ AS PARTITION r_@ TO (one, [PRIMARY], two);
+CREATE PARTITION SCHEME again_@ AS PARTITION r_@ ALL TO (two);
+CREATE TABLE $.l (id int NOT NULL CONSTRAINT pkl PRIMARY KEY) ON ls_@ (id); CREATE TABLE $.r (id datetime2(3) NOT NULL) ON rs_@ (id);
+-- @case partitions that nothing is in
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10, 20); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two, [PRIMARY]); CREATE PARTITION SCHEME n_@ AS PARTITION f_@ TO (one, two, [PRIMARY]);
+CREATE PARTITION FUNCTION g_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME gs_@ AS PARTITION g_@ ALL TO ([PRIMARY]); CREATE PARTITION SCHEME gn_@ AS PARTITION g_@ TO (one, one);
+-- @to
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE RIGHT FOR VALUES (10, 20); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two, [PRIMARY]); CREATE PARTITION SCHEME n_@ AS PARTITION f_@ TO (two, two, [PRIMARY]);
+CREATE PARTITION FUNCTION g_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME gs_@ AS PARTITION g_@ TO ([PRIMARY], [PRIMARY]); CREATE PARTITION SCHEME gn_@ AS PARTITION g_@ TO (one, one, two);
+-- @case partitions in another filegroup
+-- @refused
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two); CREATE TABLE $.t (id int NOT NULL) ON s_@ (id);
+-- @to
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (two, one); CREATE TABLE $.t (id int NOT NULL) ON s_@ (id);
+-- @case a native procedure
+-- @memory
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY NONCLUSTERED) WITH (MEMORY_OPTIMIZED = ON);
+GO
+CREATE PROCEDURE $.p WITH NATIVE_COMPILATION, SCHEMABINDING AS BEGIN ATOMIC WITH (TRANSACTION ISOLATION LEVEL = SNAPSHOT, LANGUAGE = N'us_english') SELECT id FROM $.t END
+-- @to
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY NONCLUSTERED) WITH (MEMORY_OPTIMIZED = ON);
+GO
+CREATE PROCEDURE $.p @a int WITH NATIVE_COMPILATION, SCHEMABINDING AS BEGIN ATOMIC WITH (TRANSACTION ISOLATION LEVEL = SNAPSHOT, LANGUAGE = N'us_english') SELECT id FROM $.t WHERE id = @a END
+-- @case full-text catalogs
+-- @fulltext
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE FULLTEXT CATALOG a_@ WITH ACCENT_SENSITIVITY = ON AS DEFAULT; CREATE FULLTEXT CATALOG b_@ AUTHORIZATION u_@; CREATE FULLTEXT STOPLIST s_@; CREATE SEARCH PROPERTY LIST p_@ AUTHORIZATION u_@;
+ALTER SEARCH PROPERTY LIST p_@ ADD N'Title' WITH (PROPERTY_SET_GUID = N'F29F85E0-4FF9-1068-AB91-08002B27B3D9', PROPERTY_INT_ID = 2);
+GRANT CONTROL ON FULLTEXT CATALOG::b_@ TO v_@;
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pkf_@ PRIMARY KEY, a varchar(100) NULL);
+INSERT $.t VALUES (1, 'x');
+GO
+CREATE FULLTEXT INDEX ON $.t (a LANGUAGE 1033) KEY INDEX pkf_@ ON a_@;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE FULLTEXT CATALOG a_@ WITH ACCENT_SENSITIVITY = OFF; CREATE FULLTEXT CATALOG b_@; CREATE FULLTEXT STOPLIST s_@ AUTHORIZATION u_@; CREATE SEARCH PROPERTY LIST p_@;
+ALTER SEARCH PROPERTY LIST p_@ ADD N'Title' WITH (PROPERTY_SET_GUID = N'F29F85E0-4FF9-1068-AB91-08002B27B3D9', PROPERTY_INT_ID = 2, PROPERTY_DESCRIPTION = N'of a document');
+GRANT CONTROL ON FULLTEXT CATALOG::b_@ TO v_@;
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pkf_@ PRIMARY KEY, a varchar(100) NULL);
+GO
+CREATE FULLTEXT INDEX ON $.t (a LANGUAGE 1033) KEY INDEX pkf_@ ON a_@;

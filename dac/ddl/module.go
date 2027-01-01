@@ -80,14 +80,18 @@ func (b *builder) databaseTrigger(t model.DatabaseTrigger) {
 	b.add("DISABLE TRIGGER " + name + " ON DATABASE;").AfterRows = true
 	for _, x := range t.EventType {
 		if x.Order != model.OrderNone {
-			// The file has the server's number of the event. One that the server does
-			// not know gives NULL, which the procedure refuses.
-			b.add(fmt.Sprintf(`DECLARE @event sysname = (SELECT type_name FROM sys.trigger_event_types WHERE type = %d);
-EXEC sys.sp_settriggerorder %s, %s, @event, N'DATABASE';`, x.EventType, tsql.QuoteLiteral(name), b.order(x.Order))).AfterRows = true
+			b.add(eventOrder(name, x.EventType, b.order(x.Order))).AfterRows = true
 		}
 	}
 	if !t.IsDisabled {
 		s := b.add("ENABLE TRIGGER " + name + " ON DATABASE;")
 		s.AfterRows, s.Last = true, true
 	}
+}
+
+// eventOrder sets the order of a trigger of the database for an event. The file has the server's number of that. One that the
+// server does not know gives NULL, which the procedure refuses.
+func eventOrder(name string, event int, order string) string {
+	return fmt.Sprintf(`DECLARE @event sysname = (SELECT type_name FROM sys.trigger_event_types WHERE type = %d);
+EXEC sys.sp_settriggerorder %s, %s, @event, N'DATABASE';`, event, tsql.QuoteLiteral(name), order)
 }

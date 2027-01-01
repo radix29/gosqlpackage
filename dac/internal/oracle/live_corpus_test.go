@@ -255,7 +255,7 @@ func TestLiveRoundTrip(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
 		for _, c := range corpus {
-			if s.major < c.since || c.name == "empty" || c.name == "unimportable" {
+			if s.major < c.since || c.name == "empty" || c.name == "unimportable" || c.name == "attributes" { // docs/format.md: its Import fails on the last two
 				continue
 			}
 			t.Run(c.name, func(t *testing.T) {

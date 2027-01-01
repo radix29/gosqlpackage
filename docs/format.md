@@ -228,6 +228,8 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - **A scoped configuration but the usual four** is an element `SqlGenericDatabaseScopedConfigurationOptions`, when its value is not the
   default or the secondaries have one of their own, and the options refer to it. `GenericValueType` is 2, a word (`ON`, `WHEN_SUPPORTED`, also the
   `1` of `FULLTEXT_INDEX_VERSION`), or absent for an `int`. Without `GenericValue` there is only a `GenericSecondaryValue`. [O]
+- **Microsoft's Import fails** on a read-only filegroup, which it makes read-only before the tables in it, and on a procedure with a `float16`
+  vector, which it creates before it sets `PREVIEW_FEATURES`. Ours has both. [O]
 - `TextInRowSize` is in bytes, 256 for `ON`. `XmlCompressionOptions` has a partition each, as `DataCompressionOptions`, also of an XML
   index, which takes its partitions from its table without a word of them. [O]
 - **`OrderedColumns` is in the order of the table**, not of `ORDER (b, a)`: Microsoft's Publish makes another index of it. We write the order

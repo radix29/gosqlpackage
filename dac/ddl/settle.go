@@ -34,7 +34,7 @@ func (w Work) Settle(changes []Change) []Change {
 			from = g
 		}
 		a := alterationOf(from, g, changes[i])
-		return len(a.touch)+len(a.added) > 0
+		return changes[i].Rebuild || len(a.touch)+len(a.added) > 0
 	}
 	goes := func(all []*model.Element) bool {
 		return slices.ContainsFunc(all, func(e *model.Element) bool { return gone[e] })
@@ -77,15 +77,13 @@ func (w Work) Settle(changes []Change) []Change {
 // inherited takes the rules and the old kind of defaults off new columns that have them only by their type: one that is
 // bound to that without its columns still goes to those that come later.
 func inherited(source, target *Generator, changes []Change, isDropped func(*model.Element) bool) (out []Statement) {
-	binds := func(e *model.Element, name string) bool {
-		return slices.ContainsFunc(e.Relationship("BoundTargets"), func(n model.Entry) bool { return target.lexicon.key(n.Name()) == target.lexicon.key(name) })
-	}
+	binds := target.isBoundTo
 	for _, c := range changes {
-		if c.Source == nil || c.Source.Type != "SqlTable" || c.isOwn() {
+		if c.Source == nil || c.Source.Type != "SqlTable" || c.isOwn() && !c.Rebuild {
 			continue
 		}
 		columns := columnsOf(c.Source)
-		if c.action() == Alter {
+		if c.action() == Alter && !c.Rebuild {
 			columns = alterationOf(source, target, c).added
 		}
 		for _, e := range columns {
@@ -98,9 +96,18 @@ func inherited(source, target *Generator, changes []Change, isDropped func(*mode
 				if !ok || isDropped(d) || !binds(d, typ.Name) {
 					continue
 				}
-				for _, s := range source.index.Named(d.Name) {
+				from := source.index
+				if c.isOwn() {
+					from = target.index
+				}
+				for _, s := range from.Named(d.Name) {
 					if s.Type == d.Type && !binds(s, e.Name) {
 						b := &builder{Generator: source, element: c.Source}
+						if c.Rebuild { // it has none if its type is replaced too, and a rule is off already
+							b.add(b.unbindIfBound(d.Type, b.name(c.Source.Name, 2), e)).Action = Alter
+							out = append(out, b.out...)
+							continue
+						}
 						b.add("EXEC " + procedure.unbind + " " + tsql.QuoteLiteral(b.name(e.Name, 3)) + ";").Action = Alter
 						out = append(out, b.out...)
 					}

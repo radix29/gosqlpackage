@@ -67,7 +67,7 @@ func computedWork(last bool) (w Work, named func(string) *model.Element) {
 	}
 }
 
-// A computed column is dropped for the function that it calls, with the index on it, if it is the last.
+// A computed column is dropped for the function that it calls, with the index on it. If it is not the last, the table is made anew.
 func TestAroundComputedColumn(t *testing.T) {
 	w, named := computedWork(true)
 	w.replace(named("[dbo].[f]"))
@@ -80,11 +80,16 @@ func TestAroundComputedColumn(t *testing.T) {
 	w, named = computedWork(false)
 	w.replace(named("[dbo].[f]"))
 	a = w.Around()
-	if len(a.Tables) > 0 || len(a.Kept) != 1 || a.Kept[0].Element != named("[dbo].[f]") || !strings.Contains(a.Kept[0].Err.Error(), "[dbo].[t] stays") {
+	if len(a.Kept) > 0 || len(a.Tables) != 1 || !a.Tables[0].Rebuild || len(a.Replace) != 7 { // all that is there, but for what reads it and is not bound
 		t.Errorf("it would come back in another place: %+v", a)
 	}
+	w.Refused = map[*model.Element]error{named("[dbo].[pk]"): errors.New("not known")}
+	if a = w.Around(); len(a.Tables) > 0 || len(a.Kept) != 1 || a.Kept[0].Element != named("[dbo].[f]") || !strings.Contains(a.Kept[0].Err.Error(), "not known") {
+		t.Errorf("with something on it that is not known: %+v", a)
+	}
+	w.Refused = nil
 	w.AnyOrder = true
-	if a = w.Around(); len(a.Tables) != 1 || len(a.Kept) > 0 {
+	if a = w.Around(); len(a.Tables) != 1 || a.Tables[0].Rebuild || len(a.Kept) > 0 {
 		t.Errorf("which does not count: %+v", a)
 	}
 }
@@ -109,7 +114,8 @@ CREATE NONCLUSTERED INDEX [i] ON [dbo].[t] ([c]);`
 	}
 }
 
-func TestAlterTableRefuses(t *testing.T) {
+// What cannot be altered asks for the table to be made anew, and is refused if whoever calls Migrate does not see to that.
+func TestAlterTableAnew(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		differs []string
@@ -138,6 +144,10 @@ func TestAlterTableRefuses(t *testing.T) {
 			c.edit(w.Pairs[t1], t1)
 		}
 		change := w.Alteration(w.Pairs[t1], t1, c.differs)
+		if !change.Rebuild {
+			t.Errorf("%s: not made anew", c.name)
+		}
+		change.Rebuild = false
 		if all, err := Migrate(w.Source, w.Target, []Change{change}); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), c.want) || all != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}

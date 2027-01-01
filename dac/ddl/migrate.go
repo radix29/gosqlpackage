@@ -23,6 +23,9 @@ type Change struct {
 	// and has to be among the changes to come back: [Work.Around] sees to it. Source is the same
 	// element as Target if it is to come back as it was.
 	Replace bool
+	// Rebuild is to make a table anew instead of altering it, with its rows copied. All that is on the table or refers to it goes along,
+	// as with Replace.
+	Rebuild bool
 	// Differs is the paths of what differs, as package compare has them, of an alteration.
 	Differs []string
 	// Columns is, of a table that is altered, what is done to columns of Target, by quoted name (in
@@ -36,10 +39,16 @@ type Change struct {
 	// What others want of a table: see [Work.Settle].
 	suspend, untrack, heap, heapXML bool
 
+	// free is the columns whose type, or the function that they call, is replaced, as those of Columns: they let go of it first. freeScheme is
+	// the same for the partition scheme of the table.
+	free       map[string]bool
+	freeScheme bool
+
 	replaces *model.Element // of what Migrate makes of one with Replace: what was there before
 	// These are parts of an alteration of the table Target; Source is nil. off has its versioning and change
-	// tracking off, before its key or its history change. release drops columns, before what these refer to goes.
+	// tracking off, before its key or its history change. release has columns, those of released, let go of what they refer to, before that goes.
 	off, release bool
+	released     map[string]bool
 	inline       []Change // the defaults that are created with the columns of a table
 }
 
@@ -81,8 +90,7 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	compressed := target.compressedTables(changes)
 	rebuilt := map[string]bool{}
 	var last []Statement
-	kept := map[*model.Element]map[string]bool{} // the columns of a table that go last
-	var parts []Change                           // of alterations of tables
+	var parts []Change // of alterations of tables
 	var theirs [][]Statement
 	var problems, alterations []error
 	for i, c := range changes {
@@ -90,7 +98,7 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 		switch c.action() {
 		case Create:
 			g := c.maker(source, target)
-			if t := g.inlineIn(c.Source); t != nil && !slices.ContainsFunc(changes, func(x Change) bool { return x.Source == t && x.Target == nil }) {
+			if t := g.inlineIn(c.Source); t != nil && !slices.ContainsFunc(changes, func(x Change) bool { return x.Source == t && (x.Target == nil || x.Rebuild) }) {
 				batches[i], err = g.addInline(t, c.Source)
 				break
 			}
@@ -125,9 +133,9 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				if len(p.off) > 0 {
 					parts, theirs = append(parts, Change{Target: c.Target, off: true}), append(theirs, p.off)
 				}
-				batches[i], kept[c.Target] = p.main, p.kept
+				batches[i] = p.main
 				if len(p.release) > 0 {
-					parts, theirs = append(parts, Change{Target: c.Target, Columns: alterationOf(c.maker(source, target), target, c).touch, release: true}), append(theirs, p.release)
+					parts, theirs = append(parts, Change{Target: c.Target, freeScheme: c.freeScheme, released: p.released, release: true}), append(theirs, p.release)
 				}
 				if p.rebuilt {
 					rebuilt[target.lexicon.key(c.Target.Name)] = true
@@ -154,7 +162,7 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 		return nil, errors.Join(append(problems, alterations...)...)
 	}
 	changes, batches = append(changes, parts...), append(batches, theirs...)
-	order, from, err := orderChanges(source, target, changes, batches, kept)
+	order, from, err := orderChanges(source, target, changes, batches)
 	if _, waits := errors.AsType[*CycleError](err); len(alterations) > 0 && !waits {
 		return nil, errors.Join(append(alterations, err)...)
 	}
@@ -175,6 +183,11 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 		return nil, err
 	}
 	rest := append(slices.Concat(permissions, onTables, off), inherited(source, target, changes, isDropped)...)
+	bound, err := boundToRebuilt(source, target, changes, isDropped)
+	if err != nil {
+		return nil, err
+	}
+	rest = append(rest, bound...)
 	// A table has its versions again when its keys and its history are there.
 	late := stageNone
 	for i, c := range changes {
@@ -223,12 +236,12 @@ func withDefaults(source, target *Generator, changes []Change) []Change {
 	out := slices.Clone(changes)
 	taken := map[int]bool{}
 	for i, c := range changes {
-		if c.action() != Create || c.Source.Type != "SqlDefaultConstraint" || c.Source == c.replaces || source.late[c.Source] ||
-			source.target.Major == 13 && !source.target.Azure && source.callsBound(c.Source) {
+		if c.action() != Create || c.Source.Type != "SqlDefaultConstraint" || c.Source == c.replaces || source.late[c.Source] {
 			continue
 		}
+		endsSession := source.target.Major == 13 && !source.target.Azure && source.callsBound(c.Source)
 		for _, t := range source.On(c.Source) {
-			if j, ok := adds[t][source.columnKey(nameIn(c.Source, "ForColumn"))]; ok {
+			if j, ok := adds[t][source.columnKey(nameIn(c.Source, "ForColumn"))]; ok && (!endsSession || changes[j].Rebuild) {
 				out[j].inline, taken[i] = append(slices.Clone(out[j].inline), c), true
 			}
 		}
@@ -256,7 +269,7 @@ func (g *Generator) tableKey(from *Generator, e *model.Element) string {
 func (g *Generator) compressedTables(changes []Change) map[string]bool {
 	gone := map[*model.Element]bool{}
 	for _, c := range changes {
-		gone[c.Target] = gone[c.Target] || c.action() == Drop
+		gone[c.Target] = gone[c.Target] || c.action() == Drop || c.Rebuild
 	}
 	out := map[string]bool{}
 	for _, e := range g.elements {
@@ -290,9 +303,12 @@ func (g *Generator) expand(changes []Change) []Change {
 		return changes
 	}
 	taken := map[*model.Element]bool{}
+	rebuilt := map[*model.Element]bool{}
 	var next []*model.Element
 	for _, c := range changes {
-		if c.Target != nil && (c.Source == nil || c.Replace) && !taken[c.Target] {
+		// What is on a table that is made anew goes with the old one, unless the table has to let go of something before.
+		rebuilt[c.Target] = c.Rebuild && (len(c.free) == 0 && !c.freeScheme || inMemory(c.Target))
+		if c.Target != nil && (c.Source == nil || c.Replace || rebuilt[c.Target]) && !taken[c.Target] {
 			taken[c.Target] = true
 			next = append(next, c.Target)
 		}
@@ -313,13 +329,20 @@ func (g *Generator) expand(changes []Change) []Change {
 			}
 		}
 	}
+	// The new table can need what takes the place of something that goes, so that what is on the old one may not wait for that with it.
+	inWay := func(e *model.Element) bool {
+		on := g.goesWith(e)
+		return slices.ContainsFunc(on, func(t *model.Element) bool { return rebuilt[t] && !inMemory(t) }) && slices.ContainsFunc(g.restsOn(e), func(x *model.Element) bool {
+			return taken[x] && !slices.ContainsFunc(g.goesWith(x), func(t *model.Element) bool { return slices.Contains(on, t) })
+		})
+	}
 	var out []Change
 	for _, c := range changes {
 		if !c.Replace {
 			out = append(out, c)
 			continue
 		}
-		if g.ownDrop(c.Target, taken) {
+		if g.ownDrop(c.Target, taken) || inWay(c.Target) {
 			out = append(out, Change{Target: c.Target})
 		}
 		out = append(out, Change{Source: c.Source, replaces: c.Target})
@@ -449,14 +472,13 @@ func (g *Generator) tablePermissions(changes []Change) ([]Statement, error) {
 }
 
 // orderChanges sorts the indexes of changes, and gives the stage before which each cannot be.
-// kept is the columns of altered tables that do not go at once.
-func orderChanges(source, target *Generator, changes []Change, batches [][]Statement, kept map[*model.Element]map[string]bool) (order []int, from []stage, err error) {
+func orderChanges(source, target *Generator, changes []Change, batches [][]Statement) (order []int, from []stage, err error) {
 	edges, guessed, err := source.sourceNeeds(changes, batches)
 	if err != nil {
 		return nil, nil, err
 	}
 	e, g := target.targetNeeds(changes)
-	edges, guessed = slices.Concat(edges, e, target.releaseNeeds(changes, kept), target.offNeeds(changes), target.ownerNeeds(changes)), append(guessed, g...)
+	edges, guessed = slices.Concat(edges, e, target.releaseNeeds(changes), target.offNeeds(changes), target.ownerNeeds(changes)), append(guessed, g...)
 	if e, g, err = target.keptNeeds(changes, batches); err != nil {
 		return nil, nil, err
 	}
@@ -566,13 +588,17 @@ func (g *Generator) needsAfter(after map[*model.Element]int, who func(int) bool,
 }
 
 // byTarget is the change that each element of the model of g changes or goes with: an index goes
-// with its table, whether or not it is among changes.
+// with its table, whether or not it is among changes, also when that is made anew.
 func (g *Generator) byTarget(changes []Change) map[*model.Element]int {
 	at := map[*model.Element]int{}
-	dropped := map[*model.Element]bool{}
+	takes := map[*model.Element]int{} // the change that takes along what is on it
 	for i, c := range changes {
-		if c.Target != nil && !c.off {
-			at[c.Target], dropped[c.Target] = i, c.Source == nil && !c.release // that is the last
+		if c.Target == nil || c.off {
+			continue
+		}
+		at[c.Target] = i // that is the last
+		if c.Source == nil && !c.release || c.Rebuild {
+			takes[c.Target] = i
 		}
 	}
 	for again := true; again; {
@@ -582,8 +608,8 @@ func (g *Generator) byTarget(changes []Change) map[*model.Element]int {
 				continue
 			}
 			for _, x := range g.goesWith(e) {
-				if dropped[x] {
-					at[e], dropped[e], again = at[x], true, true
+				if i, ok := takes[x]; ok {
+					at[e], takes[e], again = i, i, true
 					break
 				}
 			}
@@ -607,6 +633,9 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 			refers, to := at[elements[x.From]], at[elements[x.To]]
 			if changes[refers].Refresh || changes[to].Refresh {
 				continue // it refers to the same before and after
+			}
+			if changes[refers].Target == changes[to].Target && (changes[refers].release || changes[to].release) {
+				continue // of a table that is made anew: releaseNeeds
 			}
 			if changes[refers].action() == Alter && changes[to].action() == Alter {
 				continue // in the order of the source
@@ -668,7 +697,7 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 
 // releaseNeeds is the order of the two parts of an alteration of a table: what a column refers to that stays, or goes
 // only later, is dropped after the second, when that has another type.
-func (g *Generator) releaseNeeds(changes []Change, kept map[*model.Element]map[string]bool) (edges []deporder.Edge[int]) {
+func (g *Generator) releaseNeeds(changes []Change) (edges []deporder.Edge[int]) {
 	main := map[*model.Element]int{}
 	for i, c := range changes {
 		if c.Target != nil && c.action() == Alter {
@@ -698,8 +727,10 @@ func (g *Generator) releaseNeeds(changes []Change, kept map[*model.Element]map[s
 			for _, n := range r.Entries {
 				switch {
 				case n.Element == nil:
-					wait(r.Name, n)
-				case r.Name != "Columns" || c.Columns[g.columnKey(n.Element.Name)] != Gone || kept[c.Target][g.columnKey(n.Element.Name)]:
+					if r.Name != "PartitionScheme" || !c.freeScheme {
+						wait(r.Name, n)
+					}
+				case r.Name != "Columns" || !c.released[g.columnKey(n.Element.Name)]:
 					g.references(n.Element, wait)
 				}
 			}

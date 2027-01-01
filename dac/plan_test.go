@@ -181,8 +181,8 @@ func TestPlanRefuses(t *testing.T) {
 	}
 	changed := modelOf(t, schema)
 	for _, e := range changed.Elements {
-		if e.Type == "SqlUserDefinedDataType" && e.Property("Length") != nil {
-			e.Property("Length").Value = "99"
+		if e.Type == "SqlTable" && e.Name == "[dbo].[Person]" { // a node
+			reverseColumns(e)
 		}
 	}
 	for _, c := range []struct {
@@ -199,7 +199,7 @@ func TestPlanRefuses(t *testing.T) {
 			dropAll(o)
 			o.DoNotDropObjectTypes = []string{"Permissions"}
 		}, ErrOptions, "goes against DropPermissionsNotInSource"},
-		{"an alteration", changed, nil, ddl.ErrUnsupported, "stays, which needs it"},
+		{"an alteration", changed, nil, ddl.ErrUnsupported, "to make a graph table anew"},
 	} {
 		o := DefaultPublishOptions()
 		if c.o != nil {
@@ -493,6 +493,93 @@ func TestLeftOutInSchema(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// reverseColumns turns round the columns that a table has of its own.
+func reverseColumns(table *model.Element) {
+	for i, r := range table.Relationships {
+		if r.Name != "Columns" {
+			continue
+		}
+		n := slices.IndexFunc(r.Entries, func(n model.Entry) bool { return !strings.Contains(n.Element.Name, "[$") })
+		own := slices.Clone(r.Entries[n:])
+		slices.Reverse(own)
+		table.Relationships[i].Entries = slices.Concat(r.Entries[:n], own)
+	}
+}
+
+// What the options say of tables that are made anew, and that only a certain change makes one so.
+func TestPlanRebuilds(t *testing.T) {
+	const schema = "17/schema"
+	source := func(edit func(e *model.Element)) *model.Model {
+		m := modelOf(t, schema)
+		for _, e := range m.Elements {
+			switch e.Type {
+			case "SqlTable":
+				edit(e)
+			case "SqlSecurityPolicy": // which is off there
+				e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool { return p.Name == "Enabled" })
+			}
+		}
+		return m
+	}
+	target := source(func(*model.Element) {})
+	const filtered = "[dbo].[Trust]"
+	turned := func(name string) *model.Model {
+		return source(func(e *model.Element) {
+			if e.Name == name {
+				reverseColumns(e)
+			}
+		})
+	}
+	for _, c := range []struct {
+		name                 string
+		table                string
+		recreation, rowLevel bool
+		refused              string
+	}{
+		{"allowed", "[sales].[Customer]", true, false, ""},
+		{"not allowed", "[sales].[Customer]", false, false, "AllowTableRecreation"},
+		{"with a policy", filtered, true, false, "AllowUnsafeRowLevelSecurityDataMovement"},
+		{"which is allowed", filtered, true, true, ""},
+	} {
+		o := DefaultPublishOptions()
+		o.AllowTableRecreation, o.AllowUnsafeRowLevelSecurityDataMovement = c.recreation, c.rowLevel
+		p, err := NewPlan(t.Context(), turned(c.table), target, o)
+		switch {
+		case c.refused != "":
+			if !errors.Is(err, ErrRebuild) || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%s: %v", c.name, err)
+			}
+		case err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case len(p.Rebuilt) != 1 || p.Rebuilt[0].Name != c.table:
+			t.Errorf("%s: %v", c.name, p.Rebuilt)
+		}
+	}
+
+	// A computed column in front of others, of which only the text differs, alone and beside something else.
+	for _, both := range []bool{false, true} {
+		p, err := NewPlan(t.Context(), source(func(e *model.Element) {
+			if e.Name != "[sales].[Customer]" {
+				return
+			}
+			if both {
+				e.Property("LockEscalation").Value = "2"
+			}
+			for _, n := range e.Relationship("Columns") {
+				if n.Element.Name == "[sales].[Customer].[upname]" {
+					n.Element.Property("ExpressionScript").Value = "(upper(([name])))"
+				}
+			}
+		}), target, DefaultPublishOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Rebuilt) > 0 || len(p.Kept) != 1 || !errors.Is(p.Kept[0].Err, ErrRebuild) || len(p.Changes) != map[bool]int{true: 1}[both] || strings.Contains(statementsOf(p), "LOCK_ESCALATION") != both {
+			t.Errorf("an uncertain change: %v, kept %v\n%s", p.Rebuilt, p.Kept, statementsOf(p))
 		}
 	}
 }

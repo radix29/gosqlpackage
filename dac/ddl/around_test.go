@@ -194,7 +194,7 @@ func TestRefreshes(t *testing.T) {
 	}
 	sql := func(w Work) string {
 		var out []string
-		for _, c := range w.Refreshes(w.Changes) {
+		for _, c := range w.Refreshes(w.Changes, true) {
 			s, err := g.refresh(c.Source)
 			if err != nil {
 				t.Fatal(err)

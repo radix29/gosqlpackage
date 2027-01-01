@@ -334,7 +334,7 @@ func (g *Generator) needsClustered(e *model.Element) bool {
 	return t != nil && !isClustered(e) && (e.Type == "SqlXmlIndex" || e.Type == "SqlSpatialIndex" || t.Type == "SqlView")
 }
 
-// lastIndex is an index that the table e cannot be without, when all that would do are taken: one of
+// lastIndex is an index that the table e, which stays, cannot be without, when all that would do are taken: one of
 // any kind for a memory-optimized table, a unique one on $node_id or $edge_id for a graph table.
 func (g *Generator) lastIndex(e *model.Element, taken map[*model.Element]bool) *model.Element {
 	if e.Type != "SqlTable" {

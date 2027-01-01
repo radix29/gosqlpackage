@@ -1,5 +1,5 @@
 -- Pairs of schemas with one change each: a batch after "-- @case name" makes the first, one after "-- @to" the second. $. is the schema
--- of the case. "-- @anew" says that the table would have to be made anew to get there, "-- @anew back" on the way back, "-- @anew both" both.
+-- of the case. "-- @anew" says that a table has to be made anew to get there, "-- @anew back" on the way back, "-- @anew both" both.
 -- "-- @refused" says that it cannot be done either way, "-- @check" has a query whose rows stay the same, and "-- @fulltext" needs that on the server.
 -- There are filegroups one and two. Other tests than that of the alterations can use them too.
 -- @case column widened, and its index
@@ -37,13 +37,15 @@ CREATE TABLE $.t (id int NOT NULL);
 -- @to
 CREATE TABLE $.t (id int NOT NULL, a int NULL, b int NOT NULL CONSTRAINT df DEFAULT 1, c int NULL DEFAULT 2, d AS id + 1, e int NOT NULL CHECK (e > 0), f int NOT NULL CONSTRAINT uq UNIQUE);
 -- @case column added in the middle
--- @anew both
+-- @anew
 CREATE TABLE $.t (id int NOT NULL, z int NULL);
+INSERT $.t VALUES (1, 2), (3, NULL);
 -- @to
 CREATE TABLE $.t (id int NOT NULL, a int NULL, z int NULL);
 -- @case column order
 -- @anew both
 CREATE TABLE $.t (id int NOT NULL, a int NULL, z int NULL);
+INSERT $.t VALUES (1, 2, 3);
 -- @to
 CREATE TABLE $.t (id int NOT NULL, z int NULL, a int NULL);
 -- @case column dropped, with index and default
@@ -597,10 +599,10 @@ CREATE PROCEDURE $.p @a $.alias, @t $.tt READONLY, @x xml($.x) AS SELECT a FROM 
 GO
 GRANT EXECUTE ON $.p TO u_@;
 -- @case a type of a column
--- @refused
 CREATE TYPE $.alias FROM varchar(10) NOT NULL;
 GO
 CREATE TABLE $.t (a $.alias NOT NULL);
+INSERT $.t VALUES ('x');
 -- @to
 CREATE TYPE $.alias FROM varchar(20) NOT NULL;
 GO
@@ -704,8 +706,8 @@ CREATE PARTITION FUNCTION g_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTIT
 CREATE PARTITION FUNCTION f_@ (int) AS RANGE RIGHT FOR VALUES (10, 20); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two, [PRIMARY]); CREATE PARTITION SCHEME n_@ AS PARTITION f_@ TO (two, two, [PRIMARY]);
 CREATE PARTITION FUNCTION g_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME gs_@ AS PARTITION g_@ TO ([PRIMARY], [PRIMARY]); CREATE PARTITION SCHEME gn_@ AS PARTITION g_@ TO (one, one, two);
 -- @case partitions in another filegroup
--- @refused
-CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two); CREATE TABLE $.t (id int NOT NULL) ON s_@ (id);
+-- @anew both
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two); CREATE TABLE $.t (id int NOT NULL) ON s_@ (id); INSERT $.t VALUES (1), (10), (11);
 -- @to
 CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (two, one); CREATE TABLE $.t (id int NOT NULL) ON s_@ (id);
 -- @case a native procedure
@@ -735,3 +737,206 @@ GRANT CONTROL ON FULLTEXT CATALOG::b_@ TO v_@;
 CREATE TABLE $.t (id int NOT NULL CONSTRAINT pkf_@ PRIMARY KEY, a varchar(100) NULL);
 GO
 CREATE FULLTEXT INDEX ON $.t (a LANGUAGE 1033) KEY INDEX pkf_@ ON a_@;
+-- @case all that is on a table made anew
+-- @anew both
+-- @check SELECT CONCAT(name, ' ', CONVERT(bigint, last_value)) FROM sys.identity_columns WHERE object_id = OBJECT_ID('$.t') UNION ALL SELECT CONCAT('filtered ', SUM(rows)) FROM sys.partitions WHERE object_id = OBJECT_ID('$.filtered')
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE TABLE $.o (id int NOT NULL CONSTRAINT pko PRIMARY KEY); INSERT $.o VALUES (1), (2); CREATE TABLE $.filtered (id int NOT NULL, z int NULL, m varchar(20) MASKED WITH (FUNCTION = 'default()') NULL); INSERT $.filtered VALUES (1, 1, 'masked'), (2, 2, 'too');
+CREATE TABLE $.t (id int IDENTITY (1, 1) NOT FOR REPLICATION NOT NULL CONSTRAINT pk PRIMARY KEY WITH (FILLFACTOR = 70), a int NULL CONSTRAINT fk REFERENCES $.o (id), z varchar(20) COLLATE Latin1_General_BIN2 NOT NULL CONSTRAINT df DEFAULT 'z' CONSTRAINT uq UNIQUE,
+	m varchar(20) NULL, s int SPARSE NULL, parent int NULL CONSTRAINT self REFERENCES $.t (id), g uniqueidentifier ROWGUIDCOL NULL, c AS id + a, r rowversion, l int NULL, CONSTRAINT ck CHECK (a > 0), CONSTRAINT ckd CHECK (a > 1));
+ALTER TABLE $.t NOCHECK CONSTRAINT ckd; CREATE TABLE $.child (id int NULL CONSTRAINT fkc REFERENCES $.t (id) ON DELETE CASCADE);
+CREATE INDEX ix ON $.t (a) INCLUDE (z) WHERE a > 0; CREATE INDEX idle ON $.t (s); CREATE INDEX ic ON $.t (c); ALTER INDEX idle ON $.t DISABLE; CREATE STATISTICS st ON $.t (l, s);
+INSERT $.t (a, z, m, s, l) VALUES (1, 'a', 'masked', 5, 1), (2, 'b', NULL, NULL, 2), (1, 'c', NULL, NULL, 3); DELETE $.t WHERE id = 3; INSERT $.child VALUES (1); UPDATE $.t SET parent = 1;
+ALTER TABLE $.t SET (LOCK_ESCALATION = DISABLE); ALTER TABLE $.t ENABLE CHANGE_TRACKING WITH (TRACK_COLUMNS_UPDATED = ON);
+EXEC sys.sp_tableoption N'$.t', N'table lock on bulk load', 1;
+GRANT SELECT ON $.t TO u_@ WITH GRANT OPTION; GRANT SELECT ON $.t TO v_@ AS u_@; DENY UPDATE (l) ON $.t TO u_@; GRANT UPDATE (a) ON $.t TO v_@;
+EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't'; EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't', N'COLUMN', N'a'; EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't', N'INDEX', N'ix';
+GO
+CREATE RULE $.r AS @x > 0
+GO
+CREATE DEFAULT $.d AS 1
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.t.a'; EXEC sys.sp_bindefault N'$.d', N'$.t.a';
+GO
+CREATE TRIGGER $.tr ON $.t AFTER INSERT, UPDATE AS RETURN
+GO
+CREATE TRIGGER $.tr2 ON $.t AFTER INSERT AS RETURN
+GO
+EXEC sys.sp_settriggerorder N'$.tr2', N'First', N'INSERT'; DISABLE TRIGGER $.tr ON $.t;
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT id, a FROM $.t
+GO
+CREATE UNIQUE CLUSTERED INDEX cx ON $.v (id); CREATE INDEX nx ON $.v (a); GRANT SELECT ON $.v TO u_@;
+GO
+CREATE VIEW $.stars AS SELECT * FROM $.t
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one WHERE @a = 1
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(id) ON $.filtered;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE TABLE $.o (id int NOT NULL CONSTRAINT pko PRIMARY KEY); CREATE TABLE $.filtered (z int NULL, id int NOT NULL, m varchar(20) MASKED WITH (FUNCTION = 'email()') NULL);
+CREATE TABLE $.t (n int NOT NULL CONSTRAINT dfn DEFAULT 7, id bigint IDENTITY (1, 1) NOT NULL, a int NULL CONSTRAINT fk REFERENCES $.o (id), z varchar(20) COLLATE Latin1_General_BIN2 NOT NULL CONSTRAINT df DEFAULT 'y' CONSTRAINT uq UNIQUE,
+	m varchar(20) NULL, s int SPARSE NULL, parent bigint NULL, g uniqueidentifier ROWGUIDCOL NULL, c AS a + n, r rowversion, CONSTRAINT pk PRIMARY KEY (id), CONSTRAINT self FOREIGN KEY (parent) REFERENCES $.t (id), CONSTRAINT ck CHECK (a > 0), CONSTRAINT ckd CHECK (a > 1));
+ALTER TABLE $.t NOCHECK CONSTRAINT ckd; CREATE TABLE $.child (id bigint NULL CONSTRAINT fkc REFERENCES $.t (id) ON DELETE CASCADE);
+CREATE INDEX ix ON $.t (a) INCLUDE (z) WHERE a > 0; CREATE INDEX idle ON $.t (s); CREATE INDEX ic ON $.t (c); ALTER INDEX idle ON $.t DISABLE; CREATE STATISTICS st ON $.t (n, s);
+ALTER TABLE $.t SET (LOCK_ESCALATION = AUTO); ALTER TABLE $.t ENABLE CHANGE_TRACKING WITH (TRACK_COLUMNS_UPDATED = ON);
+GRANT SELECT ON $.t TO u_@ WITH GRANT OPTION; GRANT SELECT ON $.t TO v_@ AS u_@; GRANT UPDATE (a) ON $.t TO v_@;
+EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't'; EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't', N'COLUMN', N'a'; EXEC sys.sp_addextendedproperty N'p', 1, N'SCHEMA', N'$', N'TABLE', N't', N'INDEX', N'ix';
+GO
+CREATE RULE $.r AS @x > 0
+GO
+CREATE DEFAULT $.d AS 1
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.t.a'; EXEC sys.sp_bindefault N'$.d', N'$.t.a';
+GO
+CREATE TRIGGER $.tr ON $.t AFTER INSERT, UPDATE AS RETURN
+GO
+CREATE TRIGGER $.tr2 ON $.t AFTER INSERT AS RETURN
+GO
+EXEC sys.sp_settriggerorder N'$.tr2', N'First', N'INSERT'; DISABLE TRIGGER $.tr ON $.t;
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT id, a FROM $.t
+GO
+CREATE UNIQUE CLUSTERED INDEX cx ON $.v (id); CREATE INDEX nx ON $.v (a); GRANT SELECT ON $.v TO u_@;
+GO
+CREATE VIEW $.stars AS SELECT * FROM $.t
+GO
+CREATE FUNCTION $.p (@a int) RETURNS TABLE WITH SCHEMABINDING AS RETURN SELECT 1 AS one WHERE @a = 1
+GO
+CREATE SECURITY POLICY $.s ADD FILTER PREDICATE $.p(id) ON $.filtered;
+-- @case a versioned table made anew, and its history
+-- @anew
+-- @check SELECT CONCAT(id, ' ', z, ' ', f, ' ', u) FROM $.t FOR SYSTEM_TIME ALL ORDER BY f, u
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, z int NULL, f datetime2 GENERATED ALWAYS AS ROW START HIDDEN NOT NULL, u datetime2 GENERATED ALWAYS AS ROW END NOT NULL, PERIOD FOR SYSTEM_TIME (f, u)) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = $.h));
+INSERT $.t (id, z) VALUES (1, 1), (2, 2);
+GO
+UPDATE $.t SET z = 3 WHERE id = 1; DELETE $.t WHERE id = 2;
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT id FROM $.t
+-- @to
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, a int NULL, z int NULL, f datetime2 GENERATED ALWAYS AS ROW START HIDDEN NOT NULL, u datetime2 GENERATED ALWAYS AS ROW END NOT NULL, PERIOD FOR SYSTEM_TIME (f, u)) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = $.h));
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT id FROM $.t
+-- @case a versioned table with a type that is replaced
+CREATE TYPE $.alias FROM varchar(10) NULL;
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, a $.alias NULL, f datetime2 GENERATED ALWAYS AS ROW START NOT NULL, u datetime2 GENERATED ALWAYS AS ROW END NOT NULL, PERIOD FOR SYSTEM_TIME (f, u)) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = $.h));
+INSERT $.t (id, a) VALUES (1, 'x'); UPDATE $.t SET a = 'y';
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT a FROM $.t
+-- @to
+CREATE TYPE $.alias FROM varchar(20) NULL;
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, a $.alias NULL, f datetime2 GENERATED ALWAYS AS ROW START NOT NULL, u datetime2 GENERATED ALWAYS AS ROW END NOT NULL, PERIOD FOR SYSTEM_TIME (f, u)) WITH (SYSTEM_VERSIONING = ON (HISTORY_TABLE = $.h));
+GO
+CREATE VIEW $.v WITH SCHEMABINDING AS SELECT a FROM $.t
+-- @case types and XML schemas of columns, with what is on them
+CREATE TYPE $.alias FROM varchar(10) NOT NULL; CREATE TYPE $.guid FROM uniqueidentifier NOT NULL; CREATE TYPE $.num FROM decimal(5, 0) NOT NULL;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="e"/></xsd:schema>';
+GO
+CREATE TABLE $.t (id $.num IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY, a $.alias NOT NULL CONSTRAINT df DEFAULT 'a' CONSTRAINT ck CHECK (a <> ''), g $.guid ROWGUIDCOL NOT NULL, x xml(DOCUMENT $.x) NULL, b $.alias NOT NULL, l AS LEN(a));
+CREATE INDEX ix ON $.t (a, l); CREATE PRIMARY XML INDEX px ON $.t (x); CREATE TABLE $.c (id $.num NOT NULL CONSTRAINT fk REFERENCES $.t (id));
+INSERT $.t (a, g, x, b) VALUES ('x', 'B2D3F2F4-0D1B-4A51-8D2C-6F1D2C3B4A59', '<e xmlns="a"/>', ''); INSERT $.c VALUES (1);
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+CREATE DEFAULT $.d AS 'd'
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.alias', N'futureonly'; EXEC sys.sp_bindefault N'$.d', N'$.t.b'; EXEC sys.sp_bindrule N'$.r', N'$.t.b';
+GO
+CREATE VIEW $.v AS SELECT a, x FROM $.t
+GO
+CREATE VIEW $.w AS SELECT * FROM $.v
+GO
+CREATE FUNCTION $.i (@a int) RETURNS TABLE AS RETURN SELECT a FROM $.w
+-- @to
+CREATE TYPE $.alias FROM varchar(30) NULL; CREATE TYPE $.guid FROM uniqueidentifier NULL; CREATE TYPE $.num FROM decimal(9, 0) NULL;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="e"/><xsd:element name="other"/></xsd:schema>';
+GO
+CREATE TABLE $.t (id $.num IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY, a $.alias NOT NULL CONSTRAINT df DEFAULT 'a' CONSTRAINT ck CHECK (a <> ''), g $.guid ROWGUIDCOL NOT NULL, x xml(DOCUMENT $.x) NULL, b $.alias NOT NULL, l AS LEN(a));
+CREATE INDEX ix ON $.t (a, l); CREATE PRIMARY XML INDEX px ON $.t (x); CREATE TABLE $.c (id $.num NOT NULL CONSTRAINT fk REFERENCES $.t (id));
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+CREATE DEFAULT $.d AS 'd'
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.alias', N'futureonly'; EXEC sys.sp_bindefault N'$.d', N'$.t.b'; EXEC sys.sp_bindrule N'$.r', N'$.t.b';
+GO
+CREATE VIEW $.v AS SELECT a, x FROM $.t
+GO
+CREATE VIEW $.w AS SELECT * FROM $.v
+GO
+CREATE FUNCTION $.i (@a int) RETURNS TABLE AS RETURN SELECT a FROM $.w
+-- @case a type that is replaced, of a table made anew
+-- @anew both
+CREATE TYPE $.alias FROM varchar(10) NOT NULL; CREATE TYPE $.other FROM int NULL;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="e"/></xsd:schema>';
+GO
+CREATE FUNCTION $.f (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN @a END
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.other', N'futureonly';
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, a $.alias NOT NULL, c AS $.f(id), l AS LEN(a), x xml($.x) NULL, o $.other NULL); CREATE INDEX ix ON $.t (a);
+INSERT $.t (id, a, x, o) VALUES (1, 'x', '<e xmlns="a"/>', 1);
+-- @to
+CREATE TYPE $.alias FROM varchar(30) NOT NULL; CREATE TYPE $.other FROM int NULL;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="a"><xsd:element name="e"/><xsd:element name="other"/></xsd:schema>';
+GO
+CREATE FUNCTION $.f (@a int) RETURNS int WITH SCHEMABINDING AS BEGIN RETURN @a + 1 END
+GO
+CREATE RULE $.r AS @x <> ''
+GO
+EXEC sys.sp_bindrule N'$.r', N'$.other', N'futureonly';
+GO
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, n int NULL, a $.alias NOT NULL, c AS $.f(id), l AS LEN(a), x xml($.x) NULL, o $.other NULL); CREATE INDEX ix ON $.t (a);
+-- @case a partition function of tables and indexes, and the type of their column
+-- @anew both
+-- @check SELECT CONCAT(OBJECT_NAME(object_id), ' ', SUM(rows)) FROM sys.partitions WHERE OBJECT_SCHEMA_NAME(object_id) = '$' AND index_id < 2 GROUP BY object_id ORDER BY 1
+CREATE TYPE $.alias FROM int NOT NULL;
+GO
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE LEFT FOR VALUES (10, 20); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (one, two, one);
+CREATE TABLE $.heap (id int NOT NULL, x varchar(max) NULL) ON s_@ (id) WITH (DATA_COMPRESSION = PAGE ON PARTITIONS (1)); INSERT $.heap VALUES (1, 'x'), (11, 'y');
+CREATE TABLE $.pk (id int IDENTITY NOT NULL CONSTRAINT pkk PRIMARY KEY ON s_@ (id), a AS id * 2, b int NULL); INSERT $.pk (b) VALUES (1), (2); DELETE $.pk WHERE id = 2;
+CREATE TABLE $.al (id $.alias NOT NULL, b int NULL) ON s_@ (id); INSERT $.al VALUES (1, 1);
+CREATE TABLE $.ix (id int NOT NULL CONSTRAINT pki PRIMARY KEY, b int NULL); CREATE INDEX ix ON $.ix (b) ON s_@ (b); INSERT $.ix VALUES (1, 1);
+CREATE TABLE $.both (id int NOT NULL, z int NULL) ON s_@ (id); CREATE INDEX nx ON $.both (z); INSERT $.both VALUES (1, 1);
+CREATE TABLE $.mid (id int NOT NULL CONSTRAINT pkm PRIMARY KEY ON [PRIMARY], z int NULL); CREATE INDEX nx ON $.mid (z) ON s_@ (z); INSERT $.mid VALUES (1, 1);
+-- @to
+CREATE TYPE $.alias FROM int NULL;
+GO
+CREATE PARTITION FUNCTION f_@ (int) AS RANGE RIGHT FOR VALUES (10, 20, 30); CREATE PARTITION SCHEME s_@ AS PARTITION f_@ TO (two, two, one, one);
+CREATE TABLE $.heap (id int NOT NULL, x varchar(max) NULL) ON s_@ (id) WITH (DATA_COMPRESSION = PAGE ON PARTITIONS (2));
+CREATE TABLE $.pk (id int IDENTITY NOT NULL CONSTRAINT pkk PRIMARY KEY ON s_@ (id), a AS id * 2, b int NULL);
+CREATE TABLE $.al (id $.alias NOT NULL, b int NULL) ON s_@ (id);
+CREATE TABLE $.ix (id int NOT NULL CONSTRAINT pki PRIMARY KEY, b int NULL); CREATE INDEX ix ON $.ix (b) ON s_@ (b);
+CREATE TABLE $.both (id int NOT NULL, n int NULL, z int NULL) ON s_@ (id); CREATE INDEX nx ON $.both (z);
+CREATE TABLE $.mid (id int NOT NULL CONSTRAINT pkm PRIMARY KEY ON [PRIMARY], n int NULL, z int NULL); CREATE INDEX nx ON $.mid (z) ON s_@ (z);
+-- @case a table in memory made anew
+-- @anew both
+-- @memory
+CREATE TABLE $.t (id int IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY NONCLUSTERED, z varchar(10) NOT NULL CONSTRAINT df DEFAULT 'x', INDEX iz (z)) WITH (MEMORY_OPTIMIZED = ON);
+CREATE TABLE $.c (id int NOT NULL CONSTRAINT pkc PRIMARY KEY NONCLUSTERED, t int NULL CONSTRAINT fk REFERENCES $.t (id)) WITH (MEMORY_OPTIMIZED = ON); CREATE TABLE $.disk (id int NOT NULL CONSTRAINT pkd PRIMARY KEY, a int NULL);
+INSERT $.t (z) VALUES ('a'), ('b'); INSERT $.c VALUES (1, 1); INSERT $.disk VALUES (1, 1);
+GO
+CREATE PROCEDURE $.p WITH NATIVE_COMPILATION, SCHEMABINDING AS BEGIN ATOMIC WITH (TRANSACTION ISOLATION LEVEL = SNAPSHOT, LANGUAGE = N'us_english') SELECT id FROM $.t END
+-- @to
+CREATE TABLE $.t (id int IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY NONCLUSTERED, n int NOT NULL CONSTRAINT dn DEFAULT 1, z varchar(10) NOT NULL CONSTRAINT df DEFAULT 'x', INDEX iz (z)) WITH (MEMORY_OPTIMIZED = ON);
+CREATE TABLE $.c (id int NOT NULL CONSTRAINT pkc PRIMARY KEY NONCLUSTERED, t int NULL CONSTRAINT fk REFERENCES $.t (id)) WITH (MEMORY_OPTIMIZED = ON); CREATE TABLE $.disk (id int NOT NULL CONSTRAINT pkd PRIMARY KEY NONCLUSTERED, a int NULL) WITH (MEMORY_OPTIMIZED = ON);
+GO
+CREATE PROCEDURE $.p WITH NATIVE_COMPILATION, SCHEMABINDING AS BEGIN ATOMIC WITH (TRANSACTION ISOLATION LEVEL = SNAPSHOT, LANGUAGE = N'us_english') SELECT id FROM $.t END
+-- @case without ANSI_NULLS
+-- @anew both
+SET ANSI_NULLS OFF
+GO
+CREATE TABLE $.t (id int NOT NULL, z int NULL)
+GO
+SET ANSI_NULLS ON; INSERT $.t VALUES (1, NULL)
+-- @to
+SET ANSI_NULLS OFF
+GO
+CREATE TABLE $.t (z int NULL, id int NOT NULL)
+GO
+SET ANSI_NULLS ON

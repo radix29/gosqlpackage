@@ -35,6 +35,12 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **With a user or role go the permissions that they granted, and those on them**, also without `DropPermissionsNotInSource`: the server refuses the drop otherwise. Microsoft's drops only the members of a role.
 - **Publish alters a table in place where Microsoft's makes it anew**, if the server can: another clustered key, versioning, the compression of a heap, a stored column that becomes computed.
   The rows stay where they are, and the result is the same to both tools.
+- **A table that is made anew gets its indexes and keys after the rows**, where Microsoft's fills its clustered key in order.
+- **Its identity goes on after the last value of the old one**, also if that row is gone; Microsoft's goes on after the highest that is left. Not for a memory-optimized table, for which the server has no `RESEED`.
+  A `rowversion` gets other values, and change tracking starts again, as with Microsoft's.
+- **The rows of a memory-optimized table wait in `gosqlpackage_rebuild`** while it is made anew, as it can neither be made in a transaction nor be renamed on 2016. They stay there if that fails, and what others write
+  between the copy and the drop is lost. A disk table is locked all the time.
+- **Masks are never copied for values**: without `UNMASK` the table is not made anew.
 - **Nothing that needs a dropped column is dropped along silently**: an index that only the target has, with `DropIndexesNotInSource=False`, makes the plan an error.
 - **An alteration that would take something unknown along is refused**: the signature of a module, or a permission that cannot be written when a schema gets another owner. Microsoft's loses both.
 - **A sequence with another first value goes on where it was**, so that it gives no value twice. On 2016, which does not tell an unused one, that leaves one value out.

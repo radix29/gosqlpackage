@@ -671,7 +671,11 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   bookkeeping through `#tmpErrors`.
 - New constraints go in `WITH NOCHECK` and are checked in a final cursor loop.
 - A rebuild of a table under row-level security is refused unless
-  `AllowUnsafeRowLevelSecurityDataMovement`.
+  `AllowUnsafeRowLevelSecurityDataMovement` (SQL71616), any rebuild with `AllowTableRecreation=False` (SQL74503).
+- A new column has its default in the rebuilt table, also if it takes `NULL`; `ALTER TABLE … ADD` leaves `NULL` in the rows that are there.
+- An alias type or XML schema collection that a column has: the column becomes the type under it (`UnbindTable` in the report), and its own again afterwards
+  (`RebindTable`). A partition scheme or function: each table is made twice, first without partitions.
+- A memory-optimized table is copied to another and back, without a transaction. Edges may lose the nodes of a rebuilt node table: a message (SQL72002).
 - DDL triggers are disabled for the run and only those meant to be on are
   re-enabled.
 - `refactor.xml` becomes `sp_rename`, recorded in `dbo.__RefactorLog`.
@@ -720,6 +724,16 @@ Asked of 2016, 2017 and 2025 for 22 alterations of a column and 24 things that r
 - A period is only added to rows that end at the last moment of the type: a column with more digits after the point has another (13575).
 - `IGNORE_DUP_KEY` of a key cannot be altered (1979), nor any option of a disabled index (1973). There is no way back to a fill factor of 0 but to create the index again.
 - SQL Server 2016 **ends the session** when a column `NOT NULL` is added with a default that calls a function `WITH SCHEMABINDING`.
+
+Of a table that is made anew, asked of 2016, 2017 and 2025 while building `dac/ddl/rebuild.go`, with the same answers:
+
+- **A view that is not bound holds the type of the columns that it reads** (3732), until `sp_refreshsqlmodule` has read it again; so do inline functions.
+- `INSERT … WITH (TABLOCK) SELECT … FROM t WITH (TABLOCKX)` of many rows, in a transaction, runs in parallel and **ends as a deadlock with itself** (1205), each time. With the lock on `t` taken by a statement before, it does
+  not.
+- `DBCC CHECKIDENT … RESEED` takes a variable. A table that never had a row then gives that value itself, any other the next one.
+- A rule goes from a type to each new column, and is checked for the rows that are copied; `ALTER COLUMN` keeps the rule of a column, and wants a bound default gone.
+- A table with `ANSI_NULLS OFF` has no persisted computed column (1935). A memory-optimized table has no alias type (10794).
+- The last moment of a `datetime2` is cut, not rounded, when it gets fewer digits.
 
 Of what is no table, asked of 2016, 2017 and 2025 while building `dac/ddl/alter_object.go`, with the same answers:
 

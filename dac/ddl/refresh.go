@@ -22,7 +22,9 @@ func (g *Generator) refresh(e *model.Element) ([]Statement, error) {
 // has nothing to read again. A module that only the target has is left alone, since it may
 // read what is no longer there, and one in Refused too: it can have a signature, which the
 // server would drop without a word.
-func (w Work) Refreshes(changes []Change) []Change {
+//
+// Without all, these are only the views and inline functions that were read again while a column of a table had another type.
+func (w Work) Refreshes(changes []Change, all bool) []Change {
 	g := w.Source
 	isChanged := map[*model.Element]bool{}
 	var next []*model.Element
@@ -32,7 +34,15 @@ func (w Work) Refreshes(changes []Change) []Change {
 			next = append(next, e)
 		}
 	}
+	for _, c := range changes {
+		if s := w.Pairs[c.Target]; len(c.free) > 0 && s != nil {
+			add(s)
+		}
+	}
 	for _, c := range w.Changes {
+		if !all {
+			break
+		}
 		switch c.Source.Type {
 		case "SqlTable", "SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction", "SqlSynonym":
 			// Or something else had its name.
@@ -69,7 +79,7 @@ func (w Work) Refreshes(changes []Change) []Change {
 	}
 	var out []Change
 	for _, e := range g.elements {
-		if t := there[e]; isChanged[e] && isRefreshed(e) && !isTrue(e, "IsSchemaBound") && t != nil && !busy[t] && w.Refused[t] == nil {
+		if t := there[e]; isChanged[e] && isRefreshed(e) && (all || e.Type == "SqlView" || e.Type == "SqlInlineTableValuedFunction") && !isTrue(e, "IsSchemaBound") && t != nil && !busy[t] && w.Refused[t] == nil {
 			out = append(out, Change{Source: e, Target: t, Refresh: true})
 		}
 	}

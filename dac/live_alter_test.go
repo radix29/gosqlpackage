@@ -26,7 +26,7 @@ type alterCase struct {
 	batches      [2][]string
 	check        string  // a query whose rows are not to change
 	refused      bool    // both ways
-	anew         [2]bool // the table would have to be made anew: to get to the second, and back
+	anew         [2]bool // a table has to be made anew: to get to the second, and back
 }
 
 func alterCases(t *testing.T, major int, fullText bool) (out []alterCase) {
@@ -62,7 +62,7 @@ func alterCases(t *testing.T, major int, fullText bool) (out []alterCase) {
 				t.Fatalf("%s: %s", c.name, line)
 			}
 		}
-		c.check = strings.ReplaceAll(c.check, "'$'", "'"+c.schema+"'")
+		c.check = strings.NewReplacer("$.", c.schema+".", "'$'", "'"+c.schema+"'").Replace(c.check)
 		if skip {
 			continue
 		}
@@ -183,6 +183,7 @@ func TestLiveAlter(t *testing.T) {
 	o := DefaultPublishOptions()
 	o.Compare = compare.Options{IgnoreFillFactor: false, Normalize: s.db}
 	dropAll(&o)
+	o.AllowUnsafeRowLevelSecurityDataMovement = true
 	var models [2]*model.Model
 	for j := range 2 {
 		name := database + strings.Repeat("_to", j)
@@ -222,14 +223,11 @@ func TestLiveAlter(t *testing.T) {
 					}
 					return
 				}
-				if x.anew[way] {
-					if !errors.Is(err, ddl.ErrUnsupported) || !strings.Contains(err.Error(), "made anew") {
-						t.Errorf("not refused: %v", err)
-					}
-					return
-				}
 				if err != nil {
 					t.Fatal(err)
+				}
+				if x.anew[way] != (len(p.Rebuilt) > 0) {
+					t.Errorf("made anew: %d tables", len(p.Rebuilt))
 				}
 				for _, k := range p.Kept {
 					t.Errorf("kept %s", k)
@@ -255,7 +253,7 @@ func TestLiveAlter(t *testing.T) {
 		}
 		now = s.model(t, database)
 		for _, x := range cases {
-			if !done[x.schema] || x.anew[way] {
+			if !done[x.schema] {
 				continue
 			}
 			d, err := compare.Compare(context.Background(), only(next, x.schema), only(now, x.schema), o.Compare)
@@ -285,9 +283,38 @@ func TestLiveAlter(t *testing.T) {
 			if strings.Contains(d, "ABLE TRIGGER ") && strings.HasSuffix(d, "ON DATABASE") { // around all that it does
 				continue
 			}
-			if x := regexp.MustCompile(`c\d\d\b`).FindString(d); x == "" || done[x] {
+			if x := regexp.MustCompile(`\bc\d\d+\b`).FindString(d); x == "" || done[x] {
 				t.Errorf("sqlpackage: %s", d)
 			}
 		}
+	}
+}
+
+// TestLiveRebuildLarge makes a table anew that has so many rows that the server copies them in parallel.
+func TestLiveRebuildLarge(t *testing.T) {
+	t.Parallel()
+	s := live(t)
+	const database, rows = "gosmo_rebuild_large", 1000000
+	make := func(name, table string) *sql.Conn {
+		c := s.session(t, name, "")
+		if _, err := c.ExecContext(t.Context(), "CREATE TABLE dbo.t ("+table+"); CREATE INDEX ix ON dbo.t (a)"); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := make(database, "id int IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY, a int NULL, b varchar(50) NULL")
+	if _, err := c.ExecContext(t.Context(), fmt.Sprintf("INSERT dbo.t WITH (TABLOCK) (a, b) SELECT TOP (%d) x.column_id, CONVERT(varchar(36), NEWID()) FROM sys.all_columns AS x CROSS JOIN sys.all_columns AS y", rows)); err != nil {
+		t.Fatal(err)
+	}
+	make(database+"_to", "id int IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY, n int NULL, a int NULL, b varchar(50) NULL")
+	const sum = "SELECT CONCAT(COUNT_BIG(*), ' ', SUM(CONVERT(bigint, a)), ' ', CHECKSUM_AGG(CHECKSUM(id, a, b)), ' ', IDENT_CURRENT('dbo.t')) FROM dbo.t"
+	was := checkOf(t, c, sum)
+	p, err := NewPlan(t.Context(), s.model(t, database+"_to"), s.model(t, database), DefaultPublishOptions())
+	if err != nil || len(p.Rebuilt) != 1 {
+		t.Fatalf("%v, %v", err, p)
+	}
+	s.migrate(t, s.use(t, database), p)
+	if is := checkOf(t, c, sum); !slices.Equal(is, was) || !strings.HasPrefix(is[0], fmt.Sprint(rows)) {
+		t.Errorf("was %q, is %q", was, is)
 	}
 }

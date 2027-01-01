@@ -55,7 +55,7 @@ func migrated(t *testing.T, source, target []*model.Element, late ...string) str
 		name := sign + strings.NewReplacer("[dbo].", "", "[", "", "]", "").Replace(c.element().Name)
 		batches[i] = []Statement{{Element: c.element(), Action: c.action(), SQL: name, AfterRows: slices.Contains(late, name)}}
 	}
-	order, stages, err := orderChanges(from, on, changes, batches, nil)
+	order, stages, err := orderChanges(from, on, changes, batches)
 	if err != nil {
 		return err.Error()
 	}

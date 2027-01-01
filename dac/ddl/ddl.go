@@ -261,10 +261,11 @@ type builder struct {
 	out       []Statement
 	problems  []error
 
-	formerOwner       string          // who can grant no more what is granted again
-	dropExisting      bool            // an index takes the place of the one with its name
-	spells, spellsXML bool            // the compression in full: see spell
-	only              map[string]bool // the options of the database that differ; nil to write all
+	formerOwner       string                    // who can grant no more what is granted again
+	dropExisting      bool                      // an index takes the place of the one with its name
+	spells, spellsXML bool                      // the compression in full: see spell
+	defaults          map[string]*model.Element // those that come with the columns of a table, by column
+	only              map[string]bool           // the options of the database that differ; nil to write all
 }
 
 // create calls write with the view of b's element.

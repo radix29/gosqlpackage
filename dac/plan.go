@@ -38,6 +38,10 @@ type PublishOptions struct {
 	// compatibility level stay all the same without the other two.
 	ScriptDatabaseOptions, ScriptDatabaseCollation, ScriptDatabaseCompatibility bool
 
+	// AllowTableRecreation is to make a table anew, with its rows copied, where the server has no ALTER for it. Without, that is an [ErrRebuild],
+	// and so is one whose rows a security policy filters, unless AllowUnsafeRowLevelSecurityDataMovement: it is off as long as that takes.
+	AllowTableRecreation, AllowUnsafeRowLevelSecurityDataMovement bool
+
 	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
 	// as that would go with it.
 	LeftOut []ddl.Refused
@@ -47,7 +51,7 @@ type PublishOptions struct {
 func DefaultPublishOptions() PublishOptions {
 	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
 		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true,
-		ScriptRefreshModule: true, ScriptDatabaseOptions: true}
+		ScriptRefreshModule: true, ScriptDatabaseOptions: true, AllowTableRecreation: true}
 }
 
 // Plan is what makes a database like a source.
@@ -59,20 +63,26 @@ type Plan struct {
 	Statements []ddl.Statement // in the order in which [ddl.Run] runs them
 	// Restored is what does not differ, but is in the way of a change or goes along with it: it is
 	// dropped and created again. What only the target has comes back as it was. Of a table it is
-	// only computed columns.
+	// only computed columns or the types of others, unless it is in Rebuilt too.
 	Restored []*model.Element
+	// Rebuilt is the tables of the target that are made anew, with their rows copied.
+	Rebuilt []*model.Element
 	// Kept is what the options would drop, and why it stays: something that stays needs it, or
-	// it has something that is not known here.
+	// it has something that is not known here. A table is here whose expressions are left as they are, as only their text
+	// differs, and it would have to be made anew for them.
 	Kept []ddl.Refused
 }
+
+// ErrRebuild is that a table would have to be made anew, which the options do not allow.
+var ErrRebuild = errors.New("the table would have to be made anew")
 
 // NewPlan compares two models and plans how to make a database, which target was read from, like
 // source. It changes nothing. The model of the target has to have its permissions, whatever the options say of them: some
 // changes take them away, and they are put back.
 //
 // What cannot be done is an error, before anything is planned: to create what
-// [ddl.Generator.Create] refuses, or what has the name of something that stays. A table that would have to be
-// made anew cannot be altered yet, nor a type or a partition scheme that one uses.
+// [ddl.Generator.Create] refuses, or what has the name of something that stays. A table that carries something that is
+// not known here is not made anew, nor is a graph table.
 func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
 	p, err := newPlan(ctx, source, target, o)
 	if err != nil {
@@ -97,20 +107,21 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 	if err := o.taken(w.Changes); err != nil {
 		return nil, err
 	}
-	return w.plan(o.ScriptRefreshModule)
+	return w.plan(o)
 }
 
 // plan settles what makes way for the changes, and in which order all is done.
-func (w *work) plan(refresh bool) (*Plan, error) {
+func (w *work) plan(o PublishOptions) (*Plan, error) {
 	for {
 		around := w.Around()
 		if err := impossible(w, around.Kept); err != nil {
 			return nil, err
 		}
 		changes := w.Settle(merge(w, around))
-		if refresh {
-			changes = append(changes, w.Refreshes(changes)...)
+		if err := o.rebuilds(w, changes); err != nil {
+			return nil, err
 		}
+		changes = append(changes, w.Refreshes(changes, o.ScriptRefreshModule)...)
 		statements, err := ddl.Migrate(w.Source, w.Target, changes)
 		if cycle, ok := errors.AsType[*ddl.CycleError](err); ok && replaceIn(w, cycle) {
 			continue
@@ -118,19 +129,43 @@ func (w *work) plan(refresh bool) (*Plan, error) {
 		if err != nil {
 			return nil, err
 		}
-		return w.planOf(around, statements), nil
+		p := w.planOf(around, statements)
+		for _, c := range changes {
+			if c.Rebuild {
+				p.Rebuilt = append(p.Rebuilt, c.Target)
+			}
+		}
+		return p, nil
 	}
+}
+
+// rebuilds refuses the tables that are not to be made anew.
+func (o *PublishOptions) rebuilds(w *work, changes []ddl.Change) error {
+	var problems []error
+	for _, c := range changes {
+		switch {
+		case !c.Rebuild:
+		case !o.AllowTableRecreation:
+			problems = append(problems, fmt.Errorf("%s: %w, and AllowTableRecreation is off", c.Target.Name, ErrRebuild))
+		case !o.AllowUnsafeRowLevelSecurityDataMovement:
+			for _, e := range w.Target.PoliciesOn(c.Target) {
+				problems = append(problems, fmt.Errorf("%s: %w, and AllowUnsafeRowLevelSecurityDataMovement is off: the security policy %s would be too, as long as that takes", c.Target.Name, ErrRebuild, e.Name))
+			}
+		}
+	}
+	return errors.Join(problems...)
 }
 
 // work is the differences of two models, as far as the options are for them.
 type work struct {
 	ddl.Work
 	differences []compare.Change // of Work.Changes, in the same order
+	doubtful    []ddl.Refused    // tables, for what does not change as it may be no difference
 }
 
 // planOf is what it comes to.
 func (w *work) planOf(around ddl.Around, statements []ddl.Statement) *Plan {
-	p := &Plan{Changes: w.differences, Kept: around.Kept, Statements: statements}
+	p := &Plan{Changes: w.differences, Kept: slices.Concat(around.Kept, w.doubtful), Statements: statements}
 	for _, e := range around.Drop {
 		p.Changes = append(p.Changes, compare.Change{Kind: compare.Drop, Target: e})
 	}
@@ -224,16 +259,27 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 		}
 	}
 	w.differences = append(w.differences, graphIndexes(source, from, w.differences)...)
-	for _, c := range w.differences {
+	all := w.differences
+	w.differences = nil
+	for _, c := range all {
 		if c.Kind != compare.Alter {
+			w.differences = append(w.differences, c)
 			w.Changes = append(w.Changes, ddl.Change{Source: c.Source, Target: c.Target})
 			continue
 		}
-		var paths []string
-		for _, p := range c.Properties {
-			paths = append(paths, p.Path)
+		change := w.Alteration(c.Source, c.Target, pathsOf(c.Properties))
+		if change.Rebuild {
+			// Not for what may be no difference.
+			certain := slices.DeleteFunc(slices.Clone(c.Properties), func(p compare.PropertyChange) bool { return p.Uncertain != "" })
+			if less := w.Alteration(c.Source, c.Target, pathsOf(certain)); !less.Rebuild {
+				w.doubtful = append(w.doubtful, ddl.Refused{Element: c.Target, Err: fmt.Errorf("%w for an expression, of which only the text differs", ErrRebuild)})
+				if len(certain) == 0 {
+					continue
+				}
+				change, c.Properties = less, certain
+			}
 		}
-		w.Changes = append(w.Changes, w.Alteration(c.Source, c.Target, paths))
+		w.differences, w.Changes = append(w.differences, c), append(w.Changes, change)
 	}
 	for e, on := range leftOutOn(target, o.LeftOut) {
 		for _, r := range on {
@@ -241,6 +287,13 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 		}
 	}
 	return w, nil
+}
+
+func pathsOf(properties []compare.PropertyChange) (out []string) {
+	for _, p := range properties {
+		out = append(out, p.Path)
+	}
+	return out
 }
 
 // scripted is c without the options of the database that are left alone, and without a Kind if that is all.

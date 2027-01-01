@@ -39,8 +39,8 @@ type Around struct {
 	// what goes along with that. Each has Change.Replace, and is in Work.Changes too if it
 	// differs. Of one that only the target has, both sides are that element.
 	Replace []Change
-	// Tables is the alterations of tables of which computed columns have to be dropped and created
-	// again beside what is asked: they call a function that is replaced. A table that does not differ is here too.
+	// Tables is the alterations of tables that have to do more than what is asked, for something that they refer to is replaced: a
+	// function that a computed column calls, the type of a column, the partition scheme. A table that does not differ is here too.
 	Tables []Change
 	// Kept is what should go but stays, and why. An element of Work.Changes here cannot be
 	// altered as that asks.
@@ -107,8 +107,8 @@ type user struct {
 // to another. So does what is on a column that an altered table wants free, and what goes along, such
 // as the permissions on a view.
 //
-// A table is never one of these, though computed columns of one can be, if they are among the last
-// (Tables), nor is anything else that would lose what it holds, nor what could not
+// A table is never one of these, though computed columns of one can be (Tables), and a table can be made anew, with its rows, for which
+// all that is on it or refers to it has to come back. Nor is anything else that would lose what it holds, nor what could not
 // be created again: because it is not supported, or what it needs is not there any more. What
 // it is in the way of stays then, and is in Kept. An element in Refused stays, and so does what it
 // is on, which would take it along.
@@ -122,6 +122,10 @@ func (w Work) Around() Around {
 	taken := make(map[*model.Element]bool, len(fates))
 	for e := range fates {
 		taken[e] = true
+	}
+	for t, c := range a.tables {
+		// The last index of such a table cannot go by itself.
+		taken[t] = taken[t] || c.Rebuild && inMemory(t) && a.why[t] == nil
 	}
 	g := w.Target
 	var out Around
@@ -221,10 +225,10 @@ func (a *around) loses(c Change) error {
 }
 
 // losesPart reports whether e, a permission or a property that only the target has, is on a column or a parameter that x,
-// which is created again, does not have any more.
+// which is created again or made anew, does not have any more.
 func (a *around) losesPart(e, x *model.Element) bool {
 	s := a.Pairs[x]
-	if s == nil || a.Pairs[e] != nil || e.Type != "SqlPermissionStatement" && e.Type != "SqlExtendedProperty" || !isRefreshed(x) {
+	if s == nil || a.Pairs[e] != nil || e.Type != "SqlPermissionStatement" && e.Type != "SqlExtendedProperty" || !isRefreshed(x) && x.Type != "SqlTable" {
 		return false
 	}
 	name, err := model.SplitName(nameIn(e, map[string]string{"SqlPermissionStatement": "SecuredObject", "SqlExtendedProperty": "Host"}[e.Type]))
@@ -267,7 +271,7 @@ func (a *around) onColumns(e *model.Element) {
 // asks reports whether the alteration of e has something else make way.
 func (a *around) asks(e *model.Element) bool {
 	c := a.altered[e]
-	return c.Replace || len(c.Columns) > 0 || a.hinder[e]
+	return c.Replace || c.Rebuild || len(c.Columns) > 0 || a.hinder[e]
 }
 
 // stop has the versioning of a table off for a while. It gives what is bound to it, and has to go.
@@ -281,6 +285,14 @@ func (a *around) stop(t *model.Element) []*model.Element {
 
 // freed is what has to make way for the alteration of a table.
 func (a *around) freed(c Change) (out []*model.Element) {
+	if c.Rebuild {
+		for _, e := range slices.Concat(a.along[c.Target], a.resting[c.Target]) {
+			if e.Type != "SqlTable" && !slices.Contains(out, e) { // whose history it is: its versioning is off
+				out = append(out, e)
+			}
+		}
+		return out
+	}
 	back := map[string]bool{}
 	for _, e := range columnsOf(c.Source) {
 		back[a.Target.columnKey(e.Name)] = true
@@ -299,9 +311,9 @@ func (a *around) freed(c Change) (out []*model.Element) {
 	return out
 }
 
-// recompute adds the computed columns by which the table e refers to x to what is dropped and created
-// again. It reports whether that, or taking its versions or change tracking off for a while, is all that e
-// has to do for x to go.
+// recompute has the table e let go of x: the computed columns that refer to it are dropped and created again, those of a type that it is
+// have another for a while, and the partitions of a scheme go with the table being made anew. It reports whether that, or taking its
+// versions or change tracking off for a while, is all that e has to do for x to go.
 func (a *around) recompute(e, x *model.Element, fates map[*model.Element]fate) (Change, bool) {
 	if e.Type != "SqlTable" || a.why[e] != nil {
 		return Change{}, false
@@ -315,6 +327,9 @@ func (a *around) recompute(e, x *model.Element, fates map[*model.Element]fate) (
 		}
 	}
 	// What the file does not say of the table: its key, and the index of its history.
+	if c.Rebuild && slices.Contains(g.On(x), e) || c.Rebuild && g.indexed(x) == e {
+		return c, true
+	}
 	if x.Type == "SqlPrimaryKeyConstraint" && slices.Contains(g.keysOf[e], x) {
 		return c, !inMemory(e) && a.hasAgain(e, x, fates, func(g *Generator, t *model.Element) []*model.Element {
 			return slices.DeleteFunc(slices.Clone(g.keysOf[t]), func(k *model.Element) bool { return k.Type != x.Type })
@@ -323,9 +338,12 @@ func (a *around) recompute(e, x *model.Element, fates map[*model.Element]fate) (
 	if t := g.indexed(x); t != nil {
 		return c, a.hasAgain(t, x, fates, func(g *Generator, t *model.Element) []*model.Element { return g.clustered[t] })
 	}
-	columns := maps.Clone(c.Columns)
+	columns, free := maps.Clone(c.Columns), maps.Clone(c.free)
 	if columns == nil {
 		columns = map[string]Touch{}
+	}
+	if free == nil {
+		free = map[string]bool{}
 	}
 	possible := true
 	for _, r := range e.Relationships {
@@ -339,19 +357,34 @@ func (a *around) recompute(e, x *model.Element, fates map[*model.Element]fate) (
 			switch {
 			case !refers:
 			case n.Element != nil && n.Element.Type == "SqlComputedColumn":
-				columns[g.columnKey(n.Element.Name)] = Gone
+				k := g.columnKey(n.Element.Name)
+				columns[k], free[k] = Gone, true
+			case n.Element != nil && n.Element.Type == "SqlSimpleColumn" && (x.Type == "SqlUserDefinedDataType" || x.Type == "SqlXmlSchemaCollection"):
+				k := g.columnKey(n.Element.Name)
+				columns[k], free[k] = max(columns[k], Retyped), true
+				// The views that have the column hold the type as well, until they are read again.
+				possible = possible && !slices.ContainsFunc(g.viewsOn(e), func(v *model.Element) bool { return a.Refused[v] != nil })
+			case r.Name == "PartitionScheme":
+				c.freeScheme, c.Rebuild = true, true
 			default:
 				possible = false
 			}
 		}
 	}
-	c.Columns = columns
+	c.Columns, c.free = columns, free
 	from := a.Source
 	if c.Source == e {
 		from = g
 	}
-	alter := alterationOf(from, g, c)
-	return c, possible && (c.anyOrder || len(alter.misplaced) == 0)
+	c.Rebuild = c.Rebuild || len(alterationOf(from, g, c).reasons(c.anyOrder)) > 0
+	for _, n := range e.Relationship("PartitionColumn") {
+		c.freeScheme = c.freeScheme || free[g.columnKey(n.Name())]
+	}
+	return c, possible && !(c.Rebuild && isGraph(e))
+}
+
+func (c Change) sameTable(x Change) bool {
+	return c.Rebuild == x.Rebuild && c.freeScheme == x.freeScheme && maps.Equal(c.Columns, x.Columns) && maps.Equal(c.free, x.free)
 }
 
 // hasAgain reports whether the table t has one of a kind of indexes afterwards, if x goes.
@@ -378,6 +411,26 @@ func (a *around) follow() map[*model.Element]fate {
 			next = append(next, e)
 		}
 	}
+	// free takes what has to make way for an alteration of a table.
+	free := func(c Change) {
+		for _, e := range a.freed(c) {
+			if c.Rebuild && a.losesPart(e, c.Target) {
+				take(e, goes)
+			} else {
+				take(e, returns)
+			}
+		}
+	}
+	// stopFor is the same for the versioning of the tables whose history t is.
+	stopFor := func(t *model.Element) {
+		for _, e := range a.resting[t] {
+			if e.Type == "SqlTable" && slices.Contains(a.Target.related(e, "TemporalSystemVersioningHistoryTable"), t) {
+				for _, on := range a.stop(e) {
+					take(on, returns)
+				}
+			}
+		}
+	}
 	asked := map[*model.Element]bool{}
 	for _, e := range a.Gone {
 		asked[e] = a.why[e] == nil && a.Wanted(e)
@@ -402,9 +455,7 @@ func (a *around) follow() map[*model.Element]fate {
 		if c.Replace {
 			take(c.Target, returns)
 		}
-		for _, e := range a.freed(c) {
-			take(e, returns)
-		}
+		free(c)
 		if c.Target.Type != "SqlTable" || c.Replace {
 			continue
 		}
@@ -413,15 +464,8 @@ func (a *around) follow() map[*model.Element]fate {
 				take(e, returns)
 			}
 		}
-		if !alterationOf(a.Source, a.Target, c).isStructural() {
-			continue
-		}
-		for _, t := range a.resting[c.Target] { // whose history it is
-			if t.Type == "SqlTable" && slices.Contains(a.Target.related(t, "TemporalSystemVersioningHistoryTable"), c.Target) {
-				for _, e := range a.stop(t) {
-					take(e, returns)
-				}
-			}
+		if c.Rebuild || alterationOf(a.Source, a.Target, c).isStructural() {
+			stopFor(c.Target)
 		}
 	}
 	for len(next) > 0 {
@@ -443,16 +487,15 @@ func (a *around) follow() map[*model.Element]fate {
 				take(e, returns)
 				continue
 			}
-			if isVersioned(e) && a.Target.indexed(x) != nil || isVersioned(e) && !maps.Equal(c.Columns, a.tables[e].Columns) {
+			if isVersioned(e) && a.Target.indexed(x) != nil || isVersioned(e) && !c.sameTable(a.tables[e]) {
 				for _, on := range a.stop(e) {
 					take(on, returns)
 				}
 			}
-			if len(c.Columns) > len(a.tables[e].Columns) || !maps.Equal(c.Columns, a.tables[e].Columns) {
+			if !c.sameTable(a.tables[e]) {
 				a.tables[e], a.moved[e] = c, true
-				for _, on := range a.freed(c) {
-					take(on, returns)
-				}
+				free(c)
+				stopFor(e)
 			}
 		}
 	}
@@ -484,7 +527,7 @@ func (a *around) block(fates map[*model.Element]fate) (found bool) {
 	}
 	for _, e := range a.Target.elements {
 		if fates[e] == stays {
-			if x := a.Target.lastIndex(e, taken); x != nil {
+			if x := a.Target.lastIndex(e, taken); x != nil && !a.tables[e].Rebuild {
 				keep(x, fmt.Errorf("%s stays, which needs an index such as this", label(e)))
 			}
 			continue
@@ -513,7 +556,11 @@ func (a *around) block(fates map[*model.Element]fate) (found bool) {
 		}
 		for t, c := range a.tables {
 			if a.why[t] == nil && slices.Contains(a.freed(c), e) {
-				a.why[t], found = fmt.Errorf("its columns %s cannot change: %w", strings.Join(slices.Sorted(maps.Keys(c.Columns)), ", "), inNeed(e, err)), true
+				what := "its columns " + strings.Join(slices.Sorted(maps.Keys(c.Columns)), ", ") + " cannot change"
+				if c.Rebuild {
+					what = "it cannot be made anew"
+				}
+				a.why[t], found = fmt.Errorf("%s: %w", what, inNeed(e, err)), true
 			}
 		}
 	}

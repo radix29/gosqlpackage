@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) the same day. Next: W33. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) the same day. Next: W34. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -525,7 +525,10 @@ seeded changes are all found, and nothing else.
   rests on it, the object is dropped and created again with all that is on it (`replacesObject`): a view with indexes, a function in use, a synonym, a type. A sequence goes on from its value, partitions are
   split and merged, permissions come back after another owner. `ScriptDatabaseOptions`, `ScriptDatabaseCollation` and `ScriptDatabaseCompatibility` choose the options. Refused until W33: another alias type, XML schema
   or partition scheme that a table uses. `TestLiveAlter` has a pair for each, `TestLiveAlterDatabase` the options, `TestLiveAlterKept` what only the target has.
-- **W33 (M)** Table rebuild, with the refusal of safeguard 3; also for a type, an XML schema collection or a partition scheme that the table uses.
+- **W33 (M)** Done. Table rebuild (`dac/ddl/rebuild.go`, `Change.Rebuild`): a new table takes the rows and then the name, in one transaction that counts them (safeguard 4). What is on the
+  table or refers to it goes along and comes back (`Work.Around`); something there that is not known refuses it (safeguard 3), and an `Uncertain` change never asks for it (5, `Plan.Kept`). When a type or an XML schema
+  collection is replaced, the columns have the type under it meanwhile; for a partition scheme the table is made twice. `AllowTableRecreation` and `AllowUnsafeRowLevelSecurityDataMovement`
+  are options of `NewPlan`, `Plan.Rebuilt` lists the tables. Graph tables are refused (`docs/open-threads.md`). `TestLiveAlter` has the pairs, with rows; `TestLivePlan` and `TestLiveReplace` get to it at random.
 - **W34 (M)** Alerts, guards, smart defaults.
 - **W35 (M)** SQLCMD script and DeployReport writers; profiles, variables,
   pre- and post-deployment scripts, rename log.

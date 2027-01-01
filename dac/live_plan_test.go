@@ -52,8 +52,8 @@ func namesOf(e *model.Element, f func(relationship, name string)) {
 	}
 }
 
-// without the last column of each table that pick takes, where the table can do without it, and what refers to it.
-func lessColumns(m *model.Model, pick func(*model.Element) bool) *model.Model {
+// without one column of each table for which pick gives its place, where the table can do without it, and what refers to it.
+func lessColumns(m *model.Model, pick func(table *model.Element, columns int) int) *model.Model {
 	isHistory := map[string]bool{}
 	for _, e := range m.Elements {
 		for _, n := range e.Relationship("TemporalSystemVersioningHistoryTable") {
@@ -65,20 +65,25 @@ func lessColumns(m *model.Model, pick func(*model.Element) bool) *model.Model {
 	var gone []string
 	for i, e := range out.Elements {
 		columns := e.Relationship("Columns")
-		if e.Type != "SqlTable" || len(columns) < 2 || isHistory[e.Name] || len(e.Relationship("TemporalSystemVersioningHistoryTable")) > 0 || !pick(e) {
+		if e.Type != "SqlTable" || len(columns) < 2 || isHistory[e.Name] || len(e.Relationship("TemporalSystemVersioningHistoryTable")) > 0 {
 			continue
 		}
-		last := columns[len(columns)-1].Element
+		at := pick(e, len(columns))
+		if at < 0 {
+			continue
+		}
+		last := columns[at].Element
+		left := slices.Delete(slices.Clone(columns), at, at+1)
 		used := false
 		less := *e
 		less.Relationships = slices.Clone(e.Relationships)
 		for j, r := range less.Relationships {
 			if r.Name == "Columns" {
-				less.Relationships[j].Entries = columns[:len(columns)-1]
+				less.Relationships[j].Entries = left
 			}
 		}
 		namesOf(&less, func(_, name string) { used = used || name == last.Name })
-		stored := slices.ContainsFunc(columns[:len(columns)-1], func(n model.Entry) bool {
+		stored := slices.ContainsFunc(left, func(n model.Entry) bool {
 			return n.Element.Type == "SqlSimpleColumn" && n.Element.Property("GraphType") == nil
 		})
 		// A period goes as a whole, and a column set does not come back over sparse columns.
@@ -209,6 +214,7 @@ func TestLivePlan(t *testing.T) {
 			o := DefaultPublishOptions()
 			// These are disabled, since one that is there refuses what the others do.
 			o.Compare = compare.Options{Normalize: s.db, IgnoreDdlTriggerState: true}
+			o.AllowUnsafeRowLevelSecurityDataMovement = true
 			dropAll(&o)
 			now := s.model(t, database)
 			all := now
@@ -265,15 +271,20 @@ func TestLivePlan(t *testing.T) {
 				})
 			}
 			steps := []*model.Model{part(true, 100), all, part(true, 15), part(true, 30), all, part(true, 50), part(true, 100), all}
-			columns := func(m *model.Model, odds int) *model.Model {
-				// Not with a disabled clustered index, nor in a read-only filegroup.
-				return lessColumns(m, func(e *model.Element) bool {
-					return !off[e.Name] && !strings.Contains(e.Name, "OnStill") && random.IntN(100) < odds
+			columns := func(m *model.Model, odds int, last bool) *model.Model {
+				return lessColumns(m, func(e *model.Element, n int) int {
+					switch {
+					case off[e.Name] || strings.Contains(e.Name, "OnStill") || random.IntN(100) >= odds: // with a disabled clustered index, or in a read-only filegroup
+						return -1
+					case last || e.Property("IsNode") != nil || e.Property("IsEdge") != nil: // which are not made anew
+						return n - 1
+					}
+					return random.IntN(n)
 				})
 			}
-			steps = append(steps, columns(all, 50), all, columns(part(true, 30), 100), all, part(false, 12))
+			steps = append(steps, columns(all, 50, true), all, columns(part(true, 30), 100, true), all, columns(all, 70, false), all, part(false, 12))
 			if name == "memory" {
-				steps = append(steps[:4], steps[len(steps)-5:len(steps)-3]...) // these take 8 s each
+				steps = append(steps[:4], steps[len(steps)-3:len(steps)-1]...) // these take 8 s each
 			}
 			for i, next := range steps {
 				p, err := NewPlan(t.Context(), next, now, o)
@@ -303,7 +314,7 @@ func TestLivePlan(t *testing.T) {
 					}
 					t.Errorf("step %d: still %s %s %s", i, x.Kind, objectOf(x), what)
 				}
-				t.Logf("step %d: %d of %d elements, %d statements", i, len(next.Elements), len(all.Elements), len(p.Statements))
+				t.Logf("step %d: %d of %d elements, %d tables made anew, %d statements", i, len(next.Elements), len(all.Elements), len(p.Rebuilt), len(p.Statements))
 				if t.Failed() {
 					return
 				}

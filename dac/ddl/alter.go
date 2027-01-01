@@ -51,7 +51,8 @@ func (w *Work) Alteration(source, target *model.Element, differs []string) Chang
 	c := Change{Source: source, Target: target, Differs: differs, anyOrder: w.AnyOrder}
 	switch source.Type {
 	case "SqlTable":
-		c.Columns = alterationOf(w.Source, w.Target, c).touch
+		a := alterationOf(w.Source, w.Target, c)
+		c.Columns, c.Rebuild = a.touch, len(a.reasons(w.AnyOrder)) > 0
 	case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlIndex", "SqlColumnStoreIndex":
 		c.Replace = indexChangeOf(w.Source, w.Target, c).replace
 	case "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlEdgeConstraint":
@@ -69,6 +70,12 @@ type columnPair struct {
 	source, target *model.Element
 	differs        map[string]bool // by name of property or relationship
 	again          bool            // dropped and created again
+	free           bool            // has another type meanwhile, for its own to be replaced
+}
+
+// isRewritten reports whether the column as a whole is written once more.
+func (p columnPair) isRewritten() bool {
+	return p.free || p.differs["TypeSpecifier"] || p.differs["IsNullable"] || p.differs["Collation"] || p.differs["IsSparse"]
 }
 
 // alteration is what has to be done to a table.
@@ -82,6 +89,14 @@ type alteration struct {
 
 	problems  []string // why it cannot be done in place
 	misplaced []string // the same, if the order of the columns counts
+}
+
+// reasons is why the table has to be made anew, if it has to.
+func (a *alteration) reasons(anyOrder bool) []string {
+	if anyOrder {
+		return a.problems
+	}
+	return slices.Concat(a.problems, a.misplaced)
 }
 
 func columnsOf(table *model.Element) []*model.Element {
@@ -135,6 +150,19 @@ func alterationOf(from, to *Generator, c Change) *alteration {
 		}
 	}
 
+	for _, d := range slices.Sorted(maps.Keys(a.differs)) {
+		switch d {
+		case "LockEscalation", "TextInRowSize", "IsLargeValueTypesOutOfRow", "IsTableLockOnBulkLoad", "IsChangeTrackingOn", "IsTrackColumnsUpdatedOn",
+			"TemporalSystemVersioningHistoryTable", "RetentionValue", "RetentionUnit", "DataCompressionOptions", "XmlCompressionOptions":
+		case "Filegroup", "PartitionScheme", "PartitionColumn":
+			if len(from.clustered[c.Source]) == 0 { // or that takes the table along
+				a.problems = append(a.problems, d)
+			}
+		default:
+			a.problems = append(a.problems, d)
+		}
+	}
+
 	both := map[string]bool{}
 	for _, t := range columnsOf(c.Target) {
 		k := to.columnKey(t.Name)
@@ -144,7 +172,7 @@ func alterationOf(from, to *Generator, c Change) *alteration {
 			continue
 		}
 		both[k] = true
-		p := columnPair{source: s, target: t, differs: differs[k]}
+		p := columnPair{source: s, target: t, differs: differs[k], free: c.free[k]}
 		x := max(c.Columns[k], a.touched(p, k, inMemory(c.Target)))
 		if x > 0 {
 			a.touch[k] = x
@@ -167,6 +195,10 @@ func alterationOf(from, to *Generator, c Change) *alteration {
 	if scheme := c.Target.Relationship("PartitionColumn"); len(scheme) == 1 && a.touch[to.columnKey(scheme[0].Name())] > Masked {
 		a.problems = append(a.problems, "another type for the column that it is partitioned by")
 	}
+	start, end := period(c.Source, to)
+	if wasStart, wasEnd := period(c.Target, to); start != "" && start == wasStart && end == wasEnd && (a.touch[start] > Masked || a.touch[end] > Masked) {
+		a.problems = append(a.problems, "another type for the columns of its period")
+	}
 
 	var order []string
 	for _, p := range a.pairs {
@@ -182,6 +214,9 @@ func alterationOf(from, to *Generator, c Change) *alteration {
 			a.added, order = append(a.added, s), append(order, k)
 		}
 	}
+	if a.losesAll(c.Target) {
+		a.problems = append(a.problems, "no column that stays")
+	}
 	isSparse := func(p columnPair) bool { return !p.again && isTrue(p.target, "IsSparse") }
 	if slices.ContainsFunc(a.added, func(e *model.Element) bool { return e.Type == "SqlColumnSet" }) && slices.ContainsFunc(a.pairs, isSparse) {
 		a.problems = append(a.problems, "a column set over sparse columns that are there")
@@ -191,6 +226,17 @@ func alterationOf(from, to *Generator, c Change) *alteration {
 	}
 	return a
 }
+
+// losesAll reports whether a table would be without a column that holds data, of which it needs one, before another can come: if
+// none of those has the name of one that comes, they can go after that.
+func (a *alteration) losesAll(table *model.Element) bool {
+	if isGraph(table) || slices.ContainsFunc(a.pairs, func(p columnPair) bool { return !p.again && p.target.Type == "SqlSimpleColumn" }) {
+		return false
+	}
+	return slices.ContainsFunc(a.pairs, func(p columnPair) bool { return p.again && p.target.Type != "SqlComputedColumn" })
+}
+
+func isGraph(table *model.Element) bool { return isTrue(table, "IsNode") || isTrue(table, "IsEdge") }
 
 // touched is what becomes of a column that both have. What cannot be done is among the problems of a.
 func (a *alteration) touched(p columnPair, name string, inMemory bool) Touch {
@@ -282,7 +328,8 @@ type tableParts struct {
 	main    []Statement
 	last    []Statement // when its keys are there again: period, versioning and change tracking
 	rebuilt bool        // a heap, which enables its indexes
-	kept    map[string]bool
+	// released is the columns that refer to nothing any more after release, by quoted name.
+	released map[string]bool
 }
 
 // period is the columns of a table's period.
@@ -318,7 +365,7 @@ func stopsVersions(from, to *Generator, c Change) bool {
 	}
 	start, end := period(c.Source, to)
 	wasStart, wasEnd := period(c.Target, to)
-	return start != wasStart || end != wasEnd || !to.sameHistory(c) || alterationOf(from, to, c).isStructural()
+	return c.Rebuild || start != wasStart || end != wasEnd || !to.sameHistory(c) || alterationOf(from, to, c).isStructural()
 }
 
 // alterTable gives the batches for a table that both have. defaults is the new constraints of columns that are
@@ -333,6 +380,9 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 		return out, err
 	}
 	a := alterationOf(from, target, c)
+	if c.Rebuild {
+		return b.rebuildTable(target, c, s, t, a, defaults, isDropped)
+	}
 	table := b.name(c.Target.Name, 2)
 	alter := "ALTER TABLE " + table + " "
 	part := func(to *[]Statement) {
@@ -342,23 +392,8 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 		}
 		b.out = nil
 	}
-	for _, d := range slices.Sorted(maps.Keys(a.differs)) {
-		switch d {
-		case "LockEscalation", "TextInRowSize", "IsLargeValueTypesOutOfRow", "IsTableLockOnBulkLoad", "IsChangeTrackingOn", "IsTrackColumnsUpdatedOn",
-			"TemporalSystemVersioningHistoryTable", "RetentionValue", "RetentionUnit", "DataCompressionOptions", "XmlCompressionOptions":
-		case "Filegroup", "PartitionScheme", "PartitionColumn":
-			if len(from.clustered[c.Source]) == 0 { // or that takes the table along
-				a.problems = append(a.problems, d)
-			}
-		default:
-			a.problems = append(a.problems, d)
-		}
-	}
-	if !c.anyOrder {
-		a.problems = append(a.problems, a.misplaced...)
-	}
-	if len(a.problems) > 0 {
-		b.unsupported("the table would have to be made anew, for %s", strings.Join(a.problems, ", "))
+	if why := a.reasons(c.anyOrder); len(why) > 0 { // whoever asks for it has to see to what is on the table
+		b.unsupported("the table would have to be made anew, for %s", strings.Join(why, ", "))
 	}
 
 	// What is only as long as the alteration takes.
@@ -369,9 +404,6 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 		if isTrue(k, "IsDisabled") && a.isStructural() && !isDropped(k) { // 1974
 			b.unsupported("to change columns as long as the clustered index %s is disabled", k.Name)
 		}
-	}
-	if samePeriod && (a.touch[start] > Masked || a.touch[end] > Masked) {
-		b.unsupported("the table would have to be made anew, for another type of the columns of its period")
 	}
 	sameHistory := target.sameHistory(c)
 	off := isVersioned(c.Target) && (c.suspend || a.isStructural() || !sameHistory || !samePeriod)
@@ -384,7 +416,7 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 	}
 	part(&out.off)
 
-	rebind := b.unbind(target, c, a, isDropped)
+	rebind := b.unbind(target, c, a, isDropped, func(k string) bool { return a.touch[k] >= Retyped })
 	if wasStart != "" && !samePeriod {
 		b.add(alter + "DROP PERIOD FOR SYSTEM_TIME;")
 	}
@@ -397,7 +429,10 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 	if a.differs["IsLargeValueTypesOutOfRow"] && !s.IsLargeValueTypesOutOfRow {
 		option("large value types out of row", 0)
 	}
-	out.kept = b.dropColumns(alter, t, a, func() { part(&out.release) })
+	out.released = b.dropColumns(alter, t, a, func(released map[string]bool) {
+		b.free(target, c, released)
+		part(&out.release)
+	})
 
 	b.alterColumns(alter, a, samePeriod)
 	b.addColumns(alter, a, defaults)
@@ -441,7 +476,7 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 }
 
 // unbind takes the old kind of defaults off the columns, which they hold, and gives the batches that bind them again.
-func (b *builder) unbind(target *Generator, c Change, a *alteration, isDropped func(*model.Element) bool) (again []string) {
+func (b *builder) unbind(target *Generator, c Change, a *alteration, isDropped func(*model.Element) bool, isTouched func(column string) bool) (again []string) {
 	binds := func(d *model.Element, column string) bool {
 		return slices.ContainsFunc(d.Relationship("BoundTargets"), func(n model.Entry) bool { return target.lexicon.key(n.Name()) == target.lexicon.key(column) })
 	}
@@ -451,7 +486,7 @@ func (b *builder) unbind(target *Generator, c Change, a *alteration, isDropped f
 		}
 		for _, t := range columnsOf(c.Target) {
 			k := target.columnKey(t.Name)
-			if a.touch[k] < Retyped || !binds(d, t.Name) {
+			if !isTouched(k) || !binds(d, t.Name) {
 				continue
 			}
 			name := tsql.QuoteLiteral(b.name(t.Name, 3))
@@ -470,19 +505,19 @@ func (b *builder) unbind(target *Generator, c Change, a *alteration, isDropped f
 }
 
 // dropColumns drops the columns that go, before others come. done ends the batches that do so. A table
-// needs one that holds data: if none of those stays they go after the new ones, and are returned.
-func (b *builder) dropColumns(alter string, t model.Table, a *alteration, done func()) (kept map[string]bool) {
+// needs one that holds data: if none of those stays they go after the new ones. The others are returned, with those that are free.
+func (b *builder) dropColumns(alter string, t model.Table, a *alteration, done func(released map[string]bool)) (released map[string]bool) {
 	var computed, stored []string
 	stays := t.IsNode || t.IsEdge
-	names := map[string]bool{}
+	released = map[string]bool{}
 	drop := func(e *model.Element) {
 		name := b.quotedLast(e.Name)
 		if e.Type == "SqlComputedColumn" {
 			computed = append(computed, name)
+			released[b.columnKey(e.Name)] = true
 			return
 		}
 		stored = append(stored, name)
-		names[b.columnKey(e.Name)] = true
 	}
 	for _, e := range a.dropped {
 		drop(e)
@@ -490,9 +525,9 @@ func (b *builder) dropColumns(alter string, t model.Table, a *alteration, done f
 	for _, p := range a.pairs {
 		if p.again {
 			drop(p.target)
-		} else if p.target.Type == "SqlSimpleColumn" {
-			stays = true
+			continue
 		}
+		stays = stays || p.target.Type == "SqlSimpleColumn"
 	}
 	write := func(names []string) {
 		if len(names) > 0 {
@@ -502,28 +537,21 @@ func (b *builder) dropColumns(alter string, t model.Table, a *alteration, done f
 	write(computed)
 	if stays {
 		write(stored)
-		done()
-		return nil
-	}
-	done()
-	for _, e := range a.added {
-		if names[b.columnKey(e.Name)] {
-			b.unsupported("the table would have to be made anew, as no column stays")
-			return names
+		for k, x := range a.touch {
+			released[k] = released[k] || x == Gone
 		}
+	} else {
+		a.late = stored
 	}
-	a.late = stored
-	return names
+	done(released)
+	return released
 }
 
 // alterColumns alters those that stay.
 func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
 	on := func(e *model.Element) string { return alter + "ALTER COLUMN " + b.quotedLast(e.Name) + " " }
-	rewritten := func(p columnPair) bool {
-		return p.differs["TypeSpecifier"] || p.differs["IsNullable"] || p.differs["Collation"] || p.differs["IsSparse"]
-	}
 	for _, p := range a.pairs {
-		if !p.again && isTrue(p.target, "IsRowGuidColumn") && (p.differs["IsRowGuidColumn"] || rewritten(p)) { // it cannot be altered as one, and a table has one
+		if !p.again && !p.free && isTrue(p.target, "IsRowGuidColumn") && (p.differs["IsRowGuidColumn"] || p.isRewritten()) { // it cannot be altered as one, and a table has one
 			b.add(on(p.target) + "DROP ROWGUIDCOL;")
 		}
 	}
@@ -542,7 +570,7 @@ func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
 			continue
 		}
 		switch {
-		case rewritten(p):
+		case p.isRewritten():
 			// What it does not say is lost: the collation, SPARSE and the mask, but not IDENTITY.
 			x := c
 			x.IsIdentity, x.IsRowGuidColumn, x.IsHidden = false, false, false
@@ -558,7 +586,7 @@ func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
 		if p.differs["IsHidden"] && samePeriod {
 			b.add(on(p.target) + map[bool]string{true: "ADD", false: "DROP"}[c.IsHidden] + " HIDDEN;")
 		}
-		if c.IsRowGuidColumn && (p.differs["IsRowGuidColumn"] || rewritten(p)) {
+		if c.IsRowGuidColumn && (p.differs["IsRowGuidColumn"] || p.isRewritten()) {
 			b.add(on(p.target) + "ADD ROWGUIDCOL;")
 		}
 	}
@@ -590,16 +618,13 @@ func (b *builder) addColumns(alter string, a *alteration, defaults map[string]*m
 			}
 			b.refuse(c.GraphType != model.GraphNone, "a graph column for a table that is there")
 			s := b.column(c)
-			d := defaults[b.columnKey(e.Name)]
-			if d == nil && !c.IsNullable && b.endsSession(e) {
+			if b.defaults = defaults; defaults[b.columnKey(e.Name)] == nil && !c.IsNullable && b.endsSession(e) {
 				b.unsupported("the column %s, which takes no NULL and has a default that calls a function bound to its schema: SQL Server 2016 ends the session", b.quotedLast(e.Name))
 			}
+			def, script := b.inlineDefault(e)
+			s, scripts = s+def, append(scripts, script...)
 			switch {
-			case d != nil:
-				if x, ok := view[model.DefaultConstraint](b, d); ok {
-					s += " " + b.constraintName(d) + "DEFAULT " + b.expression(x.DefaultExpressionScript)
-					scripts = append(scripts, x.DefaultExpressionScript)
-				}
+			case def != "":
 			case c.GeneratedAlwaysType == model.RowStart:
 				// The rows are valid from now on. Rounding must not make that the future.
 				s += " CONSTRAINT [gosqlpackage_row_start] DEFAULT DATEADD(second, -1, SYSUTCDATETIME())"

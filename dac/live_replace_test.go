@@ -104,7 +104,7 @@ func TestLiveReplace(t *testing.T) {
 					}
 				}
 				left := w.possible()
-				p, err := w.plan(true)
+				p, err := w.plan(PublishOptions{ScriptRefreshModule: true, AllowTableRecreation: true, AllowUnsafeRowLevelSecurityDataMovement: true})
 				if err != nil {
 					t.Fatalf("round %d: %v", i, err)
 				}
@@ -125,7 +125,7 @@ func TestLiveReplace(t *testing.T) {
 					}
 					t.Errorf("round %d: %s %s %s", i, x.Kind, objectOf(x), what)
 				}
-				t.Logf("round %d: %d replaced, %d cannot be, %d in the way, %d statements", i, len(w.Changes), left, len(p.Restored), len(p.Statements))
+				t.Logf("round %d: %d replaced, %d cannot be, %d in the way, %d tables made anew, %d statements", i, len(w.Changes), left, len(p.Restored), len(p.Rebuilt), len(p.Statements))
 				if t.Failed() {
 					t.Log(statementsOf(p))
 					return

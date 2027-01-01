@@ -27,7 +27,8 @@ func (b *builder) table(t model.Table) {
 					continue
 				}
 				simple = append(simple, c)
-				cols = append(cols, b.column(c))
+				def, script := b.inlineDefault(e)
+				cols, scripts = append(cols, b.column(c)+def), append(scripts, script...)
 				hasLOB = hasLOB || b.isLOB(c.TypeSpecifier)
 			}
 		case "SqlComputedColumn":
@@ -94,6 +95,19 @@ func (b *builder) table(t model.Table) {
 	case t.IsTrackColumnsUpdatedOn:
 		b.invalid("the changed columns tracked without change tracking")
 	}
+}
+
+// inlineDefault is the default that comes with a column.
+func (b *builder) inlineDefault(column *model.Element) (string, []model.Script) {
+	d := b.defaults[b.columnKey(column.Name)]
+	if d == nil {
+		return "", nil
+	}
+	x, ok := view[model.DefaultConstraint](b, d)
+	if !ok {
+		return "", nil
+	}
+	return " " + b.constraintName(d) + "DEFAULT " + b.expression(x.DefaultExpressionScript), []model.Script{x.DefaultExpressionScript}
 }
 
 func with(options []string) string {

@@ -15,12 +15,12 @@ type serverError interface {
 	SQLErrorClass() uint8
 }
 
-// Run gives exec the statements of [Generator.CreateAll], or those of them from before or
+// Run gives exec the statements of [Generator.CreateAll] or [Migrate], or those of them from before or
 // from after the rows, one after another. exec has to set the Settings.
 //
 // What the server refuses is tried again once something else has been created, since the
 // package may not tell all that an object needs. The error has the last answer for each
-// element that could not be created; nothing that comes after them all was run then. Any
+// element that could not be created or dropped; nothing that comes after them all was run then. Any
 // other error of exec, and one of the server of a severity over 16, ends Run at once.
 func Run(ctx context.Context, statements []Statement, exec func(context.Context, Statement) error) error {
 	for len(statements) > 0 {
@@ -54,13 +54,13 @@ func runStage(ctx context.Context, statements []Statement, exec func(context.Con
 				continue
 			}
 			if err := ctx.Err(); err != nil {
-				return fmt.Errorf("ddl: create %s: %w", label(s.Element), err)
+				return fmt.Errorf("ddl: %s %s: %w", s.Action, label(s.Element), err)
 			}
 			err := exec(ctx, s)
 			if err == nil {
 				continue
 			}
-			err = fmt.Errorf("ddl: create %s: %w", label(s.Element), err)
+			err = fmt.Errorf("ddl: %s %s: %w", s.Action, label(s.Element), err)
 			if e, ok := errors.AsType[serverError](err); !again || !ok || e.SQLErrorClass() > 16 || ctx.Err() != nil {
 				return err
 			}

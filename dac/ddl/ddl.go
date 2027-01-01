@@ -14,9 +14,31 @@ import (
 // T-SQL for, or that the target version does not have.
 var ErrUnsupported = errors.New("not supported")
 
+// Action is what a statement does.
+type Action uint8
+
+const (
+	Create Action = iota
+	Alter
+	Drop
+)
+
+func (a Action) String() string {
+	switch a {
+	case Create:
+		return "create"
+	case Alter:
+		return "alter"
+	case Drop:
+		return "drop"
+	}
+	return fmt.Sprintf("Action(%d)", uint8(a))
+}
+
 // Statement is one batch.
 type Statement struct {
-	Element *model.Element // what it makes
+	Element *model.Element // what it makes, or what Action does it to
+	Action  Action
 	SQL     string
 	// Settings are the session's QUOTED_IDENTIFIER and ANSI_NULLS that the batch
 	// has to run under: the server keeps them with what is created. The other
@@ -39,11 +61,12 @@ type Statement struct {
 	Master bool
 
 	disables bool  // an index
-	stage    stage // set by CreateAll
+	stage    stage // set by CreateAll and Migrate
 }
 
 // Generator writes the statements for the elements of one model.
 type Generator struct {
+	elements       []*model.Element
 	index          *model.Index
 	isTop          map[*model.Element]bool // not a part of another
 	lexicon        lexicon
@@ -56,6 +79,9 @@ type Generator struct {
 	// fullText is the full-text index of a table or a view.
 	fullText        map[*model.Element]*model.Element
 	unsaidFilegroup *model.Reference
+	// clustered is the clustered index or key of each table or view, keysOf its unique ones.
+	clustered, keysOf map[*model.Element][]*model.Element
+	withOption        []*model.Element // the permissions WITH GRANT OPTION
 	// inline is the keys and indexes of each memory-optimized table.
 	inline map[*model.Element][]*model.Element
 }
@@ -66,11 +92,12 @@ type Generator struct {
 func New(m *model.Model, target model.Platform) *Generator {
 	index := m.Index()
 	source, _ := m.Platform() // the caller's model.Check tells one that is not known
-	g := &Generator{index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index),
+	g := &Generator{elements: m.Elements, index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index),
 		fullText: fullTextIndexes(m, index), unsaidFilegroup: unsaidFilegroup(m)}
 	for _, e := range m.Elements {
 		g.isTop[e] = true
 	}
+	g.findKeys()
 	g.inline = inlineParts(g, m)
 	g.late = g.lateModules(m)
 	return g

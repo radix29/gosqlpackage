@@ -686,10 +686,25 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   extended properties missing from the package **are dropped** by default.
   `CreateNewDatabase=True` emits `DROP DATABASE`.
 - A pre-deployment script may move rows away so that a guarded drop then passes.
+- **Which option drops what**, asked of `Script` with two packages: `DropConstraintsNotInSource` all six kinds of constraints, `DropIndexesNotInSource` XML, spatial, columnstore and
+  full-text indexes too. What is on a table that stays although only the target has it stays as well. Logins and filegroups are never dropped. `DoNotDropObjectTypes` needs
+  `DropObjectsNotInSource=True`, and is refused beside a `True` of the option for the same type. `ExcludeObjectTypes` leaves alone what is on an excluded object too; `IgnorePermissions=False` and
+  `IgnoreRoleMembership=False`, when given, win over `Permissions` and `RoleMembership` in it. Names are taken in any case; `Schemas`, constraints and indexes have none.
 - **Publish profile**: an MSBuild `Project` whose `PropertyGroup` elements are
   the `/p:` names plus `TargetDatabaseName`, and whose `ItemGroup` holds
   `SqlCmdVariable Include` + `Value`. A minimal one was accepted, and
   so were unknown elements.
+
+### What the server does beside a drop
+
+Seen on 2016, 2017 and 2025 while building `dac/ddl/migrate.go`, mostly without an error or a warning: [O]
+
+- `GRANT`, `DENY` or `REVOKE` on a table takes away what the user has or is denied on its columns. `REVOKE` on a column makes it an exception of a `DENY` on the table.
+- `REVOKE … CASCADE` of a grant option takes along what was granted by it. `REVOKE … AS u` fails once `u` has neither that option nor `CONNECT` (15151, 916), so the order is the reverse of the grants.
+- To create or drop a clustered index enables the disabled ones of the table. One that is disabled itself lets no other be created (1987).
+- A user or role cannot go while it granted a permission or one is on it (15284), nor a role that has members; being a member or a grantee is no matter.
+- A type is held by the parameters of a procedure, not by the variables in its body. A security policy holds its tables also with `SCHEMABINDING = OFF`.
+- A primary key stays while its table is system-versioned (13557) or has change tracking (3735), a memory-optimized table needs an index (41327), and a graph table the last unique one on `$node_id` (13925, 2017).
 
 ### Normalising expressions
 

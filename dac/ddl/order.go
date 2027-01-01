@@ -34,6 +34,8 @@ const (
 
 func (s Statement) stageOf() stage {
 	switch {
+	case s.Action == Drop:
+		return stageObjects
 	case s.Last:
 		return stageLast
 	case s.disables:
@@ -113,42 +115,56 @@ func (g *Generator) CreateAll(elements []*model.Element) ([]Statement, error) {
 	if err != nil {
 		return nil, err
 	}
+	return inStages(order, batches, nil), nil
+}
+
+// inStages puts the batches, of elements in an order, one stage after the other. Those of
+// an element with a stage in from come no earlier than that.
+func inStages(order []int, batches [][]Statement, from []stage) []Statement {
 	stages := make([][]Statement, stageLast+1)
 	for _, i := range order {
 		for _, s := range batches[i] {
 			s.stage = s.stageOf()
+			if from != nil {
+				s.stage = max(s.stage, from[i])
+			}
 			stages[s.stage] = append(stages[s.stage], s)
 		}
 	}
-	slices.Reverse(stages[stageDisable]) // the clustered index last: it disables the others
-	stages[stagePermissions] = orderPermissions(stages[stagePermissions])
-	return slices.Concat(stages...), nil
+	// What only waits for something in one of these two stages goes behind them.
+	disable, rest := part(stages[stageDisable], func(s Statement) bool { return s.disables })
+	slices.Reverse(disable) // the clustered index last: it disables the others
+	stages[stageDisable] = append(disable, rest...)
+	permissions, rest := part(stages[stagePermissions], func(s Statement) bool { return s.stageOf() == stagePermissions })
+	stages[stagePermissions] = append(orderPermissions(permissions), rest...)
+	return slices.Concat(stages...)
+}
+
+func part(all []Statement, is func(Statement) bool) (those, rest []Statement) {
+	for _, s := range all {
+		if is(s) {
+			those = append(those, s)
+		} else {
+			rest = append(rest, s)
+		}
+	}
+	return those, rest
 }
 
 // needs is what the elements need of each other, by their indexes: edges as the file
-// tells it, guessed by the names in the texts.
-func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.Edge[int]) {
+// tells it, guessed by the names in the texts. bound reports whether a reference cannot be
+// put off: isBound or holds.
+func (g *Generator) needs(elements []*model.Element, bound func(e *model.Element, relationship string, to *model.Element) bool) (edges, guessed []deporder.Edge[int]) {
 	at := make(map[*model.Element]int, len(elements))
 	for i, e := range elements {
 		at[e] = i
 	}
-	need := func(from int, to *model.Element, bound bool) {
+	need := func(from int, to *model.Element, isBound bool) {
 		if i, ok := at[to]; ok {
-			edges = append(edges, deporder.Edge[int]{From: from, To: i, Bound: bound})
+			edges = append(edges, deporder.Edge[int]{From: from, To: i, Bound: isBound})
 		}
 	}
 
-	clustered, keys := map[*model.Element][]*model.Element{}, map[*model.Element][]*model.Element{}
-	for _, e := range elements {
-		if on := g.indexed(e); on != nil {
-			if isClustered(e) {
-				clustered[on] = append(clustered[on], e)
-			}
-			if e.Type == "SqlPrimaryKeyConstraint" || e.Type == "SqlUniqueConstraint" || isTrue(e, "IsUnique") {
-				keys[on] = append(keys[on], e)
-			}
-		}
-	}
 	for i, e := range elements {
 		switch e.Type {
 		case "SqlPermissionStatement", "SqlExtendedProperty":
@@ -156,12 +172,12 @@ func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.
 		}
 		g.references(e, func(relationship string, n model.Entry) {
 			for _, to := range g.targets(relationship, n) {
-				need(i, to, isBound(e, relationship, to))
+				need(i, to, bound(e, relationship, to))
 			}
 		})
 		if on := g.indexed(e); on != nil {
 			// An index of a view, and one on xml or spatial data, is refused before it.
-			for _, c := range clustered[on] {
+			for _, c := range g.clustered[on] {
 				need(i, c, true)
 			}
 		}
@@ -169,7 +185,7 @@ func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.
 			// The file does not say which key it rests on.
 			for _, n := range e.Relationship("ForeignTable") {
 				for _, t := range g.targets("ForeignTable", n) {
-					for _, k := range keys[t] {
+					for _, k := range g.keysOf[t] {
 						need(i, k, true)
 					}
 				}
@@ -180,7 +196,7 @@ func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.
 		}
 		for _, to := range g.named(e) {
 			if j, ok := at[to]; ok {
-				guessed = append(guessed, deporder.Edge[int]{From: i, To: j, Bound: isBound(e, "Dependencies", to)})
+				guessed = append(guessed, deporder.Edge[int]{From: i, To: j, Bound: bound(e, "Dependencies", to)})
 			}
 		}
 	}
@@ -194,13 +210,9 @@ func tooEarly(x deporder.Edge[int], batches [][]Statement) bool {
 	return x.Bound && late(x.To) && len(batches[x.From]) > 0 && !late(x.From)
 }
 
-// order sorts the indexes of elements by what they need.
-func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]int, error) {
-	nodes := make([]int, len(elements))
-	for i := range elements {
-		nodes[i] = i
-	}
-	edges, guessed := g.needs(elements)
+// checkEarly refuses each element that has to be there before the rows, while what it needs
+// only comes after them.
+func checkEarly(edges []deporder.Edge[int], elements []*model.Element, batches [][]Statement) error {
 	var problems []error
 	for _, x := range edges {
 		if tooEarly(x, batches) {
@@ -210,13 +222,40 @@ func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]i
 			}
 		}
 	}
-	if len(problems) > 0 {
-		return nil, errors.Join(problems...)
+	return errors.Join(problems...)
+}
+
+// order sorts the indexes of elements by what they need.
+func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]int, error) {
+	edges, guessed := g.needs(elements, isBound)
+	if err := checkEarly(edges, elements, batches); err != nil {
+		return nil, err
 	}
 	compare := func(a, b int) int {
 		return cmp.Or(cmp.Compare(rank(elements[a]), rank(elements[b])), cmp.Compare(a, b))
 	}
-	order, _, err := deporder.Sort(nodes, compare, slices.Concat(edges, guessed))
+	order, cycle, err := sortByNeeds(len(elements), compare, edges, guessed)
+	if cycle != nil {
+		return nil, fmt.Errorf("ddl: %w: elements that need each other: %s", model.ErrFormat, labels(elements, cycle))
+	}
+	return order, err
+}
+
+func labels(elements []*model.Element, which []int) string {
+	var names []string
+	for _, i := range which {
+		names = append(names, label(elements[i]))
+	}
+	return strings.Join(names, ", ")
+}
+
+// sortByNeeds sorts the numbers below n. It gives those of a cycle that cannot be broken.
+func sortByNeeds(n int, compare func(a, b int) int, edges, guessed []deporder.Edge[int]) (order, cycle []int, err error) {
+	nodes := make([]int, n)
+	for i := range nodes {
+		nodes[i] = i
+	}
+	order, _, err = deporder.Sort(nodes, compare, slices.Concat(edges, guessed))
 	if err != nil && len(guessed) > 0 {
 		// A name in a text can be that of something else, and close a cycle.
 		for i := range guessed {
@@ -224,17 +263,31 @@ func (g *Generator) order(elements []*model.Element, batches [][]Statement) ([]i
 		}
 		order, _, err = deporder.Sort(nodes, compare, slices.Concat(edges, guessed))
 	}
-	if cycle, ok := errors.AsType[*deporder.CycleError[int]](err); ok {
-		var names []string
-		for _, i := range cycle.Nodes {
-			names = append(names, label(elements[i]))
-		}
-		return nil, fmt.Errorf("ddl: %w: elements that need each other: %s", model.ErrFormat, strings.Join(names, ", "))
+	if c, ok := errors.AsType[*deporder.CycleError[int]](err); ok {
+		return nil, c.Nodes, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("ddl: %w", err)
+		return nil, nil, fmt.Errorf("ddl: %w", err)
 	}
-	return order, nil
+	return order, nil, nil
+}
+
+// findKeys fills clustered, keysOf and withOption.
+func (g *Generator) findKeys() {
+	g.clustered, g.keysOf = map[*model.Element][]*model.Element{}, map[*model.Element][]*model.Element{}
+	for _, e := range g.elements {
+		if e.Type == "SqlPermissionStatement" && isTrue(e, "IsWithGrantOption") {
+			g.withOption = append(g.withOption, e)
+		}
+		if on := g.indexed(e); on != nil {
+			if isClustered(e) {
+				g.clustered[on] = append(g.clustered[on], e)
+			}
+			if e.Type == "SqlPrimaryKeyConstraint" || e.Type == "SqlUniqueConstraint" || isTrue(e, "IsUnique") {
+				g.keysOf[on] = append(g.keysOf[on], e)
+			}
+		}
+	}
 }
 
 // indexed is the table or view that an index, a statistic or a key is on; nil for all
@@ -284,7 +337,7 @@ var principals = []string{"SqlUser", "SqlRole", "SqlApplicationRole"}
 // targetTypes is what the references of a relationship are to, where the name alone does
 // not tell: a user and its schema often have the same.
 var targetTypes = map[string][]string{
-	"Authorizer": principals, "User": principals, "Member": principals, "Role": principals, "WithUser": principals,
+	"Authorizer": principals, "User": principals, "Member": principals, "Role": principals, "WithUser": principals, "Grantee": principals, "Grantor": principals,
 	"Login": {"SqlLogin"}, "Schema": {"SqlSchema"}, "DefaultSchema": {"SqlSchema"},
 	"Filegroup": {"SqlFilegroup"}, "FilegroupForTextImage": {"SqlFilegroup"}, "DefaultFilegroup": {"SqlFilegroup"},
 	"GenericDatabaseScopedConfigurationOptions": {"SqlGenericDatabaseScopedConfigurationOptions"},

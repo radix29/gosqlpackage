@@ -48,6 +48,8 @@ Commands: `CLAUDE.md` § Build & verify.
 - A change to `dac/compare/normal.go` or `trial.go` runs `go test -tags livedb ./dac/compare -parallel 4 -run TestLiveNormal`, on every version. A new kind of
   expression goes into the lists of `TestLiveNormal`.
 - A change to `dac/read.go` or `internal/cli/compare.go` runs `go test -tags livedb ./dac ./internal/cli -p 1 -parallel 4 -run TestLiveCompare`, on every version.
+- A change to `dac/plan.go`, or to `drop.go` or `migrate.go` of `dac/ddl`, runs `go test -tags livedb ./dac -parallel 4 -run 'TestLive(Plan|DropOptions)$'`, `TestLivePlan` on every version.
+  The parts that it goes through are random: try other seeds (`rand.NewPCG`) after a change to the order.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

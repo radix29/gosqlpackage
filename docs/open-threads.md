@@ -62,7 +62,7 @@ planned features are in `docs/plan.md`, its open questions there too.
   server. 800,000 rows in a 45 MB bacpac, three indexes, on 2025: 7.4 and 7.9 s with 38 MB of memory,
   against 15.2 and 15.5 s with 300 MB of Microsoft's.
 - An existing database that has a user, role, schema or type of the package is refused.
-  Microsoft's Import compares the two and changes what differs: possible with the planner (W29).
+  Microsoft's Import compares the two and changes what differs: possible with the planner once it alters (W31, W32).
 - `PreserveIdentityLastValues` does nothing for a memory-optimized table but warn, as `DBCC CHECKIDENT` does not take one. A row that is inserted with the
   last value under `IDENTITY_INSERT` and rolled back moves the identity (seen on 2025): it needs a value for each `NOT NULL` column that the checks take.
 - Progress is only in the diagnostic log. Microsoft's prints phases and tables to stdout.
@@ -79,6 +79,11 @@ planned features are in `docs/plan.md`, its open questions there too.
   `'01/01/2023 00:00:00'` of Extract stays `Uncertain`. No project of the corpus has one.
 
 ## Publish
+
+- A disabled constraint that the server named has that name as its own after we create it, and `compare` then sees two constraints: each Publish would drop and create it
+  again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
+- A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.
+- A trigger of the database that is there can refuse or undo what a plan does: `DisableAndReenableDdlTriggers` (W35).
 
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant
   it. Publish must leave it out with `IgnorePermissions=True`, the default: `ddl.Generator.KeepGrants` (W32).

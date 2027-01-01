@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6. Next: W29. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) the same day. Next: W30. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -171,10 +171,9 @@ func ReadModel(ctx context.Context, db *gosmo.Database, o ReadOptions) (*ReadRes
 func ReadPackageModel(ctx context.Context, p *dacpac.Package) (*model.Model, error)
 
 // Plan compares and orders; it changes nothing. A Plan renders and runs.
-func NewPlan(ctx context.Context, p *dacpac.Package, target Target, o PublishOptions) (*Plan, error)
+func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error)
 func (p *Plan) Script(w io.Writer) error       // SQLCMD script
 func (p *Plan) Report(w io.Writer) error       // DeployReport XML
-func (p *Plan) Steps() []Step                  // for a preview
 func (p *Plan) Alerts() []Alert                // data loss, rebuilds
 func (p *Plan) Run(ctx context.Context, progress func(Progress)) error
 
@@ -507,10 +506,15 @@ seeded changes are all found, and nothing else.
 
 ### Phase 7: Script and DeployReport
 
-- **W29 (M)** Planner: order of drops, alters and creates.
+- **W29 (M)** Done. `dac.NewPlan` of two models: what the `Drop…NotInSource`, `DoNotDropObjectTypes` and `ExcludeObjectTypes` options choose (`dac/plan.go`),
+  what goes along or cannot go (`ddl.Generator.Drops`), its statements (`Drop`), and one order of drops, alterations and creations (`ddl.Migrate`). An
+  alteration has its place in the order, and is refused until W31 and W32. What the server would undo without a word is done again: permissions on a table
+  and its columns, and disabled indexes. `TestLiveDropOptions` compares the choice with Microsoft's Script; `TestLivePlan` takes databases from one random part
+  of their objects to another, where no statement may fail at first and nothing may differ. The data-loss guards of a drop come with W34.
 - **W30 (M)** Planner: dependents dropped and restored around a change; module
-  refresh.
-- **W31 (M)** `ALTER` for tables, columns, constraints, indexes.
+  refresh. Until then `Drops` keeps what something that stays needs, such as the key of a foreign key, and `Migrate` refuses changes that wait for each other.
+- **W31 (M)** `ALTER` for tables, columns, constraints, indexes. Also what `Drops` keeps until then: the primary key of a table with versioning or change
+  tracking. A table that loses its clustered index keeps the compression of that.
 - **W32 (S)** `ALTER` for modules, principals, permissions, options, the rest.
 - **W33 (M)** Table rebuild, with the refusal of safeguard 3.
 - **W34 (M)** Alerts, guards, smart defaults.

@@ -25,4 +25,8 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **Compare sees some things that Microsoft's Script does not** (`deviations` in `dac/compare/cases_test.go`): a literal that changed its case only, that a
   constraint is not trusted, the SID of a login and a login that is gone. That "no compression" is written out and made-up names of disabled constraints are no difference.
 - **Compare does not see that only the order of an ordered columnstore index changed**: Microsoft's packages do not have it, so each would differ from its own database.
+- **Publish keeps what something that stays needs, and says so** (`Plan.Kept`), where Microsoft's drops or alters that too: with `DoNotDropObjectTypes=Views` it drops the views of a
+  table that goes, with `Tables` the columns of a type or function that goes, and with `DropConstraintsNotInSource=True` the full-text index on the key. Data is lost there that the options were to protect.
+- **With a user or role go the permissions that they granted, and those on them**, also without `DropPermissionsNotInSource`: the server refuses the drop otherwise. Microsoft's drops only the members of a role.
+- **Something new in the place of what stays is refused** before anything runs (`ddl.ErrInTheWay`). Microsoft's Script writes the `CREATE`, which fails.
 - **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.

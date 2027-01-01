@@ -42,7 +42,7 @@ func (g *Generator) Supported(elements []*model.Element, refused map[*model.Elem
 	}
 	type need struct{ from, to int }
 	var needs []need
-	edges, _ := g.needs(elements)
+	edges, _ := g.needs(elements, isBound)
 	for _, x := range edges {
 		if x.Bound {
 			needs = append(needs, need{x.From, x.To})

@@ -31,16 +31,8 @@ const (
 // rows. The order among permissions counts too, see [Generator.Create].
 func (b *builder) permission(p model.Permission) {
 	b.afterRows = true
-	// [Grant.Select.Object].[grantee].[grantor].[dbo].[Customer]: only the name tells
-	// what kind of object it is on, and the grantor of one that is not on an object.
-	parts, err := model.SplitName(p.Name)
-	if err != nil || len(parts) < 3 {
-		b.invalid("the name %q of a permission", p.Name)
-		return
-	}
-	class := strings.Split(parts[0], ".")
-	if len(class) != 3 {
-		b.invalid("the name %q of a permission", p.Name)
+	class, grantor, ok := b.permissionName(p)
+	if !ok {
 		return
 	}
 	name := permission.Name(p.Permission)
@@ -50,11 +42,11 @@ func (b *builder) permission(p model.Permission) {
 	if major := permissionSince[p.Permission]; major != 0 {
 		b.since(major, years[major], "the permission "+name)
 	}
-	if p.Permission == permissionUnmask && class[2] != "Database" {
+	if p.Permission == permissionUnmask && class != "Database" {
 		b.since(16, "2022", "UNMASK on less than the database")
 	}
 	sql := keyword(b, "permission action", p.PermissionAction, map[model.PermissionAction]string{model.Grant: "GRANT ", model.Deny: "DENY "}) +
-		name + b.securable(class[2], p.SecuredObject) + " TO " + b.name(p.Grantee.Name, 1)
+		name + b.securable(class, p.SecuredObject) + " TO " + b.name(p.Grantee.Name, 1)
 	switch {
 	case p.PermissionAction == model.Deny && p.IsWithGrantOption:
 		b.invalid("DENY with the grant option")
@@ -63,14 +55,27 @@ func (b *builder) permission(p model.Permission) {
 	case p.IsWithGrantOption:
 		sql += " WITH GRANT OPTION"
 	}
+	b.add(sql + grantor + ";")
+}
+
+// permissionName is what the name of a permission tells: the class of the object that it is
+// on, and the AS clause with who granted it, empty for dbo.
+func (b *builder) permissionName(p model.Permission) (class, grantor string, ok bool) {
+	// [Grant.Select.Object].[grantee].[grantor].[dbo].[Customer]: only the name tells
+	// what kind of object it is on, and the grantor of one that is not on an object.
+	parts, err := model.SplitName(p.Name)
+	if err != nil || len(parts) < 3 || strings.Count(parts[0], ".") != 2 {
+		b.invalid("the name %q of a permission", p.Name)
+		return "", "", false
+	}
 	switch {
 	case p.Grantor != nil:
-		sql += " AS " + b.name(p.Grantor.Name, 1)
+		grantor = " AS " + b.name(p.Grantor.Name, 1)
 	case parts[2] != "dbo":
 		// Microsoft leaves this one out, and the owner becomes the grantor.
-		sql += " AS " + model.JoinName(parts[2])
+		grantor = " AS " + model.JoinName(parts[2])
 	}
-	b.add(sql + ";")
+	return classOf(p.Element), grantor, true
 }
 
 func (b *builder) securable(class string, r model.Reference) string {

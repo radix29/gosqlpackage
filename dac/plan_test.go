@@ -1,0 +1,238 @@
+package dac
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/radix29/gosqlpackage/dac/compare"
+	"github.com/radix29/gosqlpackage/dac/ddl"
+	"github.com/radix29/gosqlpackage/dac/model"
+)
+
+func modelOf(t *testing.T, name string) *model.Model {
+	t.Helper()
+	_, m := openPackage(t, "testdata/packages/"+name+".dacpac")
+	return m
+}
+
+// without is a package without the elements whose type and name have one of parts in them. It
+// keeps the order of the rest.
+func without(t *testing.T, name string, parts ...string) *model.Model {
+	t.Helper()
+	m := modelOf(t, name)
+	n := len(m.Elements)
+	m.Elements = slices.DeleteFunc(m.Elements, func(e *model.Element) bool {
+		k := e.Type + " " + e.Name
+		for _, r := range []string{"DefiningTable", "ForColumn"} {
+			if x := e.Relationship(r); e.Name == "" && len(x) == 1 {
+				k += " on " + x[0].Name()
+			}
+		}
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(k, p) })
+	})
+	if len(parts) > 0 && len(m.Elements) == n {
+		t.Fatalf("nothing of %s is %q", name, parts)
+	}
+	return m
+}
+
+func statementsOf(p *Plan) string {
+	var out []string
+	for _, s := range p.Statements {
+		out = append(out, strings.Join(strings.Fields(s.SQL), " "))
+	}
+	return strings.Join(out, "\n")
+}
+
+func dropAll(o *PublishOptions) {
+	o.DropObjectsNotInSource, o.DropPermissionsNotInSource, o.DropRoleMembersNotInSource = true, true, true
+}
+
+func TestPlanDrops(t *testing.T) {
+	const schema = "17/schema"
+	objects := func(o *PublishOptions) { o.DropObjectsNotInSource = true }
+	// The view and the function that are bound to the table, and what is on it from elsewhere.
+	customer := []string{"[sales].[Customer]", "[sales].[CK_Customer", "[sales].[DF_Customer", "[sales].[PK_Customer", "[sales].[UQ_Customer", "[dbo].[Cust]"}
+	for _, c := range []struct {
+		name    string
+		source  *model.Model
+		target  string
+		options func(*PublishOptions)
+		want    string
+		kept    string
+	}{
+		{"nothing", modelOf(t, schema), schema, dropAll, "", ""},
+		{"objects stay by default, and all that is on them", modelOf(t, "17/empty"), schema, func(o *PublishOptions) { o.ExcludeObjectTypes = []string{"DatabaseOptions"} }, "", ""},
+		{"a table that a foreign key is in the way of, by the option for objects alone", without(t, schema, append(customer, "[sales].[FK_Order_Customer]", "[dbo].[FK_")...), schema, func(o *PublishOptions) {
+			*o = PublishOptions{Compare: o.Compare, DropObjectsNotInSource: true}
+		}, "DROP SYNONYM [dbo].[Cust];",
+			"SqlTable [sales].[Customer]: SqlForeignKeyConstraint [dbo].[FK_disabled] stays, which needs it"},
+		{"foreign keys before the table, and what calls a function", without(t, schema, append(customer, "[sales].[FK_Order_Customer]", "[dbo].[FK_disabled]", "[dbo].[FK_untrusted]", "[dbo].[Valid]", "[CK_Order_state]")...), schema, objects, `DROP SYNONYM [dbo].[Cust];
+ALTER TABLE [dbo].[Trust] DROP CONSTRAINT [FK_disabled];
+ALTER TABLE [dbo].[Trust] DROP CONSTRAINT [FK_untrusted];
+ALTER TABLE [sales].[Order] DROP CONSTRAINT [FK_Order_Customer];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [CK__Customer__balanc__6C190EBB];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [CK_Customer_grade];
+DROP FUNCTION [dbo].[Valid];
+ALTER TABLE [sales].[Order] DROP CONSTRAINT [CK_Order_state];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [DF__Customer__create__693CA210];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [DF_Customer_balance];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [DF_Customer_grade];
+ALTER TABLE [sales].[Customer] DROP CONSTRAINT [DF_Customer_guid];
+DROP TABLE [sales].[Customer];`, ""},
+		{"a role, its members and what it granted", without(t, schema, "SqlRoleMembership", "[app_role]"), schema, objects, "ALTER ROLE [app_role] DROP MEMBER [app_user];\nDROP ROLE [app_role];", ""},
+		{"a user with a permission on it, by the option for objects alone", without(t, schema, "SqlRoleMembership", "[app_user]", "[sales].[Place]"), schema, objects,
+			"REVOKE IMPERSONATE ON USER::[app_user] FROM [app_role] CASCADE AS [app_user];\nDROP PROCEDURE [sales].[Place];\nDROP USER [app_user];", ""},
+		{"an owner whose schema stays", without(t, schema, "SqlRole [app_owner]"), schema, objects, "", "SqlRole [app_owner]: SqlSchema [sales] stays, which needs it"},
+		{"the index of a view, the clustered one last", without(t, schema, "[CX_Totals]", "[IX_Totals]"), schema, nil, "DROP INDEX [IX_Totals] ON [sales].[Totals];\nDROP INDEX [CX_Totals] ON [sales].[Totals];", ""},
+		{"the clustered index of a view alone", without(t, schema, "[CX_Totals]"), schema, nil, "", "SqlIndex [sales].[Totals].[CX_Totals]: SqlIndex [sales].[Totals].[IX_Totals] stays, which needs it"},
+		{"secondary XML indexes before the primary, and the key of the table", without(t, schema, "SqlXmlIndex", "SqlSpatialIndex", "[PK_Docs]"), schema, nil, `DROP INDEX [SP_g] ON [dbo].[Docs];
+DROP INDEX [SP_p] ON [dbo].[Docs];
+DROP INDEX [XS_path] ON [dbo].[Docs];
+DROP INDEX [XS_value] ON [dbo].[Docs];
+DROP INDEX [XP] ON [dbo].[Docs];
+ALTER TABLE [dbo].[Docs] DROP CONSTRAINT [PK_Docs];`, ""},
+		{"a key that a spatial index needs", without(t, schema, "[PK_Docs]"), schema, nil, "", "SqlPrimaryKeyConstraint [dbo].[PK_Docs]: SqlSpatialIndex [dbo].[Docs].[SP_g] stays, which needs it"},
+		{"a key that a foreign key rests on", without(t, schema, "[PK_CycleA]"), schema, nil, "", "SqlPrimaryKeyConstraint [dbo].[PK_CycleA]: SqlForeignKeyConstraint [dbo].[FK_BA] stays, which needs it"},
+		{"a unique key that none rests on", without(t, schema, "[UQ_Customer_guid]"), schema, nil, "ALTER TABLE [sales].[Customer] DROP CONSTRAINT [UQ_Customer_guid];", ""},
+		{"the key of a temporal table", without(t, schema, "[PK_Temporal]"), schema, nil, "", "SqlPrimaryKeyConstraint [dbo].[PK_Temporal]: SqlTable [dbo].[Temporal] stays, which needs it"},
+		{"the history of a temporal table that stays", without(t, schema, "SqlTable [hist].[Temporal]"), schema, objects, "", "SqlTable [hist].[Temporal]: SqlTable [dbo].[Temporal] stays, which needs it"},
+		{"a full-text index", without(t, "17/fulltext", "SqlFullTextIndex"), "17/fulltext", nil, `DROP FULLTEXT INDEX ON [dbo].[Disabled];
+DROP FULLTEXT INDEX ON [dbo].[Doc];
+DROP FULLTEXT INDEX ON [dbo].[Elsewhere];
+DROP FULLTEXT INDEX ON [dbo].[Plain];
+DROP FULLTEXT INDEX ON [dbo].[Titles];
+DROP FULLTEXT INDEX ON [dbo].[Untracked];`, ""},
+		{"a catalog in use", without(t, "17/fulltext", "SqlFullTextCatalog [ftc]", "[FullTextCatalog].[ftc]"), "17/fulltext", objects, "", "SqlFullTextCatalog [ftc]: SqlFullTextIndex [dbo].[Disabled] stays, which needs it"},
+		{"an index of a memory-optimized table", without(t, "17/memory", "[dbo].[Mem].[ix"), "17/memory", nil, "ALTER TABLE [dbo].[Mem] DROP INDEX [ix_a];\nALTER TABLE [dbo].[Mem] DROP INDEX [ix_s];", ""},
+		{"not to be dropped", without(t, schema, "SqlSequence [dbo].[Plain]", "SqlProcedure [dbo].[Log1]"), schema, func(o *PublishOptions) {
+			o.DropObjectsNotInSource, o.DoNotDropObjectTypes = true, []string{"storedprocedures"}
+		}, "DROP SEQUENCE [dbo].[Plain];", ""},
+		{"left alone, with what is on it", without(t, schema, "[IX_Totals]", "[IX_Order_off]"), schema, func(o *PublishOptions) { o.ExcludeObjectTypes = []string{"Views"} }, "DROP INDEX [IX_Order_off] ON [sales].[Order];", ""},
+		{"something that was left out is on it", without(t, schema, "SqlSequence [dbo].[Plain]", "SqlTable [dbo].[Resumable]", "[dbo].[Resumable]."), schema, func(o *PublishOptions) {
+			o.DropObjectsNotInSource = true
+			o.LeftOut = []ddl.Refused{{Element: &model.Element{Type: "SqlJsonIndex", Name: "[dbo].[Resumable].[j]"}, Err: errors.New("an index of the type JSON")}}
+		}, "DROP SEQUENCE [dbo].[Plain];", "SqlTable [dbo].[Resumable]: SqlJsonIndex [dbo].[Resumable].[j]: an index of the type JSON, which would go with it"},
+		{"a trigger that was left out is somewhere in the schema", without(t, schema, "SqlTable [dbo].[Resumable]", "[dbo].[Resumable]."), schema, func(o *PublishOptions) {
+			o.DropObjectsNotInSource = true
+			o.LeftOut = []ddl.Refused{{Element: &model.Element{Type: "SqlDmlTrigger", Name: "[dbo].[secret]"}, Err: errors.New("encrypted")}}
+		}, "", "SqlTable [dbo].[Resumable]: SqlDmlTrigger [dbo].[secret]: encrypted, which would go with it"},
+	} {
+		o := DefaultPublishOptions()
+		if c.options != nil {
+			c.options(&o)
+		}
+		p, err := NewPlan(t.Context(), c.source, modelOf(t, c.target), o)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		var kept []string
+		for _, k := range p.Kept {
+			kept = append(kept, k.String())
+		}
+		if got := statementsOf(p); got != c.want || strings.Join(kept, "\n") != c.kept {
+			t.Errorf("%s:\n got %s\nwant %s\nkept %s\nwant %s", c.name, got, c.want, strings.Join(kept, "\n"), c.kept)
+		}
+	}
+}
+
+func TestPlanRefuses(t *testing.T) {
+	const schema = "17/schema"
+	// A synonym in place of a procedure.
+	swapped := without(t, schema, "SqlProcedure [dbo].[OldSettings]")
+	for _, e := range swapped.Elements {
+		if e.Name == "[dbo].[Cust]" {
+			e.Name = "[dbo].[OldSettings]"
+		}
+	}
+	changed := modelOf(t, schema)
+	for _, e := range changed.Elements {
+		if e.Name == "[dbo].[Plain]" {
+			e.Property("Increment").Value = "7"
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		source *model.Model
+		o      func(*PublishOptions)
+		want   error
+		text   string
+	}{
+		{"a name that is taken", swapped, nil, ddl.ErrInTheWay, "create SqlSynonym [dbo].[OldSettings]: something else is in its place: SqlProcedure [dbo].[OldSettings], which stays"},
+		{"an unknown type", swapped, func(o *PublishOptions) { o.ExcludeObjectTypes = []string{"Schemas"} }, ErrOptions, `ExcludeObjectTypes has no type "Schemas"`},
+		{"nothing is dropped", swapped, func(o *PublishOptions) { o.DoNotDropObjectTypes = []string{"Tables"} }, ErrOptions, "only for DropObjectsNotInSource"},
+		{"dropped and not", swapped, func(o *PublishOptions) {
+			dropAll(o)
+			o.DoNotDropObjectTypes = []string{"Permissions"}
+		}, ErrOptions, "goes against DropPermissionsNotInSource"},
+		{"an alteration", changed, nil, ddl.ErrUnsupported, "alter SqlSequence [dbo].[Plain]"},
+	} {
+		o := DefaultPublishOptions()
+		if c.o != nil {
+			c.o(&o)
+		}
+		if p, err := NewPlan(t.Context(), c.source, modelOf(t, schema), o); p != nil || !errors.Is(err, c.want) || !strings.Contains(err.Error(), c.text) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+
+	o := DefaultPublishOptions()
+	dropAll(&o)
+	p, err := NewPlan(t.Context(), swapped, modelOf(t, schema), o)
+	const want = "DROP PROCEDURE [dbo].[OldSettings];\nDROP SYNONYM [dbo].[Cust];\nCREATE SYNONYM [dbo].[OldSettings] FOR [sales].[Customer];"
+	if err != nil || statementsOf(p) != want {
+		t.Errorf("a name that is free: %v, %s", err, statementsOf(p))
+	}
+
+	o = DefaultPublishOptions()
+	o.LeftOut = []ddl.Refused{{Element: &model.Element{Type: "SqlSequence", Name: "[dbo].[PLAIN]"}, Err: errors.New("x")}}
+	if _, err := NewPlan(t.Context(), modelOf(t, schema), without(t, schema, "SqlSequence [dbo].[Plain]"), o); !errors.Is(err, ddl.ErrInTheWay) {
+		t.Errorf("there, but left out: %v", err)
+	}
+}
+
+// TestPlanWholeCorpus drops all that there is: nothing is in the way of another.
+func TestPlanWholeCorpus(t *testing.T) {
+	for _, name := range []string{"schema", "names", "types", "attributes", "heads", "fulltext", "search", "memory"} {
+		o := DefaultPublishOptions()
+		dropAll(&o)
+		for _, major := range []int{13, 17} {
+			if major == 13 && (name == "fulltext" || name == "search") {
+				continue
+			}
+			full := fmt.Sprintf("%d/%s", major, name)
+			m := modelOf(t, full)
+			empty := modelOf(t, full)
+			empty.Elements = slices.DeleteFunc(empty.Elements, func(e *model.Element) bool { return o.drops(e.Type) })
+			p, err := NewPlan(t.Context(), empty, m, o)
+			if err != nil || len(p.Kept) > 0 || len(p.Statements) == 0 {
+				t.Errorf("%s: %v, kept %v", full, err, p)
+				continue
+			}
+			for _, c := range p.Changes {
+				if c.Kind != compare.Drop {
+					t.Errorf("%s: %v", full, c)
+				}
+			}
+		}
+	}
+}
+
+// The index that the server makes for a graph table can have options, and is no difference.
+func TestPlanGraphIndex(t *testing.T) {
+	const person = "GRAPH_UNIQUE_INDEX_CA6912E339A24631BA08340BF6933DE5"
+	p, err := NewPlan(t.Context(), modelOf(t, "17/schema"), without(t, "17/schema", "[dbo].[Person]", "[dbo].[PK_Person]", "[EC_Knows]"), DefaultPublishOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := statementsOf(p); strings.Count(got, "CREATE UNIQUE NONCLUSTERED INDEX ["+person+"]") != 1 {
+		t.Error(got)
+	}
+	if p, err = NewPlan(t.Context(), modelOf(t, "17/schema"), modelOf(t, "17/schema"), DefaultPublishOptions()); err != nil || len(p.Changes) > 0 {
+		t.Errorf("%v, %v", err, p)
+	}
+}

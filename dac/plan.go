@@ -1,0 +1,293 @@
+package dac
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/radix29/gosqlpackage/dac/compare"
+	"github.com/radix29/gosqlpackage/dac/ddl"
+	"github.com/radix29/gosqlpackage/dac/model"
+)
+
+// PublishOptions is what a [Plan] may do. The fields have the names of the properties of
+// Microsoft's Publish and Script, and cover what those do, as observed; [DefaultPublishOptions]
+// has their defaults.
+type PublishOptions struct {
+	Compare compare.Options
+
+	// What only the target has is dropped if the option of its type says so, and what it is on
+	// is in the source too, or is dropped itself.
+	DropObjectsNotInSource            bool // all that no other option is for
+	DropConstraintsNotInSource        bool
+	DropDmlTriggersNotInSource        bool
+	DropExtendedPropertiesNotInSource bool
+	DropIndexesNotInSource            bool // full-text indexes too
+	DropPermissionsNotInSource        bool
+	DropRoleMembersNotInSource        bool
+	DropStatisticsNotInSource         bool
+
+	// Names of types of objects, as Microsoft has them (Tables, StoredProcedures), in any case.
+	DoNotDropObjectTypes []string // only with DropObjectsNotInSource
+	ExcludeObjectTypes   []string // neither created, altered nor dropped, nor what is on them
+
+	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
+	// as that would go with it.
+	LeftOut []ddl.Refused
+}
+
+// DefaultPublishOptions are the defaults of Microsoft's Publish and Script.
+func DefaultPublishOptions() PublishOptions {
+	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
+		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true}
+}
+
+// Plan is what makes a database like a source.
+type Plan struct {
+	// Changes is what it does: what is created or altered, in the order of the source, and what is
+	// dropped, in that of the target. An index, permission or other part that goes with what is
+	// dropped is not among them, unless it has a statement of its own.
+	Changes    []compare.Change
+	Statements []ddl.Statement // in the order in which [ddl.Run] runs them
+	// Kept is what the options would drop, and why it stays: something that stays needs it, or
+	// it has something that is not known here.
+	Kept []ddl.Refused
+}
+
+// NewPlan compares two models and plans how to make a database, which target was read from, like
+// source. It changes nothing.
+//
+// What cannot be done is an error, before anything is planned: to create what
+// [ddl.Generator.Create] refuses, or what has the name of something that stays. To alter
+// something is not supported yet.
+func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
+	p, err := newPlan(ctx, source, target, o)
+	if err != nil {
+		return nil, fmt.Errorf("dac: plan: %w", err)
+	}
+	return p, nil
+}
+
+func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
+	platform, err := target.Platform()
+	if err != nil {
+		return nil, err
+	}
+	from, to := ddl.New(source, platform), ddl.New(target, platform)
+	p := &Plan{}
+	if p.Changes, p.Kept, err = o.changes(ctx, source, target, from, to); err != nil {
+		return nil, err
+	}
+	if err := o.taken(p.Changes); err != nil {
+		return nil, err
+	}
+	var changes []ddl.Change
+	for _, c := range p.Changes {
+		changes = append(changes, ddl.Change{Source: c.Source, Target: c.Target})
+	}
+	if p.Statements, err = ddl.Migrate(from, to, changes); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// changes is what o makes of the differences. The generators are of the two models.
+func (o *PublishOptions) changes(ctx context.Context, source, target *model.Model, from, to *ddl.Generator) (changes []compare.Change, stays []ddl.Refused, err error) {
+	kept, excluded, err := o.types()
+	if err != nil {
+		return nil, nil, err
+	}
+	unknown, whole := unknownOf(target)
+	if len(whole) > 0 {
+		return nil, nil, &UnsupportedError{Refused: whole, ofDatabase: true}
+	}
+	diff, err := compare.Compare(ctx, source, target, o.Compare)
+	if err != nil {
+		return nil, nil, err
+	}
+	var gone, altered []*model.Element
+	for _, c := range diff.Changes {
+		switch {
+		case c.Kind == compare.Drop:
+			if !isIn(to, c.Target, excluded) {
+				gone = append(gone, c.Target)
+			}
+			continue
+		case isIn(from, c.Source, excluded):
+			continue
+		case c.Kind == compare.Alter:
+			altered = append(altered, c.Target)
+		}
+		changes = append(changes, c)
+	}
+	changes = append(changes, graphIndexes(source, from, changes)...)
+	for e, on := range leftOutOn(target, o.LeftOut) {
+		for _, r := range on {
+			unknown[e] = errors.Join(unknown[e], fmt.Errorf("%s, which would go with it", r))
+		}
+	}
+	drop, stays := to.Drops(gone, func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }, altered, unknown)
+	for _, e := range drop {
+		changes = append(changes, compare.Change{Kind: compare.Drop, Target: e})
+	}
+	return changes, stays, nil
+}
+
+// graphIndexes is the indexes that the server made for the graph tables among those created. It makes
+// others for the new ones, so that they are no difference, but these can have options.
+func graphIndexes(source *model.Model, g *ddl.Generator, changes []compare.Change) []compare.Change {
+	created := map[*model.Element]bool{}
+	for _, c := range changes {
+		if c.Kind == compare.Create {
+			created[c.Source] = true
+		}
+	}
+	var out []compare.Change
+	for _, e := range source.Elements {
+		if e.Type == "SqlIndex" && !created[e] && slices.ContainsFunc(g.On(e), func(x *model.Element) bool { return created[x] }) {
+			out = append(out, compare.Change{Kind: compare.Create, Source: e})
+		}
+	}
+	return out
+}
+
+// taken refuses to create what is there, but was left out of the model of the target.
+func (o *PublishOptions) taken(changes []compare.Change) error {
+	var problems []error
+	for _, c := range changes {
+		for _, r := range o.LeftOut {
+			if c.Kind == compare.Create && r.Element != nil && r.Element.Name != "" && r.Element.Type == c.Source.Type && strings.EqualFold(r.Element.Name, c.Source.Name) {
+				problems = append(problems, fmt.Errorf("create %s: %w, and cannot be compared: %s", c.Source.Name, ddl.ErrInTheWay, r))
+			}
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// drops reports whether an element of a type goes when only the target has it.
+func (o *PublishOptions) drops(typ string) bool {
+	switch typ {
+	case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint":
+		return o.DropConstraintsNotInSource
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlFullTextIndex":
+		return o.DropIndexesNotInSource
+	case "SqlStatistic":
+		return o.DropStatisticsNotInSource
+	case "SqlDmlTrigger":
+		return o.DropDmlTriggersNotInSource
+	case "SqlExtendedProperty":
+		return o.DropExtendedPropertiesNotInSource
+	case "SqlPermissionStatement":
+		return o.DropPermissionsNotInSource
+	case "SqlRoleMembership":
+		return o.DropRoleMembersNotInSource
+	case "SqlLogin", "SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions":
+		return false // Microsoft's does not drop these either
+	}
+	return o.DropObjectsNotInSource
+}
+
+// objectTypes has the element types of each name that Microsoft's takes for a type of object.
+// Those that we do not create have none.
+var objectTypes = func() map[string][]string {
+	m := map[string][]string{
+		"DatabaseOptions": {"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions"}, "DatabaseRoles": {"SqlRole"}, "DatabaseTriggers": {"SqlDatabaseDdlTrigger"},
+		"Defaults": {"SqlDefault"}, "ExtendedProperties": {"SqlExtendedProperty"}, "Filegroups": {"SqlFilegroup"}, "FullTextCatalogs": {"SqlFullTextCatalog"},
+		"FullTextStoplists": {"SqlFullTextStopList"}, "Logins": {"SqlLogin"}, "PartitionFunctions": {"SqlPartitionFunction"}, "PartitionSchemes": {"SqlPartitionScheme"},
+		"Permissions": {"SqlPermissionStatement"}, "RoleMembership": {"SqlRoleMembership"}, "Rules": {"SqlRule"}, "ScalarValuedFunctions": {"SqlScalarFunction"},
+		"SearchPropertyLists": {"SqlSearchPropertyList"}, "SecurityPolicies": {"SqlSecurityPolicy"}, "Sequences": {"SqlSequence"}, "StoredProcedures": {"SqlProcedure"},
+		"Synonyms": {"SqlSynonym"}, "Tables": {"SqlTable"}, "TableValuedFunctions": {"SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction"},
+		"UserDefinedDataTypes": {"SqlUserDefinedDataType"}, "UserDefinedTableTypes": {"SqlTableType"}, "Users": {"SqlUser"}, "Views": {"SqlView"},
+		"XmlSchemaCollections": {"SqlXmlSchemaCollection"},
+	}
+	for _, name := range []string{"Aggregates", "ApplicationRoles", "Assemblies", "AssemblyFiles", "AsymmetricKeys", "Audits", "BrokerPriorities", "Certificates",
+		"ClrUserDefinedTypes", "ColumnEncryptionKeys", "ColumnMasterKeys", "Contracts", "Credentials", "CryptographicProviders", "DatabaseAuditSpecifications",
+		"DatabaseEncryptionKeys", "DatabaseScopedCredentials", "DatabaseWorkloadGroups", "Endpoints", "ErrorMessages", "EventNotifications", "EventSessions",
+		"ExternalDataSources", "ExternalFileFormats", "ExternalLanguages", "ExternalLibraries", "ExternalModels", "ExternalStreamingJobs", "ExternalStreams",
+		"ExternalTables", "Files", "FileTables", "LinkedServerLogins", "LinkedServers", "MasterKeys", "MessageTypes", "Queues", "RemoteServiceBindings", "Routes",
+		"ServerAuditSpecifications", "ServerRoleMembership", "ServerRoles", "ServerTriggers", "Services", "Signatures", "SymmetricKeys", "WorkloadClassifiers"} {
+		m[name] = nil
+	}
+	folded := make(map[string][]string, len(m))
+	for name, types := range m {
+		folded[strings.ToLower(name)] = types
+	}
+	return folded
+}()
+
+// ErrOptions is options that go against each other, or a name that is none.
+var ErrOptions = errors.New("not valid options")
+
+// types is the element types that are not to be dropped, and those that are left alone.
+func (o *PublishOptions) types() (kept, excluded map[string]bool, err error) {
+	set := func(option string, names []string) map[string]bool {
+		m := map[string]bool{}
+		for _, name := range names {
+			types, ok := objectTypes[strings.ToLower(name)]
+			if !ok {
+				err = errors.Join(err, fmt.Errorf("%w: %s has no type %q", ErrOptions, option, name))
+			}
+			for _, t := range types {
+				m[t] = true
+			}
+		}
+		return m
+	}
+	kept, excluded = set("DoNotDropObjectTypes", o.DoNotDropObjectTypes), set("ExcludeObjectTypes", o.ExcludeObjectTypes)
+	if len(o.DoNotDropObjectTypes) > 0 && !o.DropObjectsNotInSource {
+		err = errors.Join(err, fmt.Errorf("%w: DoNotDropObjectTypes is only for DropObjectsNotInSource", ErrOptions))
+	}
+	for _, x := range []struct {
+		typ, option string
+		on          bool
+	}{
+		{"SqlExtendedProperty", "DropExtendedPropertiesNotInSource", o.DropExtendedPropertiesNotInSource},
+		{"SqlPermissionStatement", "DropPermissionsNotInSource", o.DropPermissionsNotInSource},
+		{"SqlRoleMembership", "DropRoleMembersNotInSource", o.DropRoleMembersNotInSource},
+	} {
+		if kept[x.typ] && x.on {
+			err = errors.Join(err, fmt.Errorf("%w: DoNotDropObjectTypes goes against %s", ErrOptions, x.option))
+		}
+	}
+	return kept, excluded, err
+}
+
+// isIn reports whether e is of one of types, or a part of something that is.
+func isIn(g *ddl.Generator, e *model.Element, types map[string]bool) bool {
+	return types[e.Type] || len(types) > 0 && slices.ContainsFunc(g.On(e), func(x *model.Element) bool { return isIn(g, x, types) })
+}
+
+// leftOutOn is, for the elements of m that would take along something that was left out of it,
+// what that is.
+func leftOutOn(m *model.Model, refused []ddl.Refused) map[*model.Element][]ddl.Refused {
+	index := m.Index()
+	out := map[*model.Element][]ddl.Refused{}
+	isTable := func(e *model.Element) bool { return e.Type == "SqlTable" || e.Type == "SqlView" }
+	for _, r := range refused {
+		if r.Element == nil {
+			continue
+		}
+		p, err := model.SplitName(r.Element.Name)
+		if err != nil || len(p) < 2 {
+			continue
+		}
+		if r.Element.Type == "SqlDmlTrigger" {
+			// It does not say on what it is, but that has the same schema.
+			for _, e := range m.Elements {
+				if q, err := model.SplitName(e.Name); isTable(e) && err == nil && q[0] == p[0] {
+					out[e] = append(out[e], r)
+				}
+			}
+			continue
+		}
+		for _, e := range index.Named(model.JoinName(p[:2]...)) {
+			// A signature has the name of what it is on.
+			if isTable(e) || len(p) == 2 && r.Element.Type == "SqlSignature" {
+				out[e] = append(out[e], r)
+			}
+		}
+	}
+	return out
+}

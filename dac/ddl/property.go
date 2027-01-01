@@ -30,19 +30,25 @@ var (
 // that waits for the rows.
 func (b *builder) extendedProperty(p model.ExtendedProperty) {
 	b.afterRows = true
+	if name, levels, ok := b.property(p); ok {
+		b.add("EXEC sys.sp_addextendedproperty @name = "+name+", @value = "+b.expression(p.Value)+levels+";", p.Value)
+	}
+}
+
+// property is the name of an extended property, quoted, and the parameters that say what it is on.
+func (b *builder) property(p model.ExtendedProperty) (name, levels string, ok bool) {
 	// [SqlTableBase].[dbo].[Customer].[MS_Description]: only the name tells a schema from
 	// a user of the same name.
 	parts, err := model.SplitName(p.Name)
 	if err != nil || len(parts) < 2 {
 		b.invalid("the name %q of an extended property", p.Name)
-		return
+		return "", "", false
 	}
-	sql := "EXEC sys.sp_addextendedproperty @name = " + tsql.QuoteLiteral(parts[len(parts)-1]) + ", @value = " + b.expression(p.Value)
 	for i, l := range b.levels(parts[0], p.Host) {
 		n := string(rune('0' + i))
-		sql += ", @level" + n + "type = N'" + l.kind + "', @level" + n + "name = " + tsql.QuoteLiteral(l.name)
+		levels += ", @level" + n + "type = N'" + l.kind + "', @level" + n + "name = " + tsql.QuoteLiteral(l.name)
 	}
-	b.add(sql+";", p.Value)
+	return tsql.QuoteLiteral(parts[len(parts)-1]), levels, true
 }
 
 type level struct{ kind, name string }

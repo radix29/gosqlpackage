@@ -22,4 +22,7 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
   database grants these, and the catalog does not have what was taken away.
 - **Export refuses a table with a column that the login sees masked**, where Microsoft's only warns and exports the masks. The server masks what we convert a
   column to, which gives no value of its type, and a package of masks is a loss. The login needs `UNMASK`.
+- **Compare sees some things that Microsoft's Script does not** (`deviations` in `dac/compare/cases_test.go`): a literal that changed its case only, that a
+  constraint is not trusted, the SID of a login and a login that is gone. That "no compression" is written out and made-up names of disabled constraints are no difference.
+- **Compare does not see that only the order of an ordered columnstore index changed**: Microsoft's packages do not have it, so each would differ from its own database.
 - **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.

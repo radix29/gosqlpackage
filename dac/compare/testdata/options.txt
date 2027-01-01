@@ -1,0 +1,419 @@
+SqlApplicationRole 17/server 0 refused
+SqlApplicationRole.Password unnoticed
+SqlBrokerPriority 17/server 0 noticed
+SqlBrokerPriority.PriorityLevel 17/server 0 noticed
+SqlCheckConstraint 17/memory 0 noticed
+SqlCheckConstraint.CheckExpressionScript 17/heads 0 noticed
+SqlCheckConstraint.IsDisabled 17/memory 0 noticed IgnoreWithNocheckOnCheckConstraints
+SqlCheckConstraint.IsNotForReplication 17/schema 0 noticed IgnoreNotForReplication
+SqlColumnSet 17/types 0 noticed
+SqlColumnStoreIndex 17/attributes 0 noticed
+SqlColumnStoreIndex.CompressionDelay 17/schema 0 noticed
+SqlColumnStoreIndex.FilterPredicate 17/attributes 0 noticed
+SqlColumnStoreIndex.IsClustered 17/attributes 0 noticed
+SqlColumnStoreIndex.IsDisabled 17/options 0 noticed
+SqlComputedColumn 17/heads 0 noticed
+SqlComputedColumn.ExpressionScript 17/heads 0 noticed
+SqlComputedColumn.IsPersisted 17/memory 0 noticed
+SqlComputedColumn.IsPersistedNullable 17/types 0 noticed
+SqlContract 17/server 0 refused
+SqlContractMessageSpecifier 17/server 0 noticed
+SqlContractMessageSpecifier.SentBy 17/server 0 noticed
+SqlDataCompressionOption 17/attributes 0 noticed IgnoreIndexOptions
+SqlDataCompressionOption.CompressionLevel 17/attributes 0 noticed IgnoreIndexOptions
+SqlDataCompressionOption.PartitionNumber 17/attributes 0 noticed IgnoreIndexOptions
+SqlDatabaseDdlTrigger 17/heads 0 noticed
+SqlDatabaseDdlTrigger.BodyScript 17/heads 0 noticed
+SqlDatabaseDdlTrigger.IsAnsiNullsOn 17/heads 0 noticed IgnoreAnsiNulls
+SqlDatabaseDdlTrigger.IsCaller 17/options 0 noticed
+SqlDatabaseDdlTrigger.IsDisabled 17/heads 0 noticed IgnoreDdlTriggerState
+SqlDatabaseDdlTrigger.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlDatabaseDdlTrigger.IsSelf 17/options 0 noticed
+SqlDatabaseDdlTrigger.SqlTriggerType 17/heads 0 noticed
+SqlDatabaseOptions 17/attributes 0 refused
+SqlDatabaseOptions.ChangeTrackingRetentionPeriod 17/schema 0 noticed
+SqlDatabaseOptions.Collation unnoticed
+SqlDatabaseOptions.CompatibilityMode 17/options 0 noticed
+SqlDatabaseOptions.Containment projects/principals 0 noticed
+SqlDatabaseOptions.DefaultFullTextLanguage unnoticed
+SqlDatabaseOptions.DefaultLanguage unnoticed
+SqlDatabaseOptions.DelayedDurabilityMode 17/options 0 noticed
+SqlDatabaseOptions.IsAcceleratedDatabaseRecoveryOn 17/attributes 0 noticed
+SqlDatabaseOptions.IsAllowSnapshotIsolation 17/schema 0 noticed
+SqlDatabaseOptions.IsAnsiNullDefaultOn 17/options 0 noticed
+SqlDatabaseOptions.IsAnsiNullsOn 17/options 0 noticed
+SqlDatabaseOptions.IsAnsiPaddingOn 17/attributes 0 noticed
+SqlDatabaseOptions.IsAnsiWarningsOn 17/options 0 noticed
+SqlDatabaseOptions.IsArithAbortOn 17/options 0 noticed
+SqlDatabaseOptions.IsAutoCloseOn 17/options 0 noticed
+SqlDatabaseOptions.IsAutoCreateStatisticsIncrementalOn 17/attributes 0 noticed
+SqlDatabaseOptions.IsAutoCreateStatisticsOn 17/options 0 noticed
+SqlDatabaseOptions.IsAutoShrinkOn 17/options 0 noticed
+SqlDatabaseOptions.IsAutoUpdateStatisticsAsyncOn 17/options 0 noticed
+SqlDatabaseOptions.IsAutoUpdateStatisticsOn 17/options 0 noticed
+SqlDatabaseOptions.IsBrokerPriorityHonored 17/options 0 noticed
+SqlDatabaseOptions.IsChangeTrackingAutoCleanupOn 17/schema 0 noticed
+SqlDatabaseOptions.IsChangeTrackingOn 17/schema 0 noticed
+SqlDatabaseOptions.IsConcatNullYieldsNullOn 17/options 0 noticed
+SqlDatabaseOptions.IsCursorCloseOnCommitOn 17/options 0 noticed
+SqlDatabaseOptions.IsCursorDefaultScopeGlobal 17/attributes 0 noticed
+SqlDatabaseOptions.IsDBChainingOn 17/options 0 noticed
+SqlDatabaseOptions.IsDateCorrelationOptimizationOn 17/options 0 noticed
+SqlDatabaseOptions.IsFullTextEnabled 17/attributes 0 noticed
+SqlDatabaseOptions.IsMemoryOptimizedElevatedToSnapshot 17/options 0 noticed
+SqlDatabaseOptions.IsNumericRoundAbortOn 17/options 0 noticed
+SqlDatabaseOptions.IsOptimizedLockingOn 17/attributes 0 noticed
+SqlDatabaseOptions.IsQuotedIdentifierOn 17/attributes 0 noticed
+SqlDatabaseOptions.IsReadCommittedSnapshot 17/schema 0 noticed
+SqlDatabaseOptions.IsRecursiveTriggersOn 17/schema 0 noticed
+SqlDatabaseOptions.IsTornPageProtectionOn unnoticed
+SqlDatabaseOptions.IsTrustworthyOn 17/options 0 noticed
+SqlDatabaseOptions.LegacyCardinalityEstimation 17/schema 0 noticed
+SqlDatabaseOptions.LegacyCardinalityEstimationForSecondary 17/options 0 noticed
+SqlDatabaseOptions.MaxDop 17/schema 0 noticed
+SqlDatabaseOptions.MaxDopForSecondary 17/options 0 noticed
+SqlDatabaseOptions.PageVerifyMode 17/options 0 noticed
+SqlDatabaseOptions.ParameterSniffing 17/schema 0 noticed
+SqlDatabaseOptions.ParameterSniffingForSecondary 17/options 0 noticed
+SqlDatabaseOptions.ParameterizationOption 17/options 0 noticed
+SqlDatabaseOptions.QueryOptimizerHotfixes 17/options 0 noticed
+SqlDatabaseOptions.QueryOptimizerHotfixesForSecondary 17/options 0 noticed
+SqlDatabaseOptions.QueryStoreCaptureMode 17/attributes 0 noticed
+SqlDatabaseOptions.QueryStoreDesiredState 17/options 0 noticed
+SqlDatabaseOptions.QueryStoreFlushInterval 17/options 0 noticed
+SqlDatabaseOptions.QueryStoreIntervalLength 17/options 0 noticed
+SqlDatabaseOptions.QueryStoreMaxPlansPerQuery 17/options 0 noticed
+SqlDatabaseOptions.QueryStoreMaxStorageSize 17/attributes 0 noticed
+SqlDatabaseOptions.QueryStoreStaleQueryThreshold 17/options 0 noticed
+SqlDatabaseOptions.RecoveryMode 17/options 0 noticed
+SqlDatabaseOptions.ServiceBrokerOption 17/attributes 0 noticed
+SqlDatabaseOptions.TargetRecoveryTimePeriod 17/attributes 0 noticed
+SqlDatabaseOptions.TemporalHistoryRetentionEnabled 17/options 0 noticed
+SqlDefault 17/server 0 noticed
+SqlDefault.ExpressionScript 17/server 0 noticed
+SqlDefaultConstraint 17/attributes 0 noticed
+SqlDefaultConstraint.DefaultExpressionScript 17/attributes 0 noticed
+SqlDmlTrigger 17/heads 0 noticed
+SqlDmlTrigger.BodyScript 17/heads 0 noticed
+SqlDmlTrigger.DeleteOrderRestriction 17/options 0 refused
+SqlDmlTrigger.InsertOrderRestriction 17/memory 0 refused
+SqlDmlTrigger.IsAnsiNullsOn 17/heads 0 noticed IgnoreAnsiNulls
+SqlDmlTrigger.IsCaller 17/heads 0 noticed
+SqlDmlTrigger.IsDeleteTrigger 17/heads 0 noticed
+SqlDmlTrigger.IsDisabled 17/memory 0 noticed IgnoreDmlTriggerState
+SqlDmlTrigger.IsInsertTrigger 17/heads 0 noticed
+SqlDmlTrigger.IsNativeCompiled 17/memory 0 noticed
+SqlDmlTrigger.IsNotForReplication 17/heads 0 noticed IgnoreNotForReplication
+SqlDmlTrigger.IsOwner 17/options 0 noticed
+SqlDmlTrigger.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlDmlTrigger.IsSchemaBound 17/memory 0 noticed
+SqlDmlTrigger.IsSelf 17/options 0 noticed
+SqlDmlTrigger.IsUpdateTrigger 17/heads 0 noticed
+SqlDmlTrigger.SqlTriggerType 17/heads 0 noticed
+SqlDmlTrigger.UpdateOrderRestriction 17/options 0 refused
+SqlDynamicColumnSource 17/memory 0 refused
+SqlEdgeConstraint 17/options 0 noticed
+SqlEdgeConstraint.IsDisabled 17/options 0 noticed
+SqlEdgeConstraint.OnDeleteAction 17/schema 0 noticed
+SqlEdgeConstraintClause 17/options 0 refused
+SqlExtendedProperty 17/names 0 noticed IgnoreExtendedProperties
+SqlExtendedProperty.Value 17/names 0 noticed IgnoreExtendedProperties
+SqlFilegroup 17/attributes 1 refused
+SqlFilegroup.ContainsMemoryOptimizedData unnoticed
+SqlFilegroup.IsReadOnly unnoticed
+SqlFilegroupSpecifier 17/attributes 0 noticed IgnorePartitionSchemes
+SqlForeignKeyConstraint 17/memory 0 noticed
+SqlForeignKeyConstraint.IsDisabled 17/schema 0 noticed IgnoreWithNocheckOnForeignKeys
+SqlForeignKeyConstraint.IsNotForReplication 17/schema 0 noticed IgnoreNotForReplication
+SqlForeignKeyConstraint.OnDeleteAction 17/options 0 noticed
+SqlForeignKeyConstraint.OnUpdateAction 17/schema 0 noticed
+SqlFullTextCatalog 17/fulltext 0 noticed
+SqlFullTextCatalog.IsAccentSensitive 17/fulltext 0 noticed
+SqlFullTextCatalog.IsDefault 17/fulltext 0 noticed
+SqlFullTextIndex 17/fulltext 0 noticed
+SqlFullTextIndex.ChangeTrackingOption 17/fulltext 0 noticed
+SqlFullTextIndex.DoUseSystemStopList 17/fulltext 0 noticed
+SqlFullTextIndex.IsDisabled 17/fulltext 0 noticed
+SqlFullTextIndex.IsStopListOff 17/fulltext 0 noticed
+SqlFullTextIndexColumnSpecifier 17/fulltext 0 noticed
+SqlFullTextIndexColumnSpecifier.IsPartOfStatisticalSemanticAnalysis 17/search 0 noticed
+SqlFullTextIndexColumnSpecifier.LanguageId 17/fulltext 0 noticed
+SqlFullTextStopList 17/fulltext 0 noticed
+SqlGenericDatabaseScopedConfigurationOptions 17/attributes 0 refused
+SqlGenericDatabaseScopedConfigurationOptions.GenericSecondaryValue unnoticed
+SqlGenericDatabaseScopedConfigurationOptions.GenericValue unnoticed
+SqlGenericDatabaseScopedConfigurationOptions.GenericValueType unnoticed
+SqlIndex 17/attributes 0 noticed
+SqlIndex.BucketCount 17/memory 0 refused
+SqlIndex.DoAllowPageLocks 17/schema 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlIndex.DoAllowRowLocks 17/schema 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlIndex.DoIgnoreDuplicateKey 17/schema 0 noticed IgnoreIndexOptions
+SqlIndex.DoIncrementalStatistics 17/attributes 0 noticed IgnoreIndexOptions
+SqlIndex.DoOptimizeForSequentialKey 17/schema 0 noticed
+SqlIndex.DoRecomputeStatistics 17/attributes 0 noticed IgnoreIndexOptions
+SqlIndex.FillFactor 17/attributes 0 noticed IgnoreFillFactor IgnoreIndexOptions
+SqlIndex.FilterPredicate 17/schema 0 noticed
+SqlIndex.IsClustered 17/attributes 0 noticed
+SqlIndex.IsDisabled 17/schema 0 noticed
+SqlIndex.IsHash 17/memory 0 noticed
+SqlIndex.IsPadded 17/options 0 noticed IgnoreIndexOptions IgnoreIndexPadding
+SqlIndex.IsUnique 17/attributes 0 noticed
+SqlIndexedColumnSpecification 17/attributes 0 noticed
+SqlIndexedColumnSpecification.IsAscending 17/heads 0 noticed
+SqlInlineTableValuedFunction 17/fulltext 0 noticed
+SqlInlineTableValuedFunction.IsAnsiNullsOn 17/fulltext 0 noticed IgnoreAnsiNulls
+SqlInlineTableValuedFunction.IsNativeCompiled 17/memory 0 noticed
+SqlInlineTableValuedFunction.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlInlineTableValuedFunction.IsSchemaBound 17/heads 0 noticed
+SqlLogin 17/options 0 refused
+SqlLogin.DefaultDatabase unnoticed
+SqlLogin.DefaultLanguage unnoticed
+SqlLogin.IsCheckExpirationOn unnoticed
+SqlLogin.IsCheckPolicyOn unnoticed
+SqlLogin.IsDisabled unnoticed
+SqlLogin.IsMappedToWindowsLogin unnoticed
+SqlLogin.IsPasswordMustChange unnoticed
+SqlLogin.Password unnoticed
+SqlLogin.Sid unnoticed
+SqlMessageType 17/server 0 refused
+SqlMessageType.ValidationMethod 17/server 0 noticed
+SqlMultiStatementTableValuedFunction 17/heads 0 noticed
+SqlMultiStatementTableValuedFunction.IsAnsiNullsOn 17/heads 0 noticed IgnoreAnsiNulls
+SqlMultiStatementTableValuedFunction.IsCaller 17/heads 0 noticed
+SqlMultiStatementTableValuedFunction.IsOwner 17/options 0 noticed
+SqlMultiStatementTableValuedFunction.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlMultiStatementTableValuedFunction.IsSchemaBound 17/heads 0 noticed
+SqlMultiStatementTableValuedFunction.IsSelf 17/options 0 noticed
+SqlMultiStatementTableValuedFunction.ReturnTableVariable 17/heads 0 noticed
+SqlPartitionFunction 17/attributes 0 refused
+SqlPartitionFunction.Range 17/schema 0 noticed IgnorePartitionSchemes
+SqlPartitionScheme 17/attributes 0 refused
+SqlPartitionValue 17/attributes 0 noticed IgnorePartitionSchemes
+SqlPartitionValue.ExpressionScript 17/attributes 0 noticed IgnorePartitionSchemes
+SqlPermissionStatement 17/attributes 0 noticed IgnorePermissions
+SqlPermissionStatement.IsWithGrantOption 17/fulltext 0 noticed IgnorePermissions
+SqlPermissionStatement.Permission 17/attributes 0 noticed IgnorePermissions
+SqlPermissionStatement.PermissionAction 17/fulltext 0 noticed IgnorePermissions
+SqlPrimaryKeyConstraint 17/attributes 0 noticed
+SqlPrimaryKeyConstraint.BucketCount 17/memory 0 noticed
+SqlPrimaryKeyConstraint.DoAllowPageLocks unnoticed
+SqlPrimaryKeyConstraint.DoAllowRowLocks 17/options 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlPrimaryKeyConstraint.DoIgnoreDuplicateKey 17/options 0 noticed IgnoreIndexOptions
+SqlPrimaryKeyConstraint.DoIncrementalStatistics 17/attributes 0 noticed
+SqlPrimaryKeyConstraint.DoOptimizeForSequentialKey 17/options 0 noticed
+SqlPrimaryKeyConstraint.DoRecomputeStatistics 17/options 0 noticed IgnoreIndexOptions
+SqlPrimaryKeyConstraint.FillFactor 17/schema 0 noticed IgnoreFillFactor IgnoreIndexOptions
+SqlPrimaryKeyConstraint.IsClustered 17/heads 0 noticed
+SqlPrimaryKeyConstraint.IsHash 17/memory 0 noticed
+SqlPrimaryKeyConstraint.IsPadded 17/schema 0 noticed IgnoreIndexOptions IgnoreIndexPadding
+SqlProcedure 17/attributes 0 noticed
+SqlProcedure.BodyScript 17/attributes 0 noticed
+SqlProcedure.IsAnsiNullsOn 17/attributes 0 noticed IgnoreAnsiNulls
+SqlProcedure.IsCaller 17/heads 0 noticed
+SqlProcedure.IsForReplication 17/heads 0 noticed
+SqlProcedure.IsNativeCompiled 17/memory 0 noticed
+SqlProcedure.IsOwner 17/memory 0 noticed
+SqlProcedure.IsQuotedIdentifierOn 17/schema 0 noticed IgnoreQuotedIdentifiers
+SqlProcedure.IsRecompiled 17/heads 0 noticed
+SqlProcedure.IsSchemaBound 17/memory 0 noticed
+SqlProcedure.IsSelf 17/heads 0 noticed
+SqlPromotedNodePathForSqlType 17/server 0 refused
+SqlPromotedNodePathForSqlType.NodePath 17/server 0 noticed
+SqlPromotedNodePathForXQueryType 17/server 0 noticed
+SqlPromotedNodePathForXQueryType.IsSingleton 17/server 0 noticed
+SqlPromotedNodePathForXQueryType.NodePath 17/server 0 noticed
+SqlPromotedNodePathForXQueryType.Type 17/server 0 noticed
+SqlQueue 17/options 0 noticed
+SqlQueue.IsActivationOn 17/server 0 noticed
+SqlQueue.IsOwner 17/server 0 noticed
+SqlQueue.IsPoisonMessageHandlingEnabled 17/server 0 noticed
+SqlQueue.IsRetentionOn 17/server 0 noticed
+SqlQueue.IsStatusOn 17/server 0 noticed
+SqlQueue.MaxQueueReaders 17/server 0 refused
+SqlRemoteServiceBinding 17/server 0 noticed
+SqlRemoteServiceBinding.IsAnonymousOn 17/server 0 noticed
+SqlRemoteServiceBinding.Service 17/server 0 noticed
+SqlRole 17/fulltext 0 refused
+SqlRoleMembership 17/schema 0 noticed IgnoreRoleMembership
+SqlRule 17/server 0 noticed
+SqlRule.ExpressionScript 17/server 0 noticed
+SqlScalarFunction 17/attributes 0 noticed
+SqlScalarFunction.DoReturnNullForNullInput 17/heads 0 noticed
+SqlScalarFunction.IsAnsiNullsOn 17/attributes 0 noticed IgnoreAnsiNulls
+SqlScalarFunction.IsCaller 17/options 0 noticed
+SqlScalarFunction.IsInline unnoticed
+SqlScalarFunction.IsNativeCompiled 17/memory 0 noticed
+SqlScalarFunction.IsOwner 17/options 0 noticed
+SqlScalarFunction.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlScalarFunction.IsSchemaBound 17/heads 0 noticed
+SqlScalarFunction.IsSelf 17/options 0 noticed
+SqlSchema 17/heads 0 refused
+SqlScriptFunctionImplementation 17/attributes 0 noticed
+SqlScriptFunctionImplementation.BodyScript 17/attributes 0 noticed
+SqlSearchProperty 17/search 0 noticed
+SqlSearchProperty.Description 17/search 0 noticed
+SqlSearchProperty.Identifier 17/search 0 noticed
+SqlSearchProperty.PropertySetGuid 17/search 0 noticed
+SqlSearchPropertyList 17/search 0 noticed
+SqlSecurityPolicy 17/memory 0 noticed
+SqlSecurityPolicy.Enabled 17/schema 0 noticed
+SqlSecurityPolicy.IsSchemaBound 17/options 0 noticed
+SqlSecurityPolicy.NotForReplication 17/options 0 noticed
+SqlSecurityPredicate 17/memory 0 noticed
+SqlSecurityPredicate.BodyScript 17/memory 0 noticed
+SqlSecurityPredicate.Operation 17/options 0 noticed
+SqlSecurityPredicate.PredicateType 17/options 0 noticed
+SqlSelectiveXmlIndex 17/server 0 noticed
+SqlSelectiveXmlIndex.IsPrimary 17/server 0 noticed
+SqlSequence 17/options 0 noticed
+SqlSequence.CacheSize 17/schema 0 noticed
+SqlSequence.HasNoMaxValue 17/options 0 noticed
+SqlSequence.HasNoMinValue 17/options 0 noticed
+SqlSequence.Increment 17/options 0 noticed
+SqlSequence.IsCached 17/schema 0 noticed
+SqlSequence.IsCycling 17/schema 0 noticed
+SqlSequence.MaxValue 17/options 0 noticed
+SqlSequence.MinValue 17/options 0 noticed
+SqlSequence.StartValue 17/options 0 noticed
+SqlService 17/server 0 noticed
+SqlSimpleColumn 17/attributes 0 noticed
+SqlSimpleColumn.Collation 17/heads 0 noticed IgnoreColumnCollation
+SqlSimpleColumn.GeneratedAlwaysType 17/attributes 0 refused
+SqlSimpleColumn.GraphType 17/options 0 noticed
+SqlSimpleColumn.IdentityIncrement 17/heads 0 noticed IgnoreIncrement
+SqlSimpleColumn.IdentityIsNotForReplication 17/schema 0 noticed IgnoreNotForReplication
+SqlSimpleColumn.IdentitySeed 17/heads 0 noticed IgnoreIdentitySeed
+SqlSimpleColumn.IsHidden 17/memory 0 noticed
+SqlSimpleColumn.IsIdentity 17/heads 0 noticed
+SqlSimpleColumn.IsNullable 17/attributes 0 noticed
+SqlSimpleColumn.IsRowGuidColumn 17/heads 0 noticed
+SqlSimpleColumn.IsSparse 17/types 0 noticed
+SqlSimpleColumn.MaskingFunction 17/schema 0 noticed
+SqlSimpleColumn.SensitivityInformationType 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityInformationTypeId 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityLabel 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityLabelId 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityRank 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSpatialIndex 17/options 0 noticed
+SqlSpatialIndex.CellsPerObject 17/schema 0 noticed
+SqlSpatialIndex.GridDensityLevel1 17/options 0 noticed
+SqlSpatialIndex.GridDensityLevel2 17/options 0 noticed
+SqlSpatialIndex.GridDensityLevel3 17/options 0 noticed
+SqlSpatialIndex.GridDensityLevel4 17/options 0 noticed
+SqlSpatialIndex.Tessellation unnoticed
+SqlSpatialIndex.XMax 17/options 0 noticed
+SqlSpatialIndex.XMin 17/options 0 noticed
+SqlSpatialIndex.YMax 17/options 0 noticed
+SqlSpatialIndex.YMin 17/options 0 noticed
+SqlStatistic 17/attributes 0 noticed
+SqlStatistic.AutoDrop 17/attributes 0 noticed
+SqlStatistic.FilterPredicate 17/schema 0 noticed
+SqlStatistic.Incremental 17/attributes 0 noticed
+SqlStatistic.NoRecompute 17/attributes 0 noticed
+SqlSubroutineParameter 17/attributes 0 noticed
+SqlSubroutineParameter.DefaultExpressionScript 17/heads 0 noticed
+SqlSubroutineParameter.IsNullable 17/memory 0 noticed
+SqlSubroutineParameter.IsOutput 17/heads 0 noticed
+SqlSubroutineParameter.IsReadOnly 17/heads 0 noticed
+SqlSubroutineParameter.IsVarying 17/heads 0 noticed
+SqlSynonym 17/schema 0 noticed
+SqlSynonym.ForObjectScript 17/fulltext 0 noticed
+SqlTable 17/attributes 0 noticed
+SqlTable.Durability 17/memory 0 noticed
+SqlTable.IsAnsiNullsOn 17/attributes 0 noticed IgnoreAnsiNulls
+SqlTable.IsChangeTrackingOn 17/schema 0 noticed
+SqlTable.IsEdge 17/options 0 noticed
+SqlTable.IsLargeValueTypesOutOfRow 17/attributes 0 noticed IgnoreTableOptions
+SqlTable.IsMemoryOptimized 17/memory 0 noticed
+SqlTable.IsNode 17/options 0 noticed
+SqlTable.IsTableLockOnBulkLoad 17/attributes 0 noticed IgnoreTableOptions
+SqlTable.IsTrackColumnsUpdatedOn 17/schema 0 noticed
+SqlTable.LockEscalation 17/schema 0 noticed
+SqlTable.RetentionUnit 17/attributes 0 noticed
+SqlTable.RetentionValue 17/schema 0 noticed
+SqlTable.TextInRowSize 17/attributes 0 noticed IgnoreTableOptions
+SqlTableType 17/memory 0 noticed
+SqlTableType.IsMemoryOptimized 17/memory 0 noticed
+SqlTableTypeCheckConstraint 17/memory 0 noticed
+SqlTableTypeCheckConstraint.CheckExpressionScript 17/memory 0 noticed
+SqlTableTypeComputedColumn 17/options 0 noticed
+SqlTableTypeComputedColumn.ExpressionScript 17/options 0 noticed
+SqlTableTypeComputedColumn.IsPersisted 17/options 0 noticed
+SqlTableTypeComputedColumn.IsPersistedNullable 17/options 0 noticed
+SqlTableTypeDefaultConstraint 17/memory 0 noticed
+SqlTableTypeDefaultConstraint.DefaultExpressionScript 17/memory 0 noticed
+SqlTableTypeIndex 17/memory 0 refused
+SqlTableTypeIndex.BucketCount 17/memory 0 noticed
+SqlTableTypeIndex.IsHash 17/memory 0 noticed
+SqlTableTypeIndex.IsUnique 17/memory 0 noticed
+SqlTableTypeIndexedColumnSpecification 17/memory 0 noticed
+SqlTableTypeIndexedColumnSpecification.IsAscending 17/memory 0 noticed
+SqlTableTypePrimaryKeyConstraint 17/memory 0 noticed
+SqlTableTypePrimaryKeyConstraint.BucketCount 17/memory 0 noticed
+SqlTableTypePrimaryKeyConstraint.DoIgnoreDuplicateKey 17/options 0 noticed
+SqlTableTypePrimaryKeyConstraint.IsClustered 17/options 0 noticed
+SqlTableTypePrimaryKeyConstraint.IsHash 17/memory 0 noticed
+SqlTableTypeSimpleColumn 17/heads 0 noticed
+SqlTableTypeSimpleColumn.Collation 17/schema 0 noticed
+SqlTableTypeSimpleColumn.IdentityIncrement 17/options 0 noticed
+SqlTableTypeSimpleColumn.IdentitySeed 17/options 0 noticed
+SqlTableTypeSimpleColumn.IsIdentity 17/memory 0 noticed
+SqlTableTypeSimpleColumn.IsNullable 17/memory 0 noticed
+SqlTableTypeSimpleColumn.IsRowGuidColumn 17/options 0 noticed
+SqlTableTypeUniqueConstraint 17/memory 0 noticed
+SqlTableTypeUniqueConstraint.BucketCount 17/memory 0 noticed
+SqlTableTypeUniqueConstraint.DoIgnoreDuplicateKey 17/options 0 noticed
+SqlTableTypeUniqueConstraint.IsClustered 17/schema 0 noticed
+SqlTableTypeUniqueConstraint.IsHash 17/memory 0 noticed
+SqlTriggerEventTypeSpecifier 17/heads 0 noticed
+SqlTriggerEventTypeSpecifier.EventType 17/heads 0 noticed
+SqlTriggerEventTypeSpecifier.Order 17/options 0 noticed IgnoreDdlTriggerOrder
+SqlTypeSpecifier 17/heads 0 noticed
+SqlTypeSpecifier.IsMax 17/attributes 0 noticed
+SqlTypeSpecifier.Length 17/fulltext 0 noticed
+SqlTypeSpecifier.Precision 17/heads 0 noticed
+SqlTypeSpecifier.Scale 17/attributes 0 noticed
+SqlUniqueConstraint 17/attributes 0 noticed
+SqlUniqueConstraint.BucketCount 17/memory 0 noticed
+SqlUniqueConstraint.DoAllowPageLocks 17/options 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlUniqueConstraint.DoAllowRowLocks 17/options 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlUniqueConstraint.DoIgnoreDuplicateKey 17/schema 0 noticed IgnoreIndexOptions
+SqlUniqueConstraint.DoOptimizeForSequentialKey 17/options 0 noticed
+SqlUniqueConstraint.DoRecomputeStatistics 17/options 0 noticed IgnoreIndexOptions
+SqlUniqueConstraint.FillFactor 17/options 0 noticed IgnoreFillFactor IgnoreIndexOptions
+SqlUniqueConstraint.IsClustered 17/heads 0 noticed
+SqlUniqueConstraint.IsHash 17/memory 0 noticed
+SqlUniqueConstraint.IsPadded 17/options 0 noticed IgnoreIndexOptions IgnoreIndexPadding
+SqlUser projects/principals 0 noticed
+SqlUser.AuthenticationType 17/options 0 noticed IgnoreUserSettingsObjects
+SqlUser.DefaultLanguage projects/principals 0 noticed IgnoreUserSettingsObjects
+SqlUser.IsWithoutLogin 17/fulltext 0 noticed IgnoreUserSettingsObjects
+SqlUser.LoginIdentifierScript unnoticed
+SqlUser.Password unnoticed
+SqlUserDefinedDataType 17/heads 0 refused
+SqlUserDefinedDataType.IsMax 17/types 0 noticed
+SqlUserDefinedDataType.IsNullable 17/schema 0 noticed
+SqlUserDefinedDataType.Length 17/heads 0 noticed
+SqlUserDefinedDataType.Precision 17/types 0 noticed
+SqlUserDefinedDataType.Scale 17/types 0 noticed
+SqlVectorTypeSpecifier 17/attributes 0 noticed
+SqlVectorTypeSpecifier.BaseType 17/attributes 0 noticed
+SqlVectorTypeSpecifier.Dimension 17/attributes 0 noticed
+SqlView 17/attributes 0 noticed
+SqlView.IsAnsiNullsOn 17/attributes 0 noticed IgnoreAnsiNulls
+SqlView.IsColumnExplicitlyDefined 17/heads 0 noticed
+SqlView.IsMetadataReported 17/heads 0 noticed
+SqlView.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
+SqlView.IsSchemaBound 17/fulltext 0 noticed
+SqlView.IsWithCheckOption 17/heads 0 noticed
+SqlView.QueryScript 17/attributes 0 noticed
+SqlXmlCompressionOption 17/attributes 0 noticed IgnoreIndexOptions
+SqlXmlCompressionOption.IsCompressed 17/attributes 0 noticed IgnoreIndexOptions
+SqlXmlCompressionOption.PartitionNumber 17/attributes 0 noticed IgnoreIndexOptions
+SqlXmlIndex 17/attributes 0 noticed
+SqlXmlIndex.IsPrimary 17/attributes 0 noticed
+SqlXmlIndex.PrimaryXmlIndexUsage 17/attributes 0 noticed
+SqlXmlSchemaCollection 17/heads 0 refused
+SqlXmlSchemaCollection.SchemaExpression 17/heads 0 noticed
+SqlXmlTypeSpecifier 17/heads 0 noticed
+SqlXmlTypeSpecifier.XmlStyle 17/schema 0 noticed

@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5. Next: W26. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 (`dac/compare`) the same day. Next: W27. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -181,7 +181,7 @@ func (p *Plan) Run(ctx context.Context, progress func(Progress)) error
 func Compare(ctx context.Context, source, target *model.Model, o Options) (*Diff, error)
 type Diff struct { Changes []Change }
 type Change struct {
-	Kind           ChangeKind       // Create, Drop, Alter, Rename
+	Kind           ChangeKind       // Create, Drop, Alter; Rename later
 	Source, Target *model.Element   // nil on the missing side
 	Properties     []PropertyChange // which property, both values
 	Uncertain      string           // why the two may in fact be equal
@@ -489,7 +489,11 @@ TUI dialogs and are gone; the numbers are not reused.)
 
 ### Phase 6: Compare
 
-- **W26 (M)** Matching, property comparison, option table, tokens of modules.
+- **W26 (M)** Done. `dac/compare`: matching (`match.go`), property comparison (`element.go`), option table (`options.go`), tokens of
+  modules (`module.Same`). Any element is compared, by the defaults of the views of `dac/model`. Which option hides what was asked of
+  sqlpackage, for each property and type of element of the corpus taken out of a package and for 140 pairs of small models
+  (`dac/compare/testdata`); the offline tests compare with that, and name where we differ on purpose. `TestLiveExtract` finds our packages
+  equal to Microsoft's. `Options.Normalize` comes with W27, and a rename as a change with the rename log (W35).
 - **W27 (M)** Server normaliser, with user functions and alias types.
 - **W28 (S)** `/Action:Compare`, text and JSON.
 

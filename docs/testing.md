@@ -42,6 +42,9 @@ Commands: `CLAUDE.md` § Build & verify.
   back, 4 to 10 minutes each.
 - A change to what is done for memory-optimized tables runs the `TestLiveMemory` tests of `./dac`, on every version.
 - A change to `dac/export.go` or to `contents` runs the `TestLiveExport`, `TestLiveTableData` and `TestLiveMasked` tests of `./dac`, on every version.
+- A change to `dac/compare` needs no server: `go test ./dac/compare` compares with what sqlpackage answered. A new case goes into `cases`, and
+  `go test -tags livedb ./dac/compare -run 'TestLiveCases/all/<name>' -update-options` asks it. A new sqlpackage, or a change to the corpus, runs
+  `go test -tags livedb ./dac/compare -run TestLive -timeout 60m`.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

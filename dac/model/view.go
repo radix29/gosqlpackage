@@ -126,6 +126,31 @@ func View[T any](e *Element) (T, error) {
 	return v, nil
 }
 
+// DefaultValue is the value of a property that an element of a type leaves out. It is false for a
+// property that is not known here, and for one whose absence says something of its own.
+func DefaultValue(elementType, property string) (string, bool) {
+	t := elementViews[elementType]
+	if t == nil {
+		return "", false
+	}
+	i, ok := viewTypes[t].byName[property]
+	if !ok || viewTypes[t].fields[i].relation {
+		return "", false
+	}
+	f := viewTypes[t].fields[i]
+	switch k := t.Field(f.index).Type.Kind(); {
+	case f.def != "":
+		return f.def, true
+	case f.required || k == reflect.Pointer:
+		return "", false
+	case k == reflect.Bool:
+		return "False", true
+	case k == reflect.Int:
+		return "0", true
+	}
+	return "", true
+}
+
 func (e *Element) label() string {
 	if e.Name == "" {
 		return e.Type
@@ -258,6 +283,12 @@ func setEntry(dst reflect.Value, n Entry, deep bool) []error {
 		out = append(out, fmt.Errorf("%s: %w", n.Element.label(), err))
 	}
 	return out
+}
+
+// KnownAnnotation reports whether annotations of a type are known here.
+func KnownAnnotation(typ string) bool {
+	_, ok := annotationProperties[typ]
+	return ok
 }
 
 func checkAnnotations(as []*Annotation) (problems []error) {

@@ -702,6 +702,23 @@ on 2016 and 2025**. [O] It needs a connection, and an
 expression calling a user function fails (Msg 4121, 2016 and 2025). [O] Alias
 types need replacing by their base type. [I]
 
+### What counts as a difference
+
+Asked of `Script` with two packages, every `Ignore…` off and then one on at a time; the answers are in `dac/compare/testdata`. [O]
+
+- **With none of `IgnoreWhitespace`, `IgnoreComments`, `IgnoreKeywordCasing` and `IgnoreSemicolonBetweenStatements` on, text is compared
+  as it is. Any one of them on also hides** CR LF against LF, `[a]` against `a`, and in a database that ignores case the case of names, of words
+  that are not reserved (`getdate`, `nocount`) **and of literals**, so that a changed `'x'` to `'X'` is not published. `"a"` against `a`, `PROC` against
+  `PROCEDURE` and `!=` against `<>` are always a difference.
+- White space around a comment counts by itself: a new comment is hidden only by `IgnoreComments` with `IgnoreWhitespace`.
+- In an expression any of the four hides spaces, comments, case, brackets and the parentheses that the server adds.
+- `IgnoreIndexOptions` covers fill factor, padding, lock hints and compression too. `IgnoreTableOptions` covers compression, text in row and bulk load locks, not
+  lock escalation or change tracking. `IgnoreWithNocheckOn…` hides that a constraint is **disabled**; that one is not trusted is never seen between packages.
+- `IgnoreUserSettingsObjects` hides what changed in a user, and `IgnorePartitionSchemes` in a function or scheme, but not that one is missing.
+  `IgnorePermissions`, `IgnoreExtendedProperties` and `IgnoreRoleMembership` hide that too.
+- The source's collation decides whether `[T]` is `[t]`. A view's columns and the order of included columns are not compared, and a login is not dropped.
+- A constraint with a name and one that the server named are two, also if they are otherwise equal.
+
 ## The command line of sqlpackage
 
 Seen with 170.4.83.3; its help is wrong or silent on most of it. [O]

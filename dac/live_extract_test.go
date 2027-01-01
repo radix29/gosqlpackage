@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/radix29/gosqlpackage/dac/compare"
 	"github.com/radix29/gosqlpackage/dac/internal/oracle"
 	"github.com/radix29/gosqlpackage/dac/model"
 )
@@ -66,7 +67,11 @@ func TestLiveExtract(t *testing.T) {
 			for _, x := range got.Lost {
 				t.Log(x)
 			}
-			p, _ := openPackage(t, ours)
+			_, want := openPackage(t, theirs)
+			p, m := openPackage(t, ours)
+			if d, err := compare.Compare(t.Context(), want, m, compare.Options{}); err != nil || len(d.Changes) > 0 {
+				t.Errorf("compared with Microsoft's: %v, %+v", err, d)
+			}
 			if in, err := Inspect(t.Context(), p); err != nil || len(in.Damage)+len(in.Problems) > 0 {
 				t.Errorf("%v, %+v", err, in)
 			}

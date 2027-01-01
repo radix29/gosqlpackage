@@ -28,7 +28,7 @@ name as an `objectName`, never in the text.
 `dac` imports gosmo (also `tsql` and `deporder`) and gokit. `internal` is the
 program, which connects with gosmo; nothing in `dac` imports it.
 
-## Data-tier packages (`dac`, `dac/dacpac`, `dac/model`, `dac/bcp`, `dac/ddl`)
+## Data-tier packages (`dac`, `dac/dacpac`, `dac/model`, `dac/bcp`, `dac/ddl`, `dac/compare`)
 
 The container of a DACPAC or BACPAC, read and written without a server or the
 driver: `dacpac.Open` lists the parts and the tables' data files, reads
@@ -127,6 +127,11 @@ that needs it (`refused.go`): `Options.AllowUnsupportedObjects`.
 The other options leave out what the properties of Extract do.
 `catalog.MissingColumns` finds the modules that name a column that is not there: the server binds them all. `catalog.UnreadableTables` finds
 the tables with a disabled clustered index.
+
+`compare.Compare(ctx, source, target, options)` (`dac/compare`) lists the differences of two models, without a server: a `Create`, `Drop` or `Alter` for each
+object, and for the last each property with both values. `match.go` pairs the objects, constraints that the server named by their table and contents; `element.go`
+compares elements of any type by name of property, so that a new one needs no code; `options.go` has the tables of what an `Ignore…` option hides and of what is derived.
+A `Change` whose expressions alone differ is `Uncertain`. What to do about a change is for the planner.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

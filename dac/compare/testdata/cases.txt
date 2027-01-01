@@ -1,0 +1,139 @@
+text/space: IgnoreWhitespace
+text/line break: IgnoreWhitespace
+text/line end: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/space around an operator: IgnoreWhitespace
+text/space in front: IgnoreWhitespace
+text/space in the head: IgnoreWhitespace
+text/line comment:
+text/block comment:
+text/comment for a space:
+text/another comment: IgnoreComments
+text/comment before CREATE:
+text/comment in the head:
+text/comment at the end:
+text/keyword: IgnoreKeywordCasing
+text/keyword in the head: IgnoreKeywordCasing
+text/type: equal
+text/PROC:
+text/function name: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/not reserved: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/column name: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/column name/case-sensitive:
+text/keyword/case-sensitive: IgnoreKeywordCasing
+text/variable: equal
+text/semicolon: IgnoreSemicolonBetweenStatements
+text/semicolon at the end: IgnoreSemicolonBetweenStatements
+text/second semicolon: IgnoreSemicolonBetweenStatements
+text/brackets: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/double quotes:
+text/double quotes for brackets:
+text/brackets in the head: equal
+text/no schema in the head:
+text/literal: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+text/space in a literal:
+text/line end in a literal:
+text/N literal:
+text/operator:
+text/same operator:
+text/space in an operator: IgnoreWhitespace
+text/parameter default:
+text/AS of an alias:
+text/semicolon of a view: IgnoreSemicolonBetweenStatements
+expression/space: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/parentheses: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/column name: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/column name/case-sensitive:
+expression/keyword: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/brackets: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/comment: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/literal: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+expression/text:
+table/name in another case: equal
+table/name in another case/case-sensitive:
+column/name in another case: equal
+column/reference in another case: equal
+column/order: IgnoreColumnOrder
+column/first:
+column/last:
+column/dropped:
+check/made-up names: equal
+check/made-up names, disabled:
+check/without a name, other text:
+check/named and not:
+check/not and named:
+check/two without a name: equal
+check/one of two equal:
+check/other name:
+default/made-up names: equal
+default/without a name, other text:
+default/named and not:
+default/not and named:
+default/parentheses: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
+key/made-up names: equal
+key/other column:
+key/named and not:
+key/other name:
+key/unique for primary:
+unique/made-up names: equal
+unique/without a name, clustered:
+object/view for a procedure:
+object/new:
+object/gone:
+object/order: equal
+options/collation:
+options/query store off and unsaid:
+options/query store on and unsaid: equal
+options/query store size:
+options/query store capture:
+options/compatibility of the platform: equal
+options/accelerated recovery off and unsaid: equal
+options/secondary as the primary:
+options/secondary not as the primary:
+text/function name/case-sensitive:
+text/not reserved/case-sensitive:
+text/literal/case-sensitive:
+expression/literal/case-sensitive:
+text/quoted keyword:
+view/columns: equal
+case/one sensitive:
+case/target sensitive:
+placement/table in a filegroup: IgnoreFilegroupPlacement
+placement/table in PRIMARY: equal
+placement/table on a scheme: IgnoreObjectPlacementOnPartitionScheme
+placement/table on a scheme, by another column: IgnoreObjectPlacementOnPartitionScheme
+placement/index in a filegroup: IgnoreFilegroupPlacement
+placement/index on a scheme: IgnoreObjectPlacementOnPartitionScheme
+placement/index on a scheme, in a filegroup:
+placement/texts: IgnoreFilegroupPlacement
+compression/table: IgnoreTableOptions
+compression/table, none: IgnoreTableOptions
+compression/index: IgnoreIndexOptions
+compression/order of partitions: equal
+compression/one partition: IgnoreTableOptions
+index/order of included columns: equal
+index/disabled:
+table/change tracking:
+table/lock escalation:
+authorizer/schema: IgnoreAuthorizer
+authorizer/role: IgnoreAuthorizer
+user/default schema: IgnoreDefaultSchema IgnoreUserSettingsObjects
+user/new:
+user/gone:
+role/new:
+role/gone:
+schema/new:
+schema/gone:
+login/new:
+login/gone: equal
+login/sid: equal
+login/password: equal
+application role/new:
+trigger/order: refused
+trigger/new:
+check/not trusted: equal
+foreign key/not trusted: equal
+sequence/current value: equal
+partitioning/new:
+partitioning/gone:
+edit/two options: IgnoreDmlTriggerState
+column/order, and a new one:

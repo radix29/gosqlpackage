@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -173,12 +174,12 @@ func (t *Tool) SchemaDiff(ctx context.Context, s Server, file, database string) 
 }
 
 // PackageDiff is SchemaDiff with a second package in place of the database. It
-// needs no server.
-func (t *Tool) PackageDiff(ctx context.Context, file, target string) ([]string, error) {
-	return t.script(ctx, file, []string{"/TargetFile:" + target, "/TargetDatabaseName:target"})
+// needs no server. Properties, as Name=Value, replace the strict ones of their name.
+func (t *Tool) PackageDiff(ctx context.Context, file, target string, properties ...string) ([]string, error) {
+	return t.script(ctx, file, []string{"/TargetFile:" + target, "/TargetDatabaseName:target"}, properties...)
 }
 
-func (t *Tool) script(ctx context.Context, file string, target []string) ([]string, error) {
+func (t *Tool) script(ctx context.Context, file string, target []string, properties ...string) ([]string, error) {
 	dir, err := os.MkdirTemp("", "oracle")
 	if err != nil {
 		return nil, fmt.Errorf("oracle: %w", err)
@@ -187,6 +188,12 @@ func (t *Tool) script(ctx context.Context, file string, target []string) ([]stri
 	script, report := filepath.Join(dir, "script.sql"), filepath.Join(dir, "report.xml")
 	args := append([]string{"/SourceFile:" + file, "/DeployScriptPath:" + script, "/DeployReportPath:" + report}, target...)
 	for _, p := range strict {
+		name, _, _ := strings.Cut(p, "=")
+		if !slices.ContainsFunc(properties, func(q string) bool { return strings.HasPrefix(q, name+"=") }) {
+			args = append(args, "/p:"+p)
+		}
+	}
+	for _, p := range properties {
 		args = append(args, "/p:"+p)
 	}
 	if err := t.run(ctx, "Script", args...); err != nil {

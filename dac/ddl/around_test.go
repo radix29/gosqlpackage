@@ -61,15 +61,15 @@ func TestAround(t *testing.T) {
 			w.Wanted = func(e *model.Element) bool { return e.Name != "[dbo].[fk]" }
 		}, "-t.ix !pk: SqlForeignKeyConstraint [dbo].[fk] stays, which needs it"},
 		{"a column", nil, nil, func(w *Work, named func(string) *model.Element) {
-			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: []string{"b"}})
+			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: map[string]Touch{"[b]": Gone}})
 		}, "~t.ix ~bound ~on"},
 		{"a column of a key", nil, nil, func(w *Work, named func(string) *model.Element) {
-			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: []string{"a"}})
+			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: map[string]Touch{"[a]": Gone}})
 		}, "~pk ~fk"},
 		{"a column under something that is not known", nil, nil, func(w *Work, named func(string) *model.Element) {
-			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: []string{"b"}})
+			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[t]")], Target: named("[dbo].[t]"), Columns: map[string]Touch{"[b]": Gone}})
 			w.Refused[named("[dbo].[on]")] = errors.New("signed")
-		}, `!t: its columns ["b"] cannot change: SqlView [dbo].[bound] stays, which needs it: SqlView [dbo].[on] stays, which needs it: signed`},
+		}, `!t: its columns [b] cannot change: SqlView [dbo].[bound] stays, which needs it: SqlView [dbo].[on] stays, which needs it: signed`},
 		{"a table never", nil, nil, func(w *Work, named func(string) *model.Element) { w.replace(named("[dbo].[t]")) }, "!t: it cannot be created again"},
 		{"one that is altered comes along if it is bound to what comes back", nil, nil, func(w *Work, named func(string) *model.Element) {
 			w.Changes = append(w.Changes, Change{Source: w.Pairs[named("[dbo].[on]")], Target: named("[dbo].[on]")})

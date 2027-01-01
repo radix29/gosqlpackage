@@ -55,7 +55,8 @@ type Plan struct {
 	Changes    []compare.Change
 	Statements []ddl.Statement // in the order in which [ddl.Run] runs them
 	// Restored is what does not differ, but is in the way of a change or goes along with it: it is
-	// dropped and created again. What only the target has comes back as it was.
+	// dropped and created again. What only the target has comes back as it was. Of a table it is
+	// only computed columns.
 	Restored []*model.Element
 	// Kept is what the options would drop, and why it stays: something that stays needs it, or
 	// it has something that is not known here.
@@ -66,8 +67,9 @@ type Plan struct {
 // source. It changes nothing.
 //
 // What cannot be done is an error, before anything is planned: to create what
-// [ddl.Generator.Create] refuses, or what has the name of something that stays. To alter
-// something is not supported yet, unless it has to be dropped and created again for another change.
+// [ddl.Generator.Create] refuses, or what has the name of something that stays. Only tables,
+// constraints and indexes can be altered yet, and only tables that do not have to be made anew. All else
+// can when it has to be dropped and created again for another change.
 func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
 	p, err := newPlan(ctx, source, target, o)
 	if err != nil {
@@ -99,7 +101,7 @@ func (w *work) plan(refresh bool) (*Plan, error) {
 		if err := impossible(w, around.Kept); err != nil {
 			return nil, err
 		}
-		changes := merge(w, around)
+		changes := w.Settle(merge(w, around))
 		if refresh {
 			changes = append(changes, w.Refreshes(changes)...)
 		}
@@ -131,13 +133,18 @@ func (w *work) planOf(around ddl.Around, statements []ddl.Statement) *Plan {
 			p.Restored = append(p.Restored, r.Target)
 		}
 	}
+	for _, c := range around.Tables {
+		if !slices.ContainsFunc(w.Changes, func(x ddl.Change) bool { return c.Target == x.Target }) {
+			p.Restored = append(p.Restored, c.Target)
+		}
+	}
 	return p
 }
 
 // merge is all that is to be done.
 func merge(w *work, around ddl.Around) []ddl.Change {
 	replaced := map[*model.Element]bool{}
-	for _, r := range around.Replace {
+	for _, r := range slices.Concat(around.Replace, around.Tables) {
 		replaced[r.Target] = true
 	}
 	var out []ddl.Change
@@ -146,7 +153,7 @@ func merge(w *work, around ddl.Around) []ddl.Change {
 			out = append(out, c)
 		}
 	}
-	out = append(out, around.Replace...)
+	out = append(append(out, around.Replace...), around.Tables...)
 	for _, e := range around.Drop {
 		out = append(out, ddl.Change{Target: e})
 	}
@@ -169,7 +176,7 @@ func impossible(w *work, kept []ddl.Refused) error {
 func replaceIn(w *work, cycle *ddl.CycleError) (found bool) {
 	for _, x := range cycle.Changes {
 		for i, c := range w.Changes {
-			if !x.Refresh && x.Source != nil && x.Target != nil && c.Target == x.Target && !c.Replace {
+			if !x.Refresh && x.Source != nil && x.Target != nil && c.Target == x.Target && !c.Replace && c.Target.Type != "SqlTable" {
 				w.Changes[i].Replace, found = true, true
 			}
 		}
@@ -191,7 +198,7 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 	if err != nil {
 		return nil, err
 	}
-	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown,
+	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder,
 		Wanted: func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }}}
 	for _, c := range diff.Changes {
 		switch {
@@ -209,7 +216,15 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 	}
 	w.differences = append(w.differences, graphIndexes(source, from, w.differences)...)
 	for _, c := range w.differences {
-		w.Changes = append(w.Changes, ddl.Change{Source: c.Source, Target: c.Target})
+		if c.Kind != compare.Alter {
+			w.Changes = append(w.Changes, ddl.Change{Source: c.Source, Target: c.Target})
+			continue
+		}
+		var paths []string
+		for _, p := range c.Properties {
+			paths = append(paths, p.Path)
+		}
+		w.Changes = append(w.Changes, w.Alteration(c.Source, c.Target, paths))
 	}
 	for e, on := range leftOutOn(target, o.LeftOut) {
 		for _, r := range on {

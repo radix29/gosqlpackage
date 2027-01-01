@@ -86,6 +86,10 @@ planned features are in `docs/plan.md`, its open questions there too.
 - An index or key in a read-only filegroup cannot be dropped (3740, 1924), which `Work.Around` does not know: the plan fails when it runs. `IsReadOnly` of the filegroup tells.
 - A trigger of the database that is there can refuse or undo what a plan does: `DisableAndReenableDdlTriggers` (W35).
 
+- A rule or a default of the old kind whose `BoundTargets` alone differ is an alteration of that, which is refused: W32.
+- A function or procedure that is gone, while a view that reads it stays and is read by it, cannot be created again: the server binds the view first (4413). `Work.Around` only sees
+  such a circle when it takes the module off itself. The view has to make way (found by `TestLivePlan`, which does not go there).
+
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant
   it. Publish must leave it out with `IgnorePermissions=True`, the default: `ddl.Generator.KeepGrants` (W32).
 

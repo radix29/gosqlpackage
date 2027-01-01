@@ -706,6 +706,24 @@ Seen on 2016, 2017 and 2025 while building `dac/ddl/migrate.go`, mostly without 
 - A type is held by the parameters of a procedure, not by the variables in its body. A security policy holds its tables also with `SCHEMABINDING = OFF`.
 - A primary key stays while its table is system-versioned (13557) or has change tracking (3735), a memory-optimized table needs an index (41327), and a graph table the last unique one on `$node_id` (13925, 2017).
 
+### What ALTER takes
+
+Asked of 2016, 2017 and 2025 for 22 alterations of a column and 24 things that refer to it, all with the same answers, while building `dac/ddl/alter.go`: [O]
+
+- `ALTER COLUMN` to a longer `varchar`, `nvarchar` or `varbinary`, or to `NULL`, leaves keys, indexes, statistics, checks and defaults alone, but for a foreign key (longer) and a primary key (`NULL`).
+  To `NOT NULL` only checks, defaults and the foreign key of the column itself stay. Any other type, collation or `SPARSE` wants all of them gone. A filter, a computed column and what is
+  `WITH SCHEMABINDING` are in the way of each of these, and of a mask. `ROWGUIDCOL` and triggers are in the way of none, nor is a rule; a bound default is, also of `DROP COLUMN`. On a memory-optimized table every index is.
+- **`ALTER COLUMN` loses what it does not say**: the collation, `SPARSE` and the mask. It keeps `IDENTITY`, and refuses a `ROWGUIDCOL` (4928).
+- An index `WITH (DROP_EXISTING = ON)`, and a clustered index or key on a heap, **take over the compression** of what was there. A heap keeps that of the clustered index that it had.
+- `ALTER TABLE … REBUILD` of a heap enables its disabled indexes; the rebuild of a clustered index does not. With a disabled clustered index no column can change (1974).
+- `SYSTEM_VERSIONING = OFF` is refused (3729) while a view, a function or a security policy is bound to the table; to one bound to the history it is no matter, nor for `ON`, the period or change tracking.
+- A period is only added to rows that end at the last moment of the type: a column with more digits after the point has another (13575).
+- `IGNORE_DUP_KEY` of a key cannot be altered (1979), nor any option of a disabled index (1973). There is no way back to a fill factor of 0 but to create the index again.
+- SQL Server 2016 **ends the session** when a column `NOT NULL` is added with a default that calls a function `WITH SCHEMABINDING`.
+
+What Microsoft's Script does: it makes the table anew for another order of the columns, a new column that is not the last, a clustered key or index with other columns, versioning that
+begins or ends, the compression of a heap, an identity, and a stored column that becomes a computed one. It drops columns that only the target has, whatever `DropObjectsNotInSource` says. [O]
+
 ### Normalising expressions
 
 The catalog stores rewritten expressions (`BETWEEN` becomes two comparisons,

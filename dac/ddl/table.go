@@ -37,7 +37,7 @@ func (b *builder) table(t model.Table) {
 			}
 		case "SqlColumnSet":
 			if c, ok := view[model.ColumnSet](b, e); ok {
-				cols = append(cols, b.quotedLast(c.Name)+" "+b.dataType(c.TypeSpecifier)+" COLUMN_SET FOR ALL_SPARSE_COLUMNS")
+				cols = append(cols, b.columnSet(c))
 				hasLOB = true
 			}
 		default:
@@ -118,10 +118,7 @@ func (b *builder) column(c model.Column) string {
 	if c.IsSparse {
 		s += " SPARSE"
 	}
-	if c.MaskingFunction != "" {
-		// The file has the text as in a literal, a quote in it doubled.
-		s += " MASKED WITH (FUNCTION = " + tsql.QuoteLiteral(strings.ReplaceAll(c.MaskingFunction, "''", "'")) + ")"
-	}
+	s += b.mask(c)
 	if c.IsIdentity {
 		s += fmt.Sprintf(" IDENTITY(%s, %s)", c.IdentitySeed, c.IdentityIncrement)
 		if c.IdentityIsNotForReplication {
@@ -133,6 +130,18 @@ func (b *builder) column(c model.Column) string {
 	}
 	// Always written: what a column without it is depends on the session.
 	return s + " " + nullable(c.IsNullable)
+}
+
+func (b *builder) mask(c model.Column) string {
+	if c.MaskingFunction == "" {
+		return ""
+	}
+	// The file has the text as in a literal, a quote in it doubled.
+	return " MASKED WITH (FUNCTION = " + tsql.QuoteLiteral(strings.ReplaceAll(c.MaskingFunction, "''", "'")) + ")"
+}
+
+func (b *builder) columnSet(c model.ColumnSet) string {
+	return b.quotedLast(c.Name) + " " + b.dataType(c.TypeSpecifier) + " COLUMN_SET FOR ALL_SPARSE_COLUMNS"
 }
 
 func (b *builder) computed(name string, expression model.Script, persisted bool, isNullable *bool) string {

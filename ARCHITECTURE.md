@@ -89,7 +89,8 @@ object. `CreateAll` gives the batches of many elements in the order that they ne
 marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
 `Secret` holds a password, one marked `Master` runs in `master` (a login of Azure SQL Database).
 `Drop` gives those that drop an element. `Work.Around` (`around.go`) tells what goes along, what cannot go, and what has to be dropped and created again around a change,
-`Work.Refreshes` which modules the server has to read again, and `Migrate` puts all of it in one order, in the same stages. `Advance` gives the batch for a sequence's last value. A full-text index, and a module that searches one, is `AfterRows`.
+`Work.Refreshes` which modules the server has to read again, `Work.Alteration` (`alter.go`, `alter_index.go`) what the change of a table, constraint or index asks to make way, `Work.Settle` what tables have to do for
+all this (versioning off for a while), and `Migrate` puts all of it in one order, in the same stages. `Advance` gives the batch for a sequence's last value. A full-text index, and a module that searches one, is `AfterRows`.
 The keys and indexes of a memory-optimized table have no batch of their own: that of the table has them (`inlineParts`).
 
 A `tableLoader` (`dac/load.go`) loads the files of rows of one table with gosmo's bulk load,
@@ -137,7 +138,8 @@ writes the `#temp` table for one expression. The expressions come from packages 
 `dac.ReadModel` and `dac.ReadPackageModel` (`dac/read.go`) give the two models, of a database and of a package; `/Action:Compare` is no more than these and the tables that it prints.
 
 `dac.NewPlan` (`dac/plan.go`) puts both together: it compares two models, takes what `PublishOptions` leave alone out of the changes, has `Work.Around` see to what only the target
-has and to what is in the way, and `Migrate` write the statements. When that answers with a `CycleError`, an alteration of the cycle becomes a drop and a creation, and it starts again.
+has and to what is in the way, `Work.Settle` add what tables have to do for these, and `Migrate` write the statements.
+An alteration of a table has up to four parts with places of their own in the order: versioning off, columns dropped, the rest, versioning on. When that answers with a `CycleError`, an alteration of the cycle becomes a drop and a creation, and it starts again.
 `Plan.Restored` is what does not differ but is dropped and created again, `Plan.Kept` what the options would drop but stays, and why. No action uses it yet.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.

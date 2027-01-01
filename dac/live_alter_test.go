@@ -1,0 +1,238 @@
+//go:build livedb
+
+package dac
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/radix29/gosqlpackage/dac/compare"
+	"github.com/radix29/gosqlpackage/dac/ddl"
+	"github.com/radix29/gosqlpackage/dac/model"
+)
+
+// alterCase is a pair of schemas of testdata/alter.sql.
+type alterCase struct {
+	name, schema string
+	batches      [2][]string
+	anew         [2]bool // the table would have to be made anew: to get to the second, and back
+}
+
+func alterCases(t *testing.T, major int) (out []alterCase) {
+	t.Helper()
+	text, err := os.ReadFile("testdata/alter.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range strings.Split(string(text), "\n-- @case ")[1:] {
+		c := alterCase{schema: fmt.Sprintf("c%02d", i+1)}
+		c.name, s, _ = strings.Cut(s, "\n")
+		skip := false
+		for strings.HasPrefix(s, "-- @") && !strings.HasPrefix(s, "-- @to\n") {
+			var line string
+			line, s, _ = strings.Cut(s, "\n")
+			switch word, rest, _ := strings.Cut(strings.TrimPrefix(line, "-- @"), " "); word {
+			case "since":
+				n, err := strconv.Atoi(rest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				skip = major < n
+			case "anew":
+				c.anew = [2]bool{rest != "back", rest != ""}
+			case "memory":
+			default:
+				t.Fatalf("%s: %s", c.name, line)
+			}
+		}
+		if skip {
+			continue
+		}
+		from, to, ok := strings.Cut(s, "-- @to\n")
+		if !ok {
+			t.Fatalf("%s is no pair", c.name)
+		}
+		for j, x := range []string{from, to} {
+			x = strings.NewReplacer("$.", c.schema+".", "'$'", "'"+c.schema+"'", "_@", "_"+c.schema).Replace(x)
+			c.batches[j] = append([]string{"CREATE SCHEMA " + c.schema}, strings.Split(x, "\nGO\n")...)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// only is the elements of m that are of a schema, or have its name in theirs.
+func only(m *model.Model, schema string) *model.Model {
+	out := *m
+	out.Elements = nil
+	part := regexp.MustCompile(`\b(\w+_)?` + schema + `\b`)
+	for _, e := range m.Elements {
+		name := e.Name
+		for _, r := range []string{"DefiningTable", "Host"} {
+			if n := e.Relationship(r); len(n) == 1 {
+				name += n[0].Name()
+			}
+		}
+		if part.MatchString(name) {
+			out.Elements = append(out.Elements, e)
+		}
+	}
+	return &out
+}
+
+// rowsOf is the rows of each table of a schema, as text, in the columns that are stored.
+func rowsOf(t *testing.T, c *sql.Conn, schema string) map[string]map[string][]string {
+	t.Helper()
+	out := map[string]map[string][]string{}
+	rows, err := c.QueryContext(t.Context(), "SELECT t.name, c.name FROM sys.tables AS t JOIN sys.columns AS c ON c.object_id = t.object_id WHERE SCHEMA_NAME(t.schema_id) = @p1 AND c.is_computed = 0 AND c.generated_always_type = 0 AND c.name NOT LIKE '%[_]id[_]%' AND c.name NOT LIKE '$%'", schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var columns [][2]string
+	for rows.Next() {
+		var x [2]string
+		if err := rows.Scan(&x[0], &x[1]); err != nil {
+			t.Fatal(err)
+		}
+		columns = append(columns, x)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range columns {
+		rows, err := c.QueryContext(t.Context(), fmt.Sprintf("SELECT ISNULL(CONVERT(nvarchar(max), [%s]), N'NULL') FROM %s.[%s] ORDER BY 1", x[1], schema, x[0]))
+		if err != nil {
+			continue // the types without a text have no rows
+		}
+		values := []string{}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatal(err)
+			}
+			values = append(values, v)
+		}
+		rows.Close()
+		if out[x[0]] == nil {
+			out[x[0]] = map[string][]string{}
+		}
+		out[x[0]][x[1]] = values
+	}
+	return out
+}
+
+// TestLiveAlter takes each pair of testdata/alter.sql from the first schema to the second and back. Each statement has to
+// do at once, the rows have to be there still, and nothing may differ afterwards.
+func TestLiveAlter(t *testing.T) {
+	t.Parallel()
+	s := live(t)
+	cases := alterCases(t, s.major)
+	const database = "gosmo_alter"
+	o := DefaultPublishOptions()
+	o.Compare = compare.Options{IgnoreFillFactor: false, Normalize: s.db}
+	dropAll(&o)
+	var models [2]*model.Model
+	for j := range 2 {
+		name := database + strings.Repeat("_to", j)
+		c := s.session(t, name, "")
+		for _, q := range []string{"ALTER DATABASE CURRENT SET CHANGE_TRACKING = ON", "ALTER DATABASE CURRENT ADD FILEGROUP m CONTAINS MEMORY_OPTIMIZED_DATA",
+			"DECLARE @s nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = m, FILENAME = ''' + CONVERT(nvarchar(400), SERVERPROPERTY('InstanceDefaultDataPath')) + DB_NAME() + N'_m'') TO FILEGROUP m'; EXEC (@s)"} {
+			if _, err := c.ExecContext(t.Context(), q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, x := range cases {
+			for _, b := range x.batches[j] {
+				if _, err := c.ExecContext(t.Context(), b); err != nil {
+					t.Fatalf("%s: %v\n%s", x.name, err, b)
+				}
+			}
+		}
+		models[j] = s.model(t, name)
+	}
+	file := filepath.Join(t.TempDir(), "to.dacpac")
+	extracted := make(chan error, 1)
+	go func() { extracted <- s.tool.Extract(t.Context(), s.Server, database+"_to", file) }()
+	c := s.use(t, database)
+	now := models[0]
+	done := map[string]bool{} // went to the second
+	for way := range 2 {
+		next := models[1-way]
+		for _, x := range cases {
+			if way == 1 && !done[x.schema] {
+				continue
+			}
+			t.Run([]string{"", "back from "}[way]+x.name, func(t *testing.T) {
+				p, err := NewPlan(t.Context(), only(next, x.schema), only(now, x.schema), o)
+				if x.anew[way] {
+					if !errors.Is(err, ddl.ErrUnsupported) || !strings.Contains(err.Error(), "made anew") {
+						t.Errorf("not refused: %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, k := range p.Kept {
+					t.Errorf("kept %s", k)
+				}
+				before := rowsOf(t, c, x.schema)
+				t.Log(statementsOf(p))
+				if s.migrate(t, c, p); t.Failed() {
+					return
+				}
+				after := rowsOf(t, c, x.schema)
+				for table, columns := range before {
+					for column, values := range columns {
+						if got, ok := after[table][column]; ok && !slices.Equal(got, values) {
+							t.Errorf("%s.%s had %q, has %q", table, column, values, got)
+						}
+					}
+				}
+				done[x.schema] = true
+			})
+		}
+		now = s.model(t, database)
+		for _, x := range cases {
+			if !done[x.schema] || x.anew[way] {
+				continue
+			}
+			d, err := compare.Compare(context.Background(), only(next, x.schema), only(now, x.schema), o.Compare)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, y := range d.Changes {
+				var what []string
+				for _, p := range y.Properties {
+					what = append(what, p.Path+" "+p.SourceValue+" > "+p.TargetValue)
+				}
+				t.Errorf("%s, way %d: still %s %s %s", x.name, way, y.Kind, objectOf(y), what)
+			}
+		}
+		if way == 1 {
+			break
+		}
+		// Microsoft's Script does not find any either.
+		if err := <-extracted; err != nil {
+			t.Fatal(err)
+		}
+		diff, err := s.tool.SchemaDiff(t.Context(), s.Server, file, database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range diff {
+			if x := regexp.MustCompile(`\bc\d\d\b`).FindString(d); x == "" || done[x] {
+				t.Errorf("sqlpackage: %s", d)
+			}
+		}
+	}
+}

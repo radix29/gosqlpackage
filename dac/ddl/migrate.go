@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -22,13 +23,24 @@ type Change struct {
 	// and has to be among the changes to come back: [Work.Around] sees to it. Source is the same
 	// element as Target if it is to come back as it was.
 	Replace bool
-	// Columns is, of a table that is altered, the names of the columns in Target that nothing may
-	// refer to meanwhile, as they are dropped or get another type.
-	Columns []string
+	// Differs is the paths of what differs, as package compare has them, of an alteration.
+	Differs []string
+	// Columns is, of a table that is altered, what is done to columns of Target, by quoted name (in
+	// lower case where names ignore it), so that what refers to them has to make way. A computed
+	// column that is Gone, and in Source too, is dropped and created again. [Work.Alteration] gives it.
+	Columns map[string]Touch
 	// Refresh is to have the server read a module again, which does not differ itself.
 	Refresh bool
 
+	anyOrder bool // of the columns of a table
+	// What others want of a table: see [Work.Settle].
+	suspend, untrack, heap, heapXML bool
+
 	replaces *model.Element // of what Migrate makes of one with Replace: what was there before
+	// These are parts of an alteration of the table Target; Source is nil. off has its versioning and change
+	// tracking off, before its key or its history change. release drops columns, before what these refer to goes.
+	off, release bool
+	inline       []Change // the defaults that are created with the columns of a table
 }
 
 func (c Change) action() Action {
@@ -43,7 +55,12 @@ func (c Change) action() Action {
 
 func (c Change) element() *model.Element { return cmp.Or(c.Source, c.Target) }
 
-func (c Change) String() string { return c.action().String() + " " + label(c.element()) }
+func (c Change) String() string {
+	if c.off || c.release {
+		return Alter.String() + " " + label(c.element())
+	}
+	return c.action().String() + " " + label(c.element())
+}
 
 // Migrate gives the batches that make changes to a database that is as the model of target, in
 // the order in which [Run] runs them. Both generators are for the version of that database; the
@@ -53,11 +70,20 @@ func (c Change) String() string { return c.action().String() + " " + label(c.ele
 // after all that rests on it, or that does so no longer once it is altered. Something is created
 // after what had its name or its place, and after what it needs.
 //
-// To alter is not supported yet, other than with Replace. Changes that wait for each other are a
-// [CycleError]; one that is altered may do with Replace then.
+// Tables, constraints and indexes can be altered, all else only with Replace yet. Changes that wait
+// for each other are a [CycleError]; one that is altered may do with Replace then.
 func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
-	changes = target.expand(changes)
+	changes = withDefaults(source, target, target.expand(changes))
 	batches := make([][]Statement, len(changes))
+	isDropped := func(e *model.Element) bool {
+		return slices.ContainsFunc(changes, func(x Change) bool { return x.Target == e && x.action() == Drop })
+	}
+	compressed := target.compressedTables(changes)
+	rebuilt := map[string]bool{}
+	var last []Statement
+	kept := map[*model.Element]map[string]bool{} // the columns of a table that go last
+	var parts []Change                           // of alterations of tables
+	var theirs [][]Statement
 	var problems, alterations []error
 	for i, c := range changes {
 		var err error
@@ -68,6 +94,13 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				batches[i], err = g.addInline(t, c.Source)
 				break
 			}
+			if xml, ok := compressed[target.tableKey(g, c.Source)]; ok && isClustered(c.Source) {
+				b := &builder{Generator: g, element: c.Source, afterRows: g.late[c.Source]}
+				b.spell(xml)
+				b.create()
+				batches[i], err = b.result("create")
+				break
+			}
 			batches[i], err = g.Create(c.Source)
 		case Drop:
 			batches[i], err = target.Drop(c.Target)
@@ -76,8 +109,38 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				batches[i], err = source.refresh(c.Source)
 				break
 			}
-			alterations = append(alterations, fmt.Errorf("ddl: %s: %w", c, ErrUnsupported))
-			batches[i], _ = source.Create(c.Source) // for its stage
+			switch c.Source.Type {
+			case "SqlTable":
+				defaults := map[string]*model.Element{}
+				for _, d := range c.inline {
+					defaults[source.columnKey(nameIn(d.Source, "ForColumn"))] = d.Source
+				}
+				var p tableParts
+				if p, err = alterTable(source, target, c, defaults, isDropped); err != nil {
+					break
+				}
+				last = append(last, p.last...)
+				if len(p.off) > 0 {
+					parts, theirs = append(parts, Change{Target: c.Target, off: true}), append(theirs, p.off)
+				}
+				batches[i], kept[c.Target] = p.main, p.kept
+				if len(p.release) > 0 {
+					parts, theirs = append(parts, Change{Target: c.Target, Columns: alterationOf(c.maker(source, target), target, c).touch, release: true}), append(theirs, p.release)
+				}
+				if p.rebuilt {
+					rebuilt[target.lexicon.key(c.Target.Name)] = true
+				}
+			case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlIndex", "SqlColumnStoreIndex":
+				batches[i], err = alterIndex(source, target, c)
+			case "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlEdgeConstraint":
+				batches[i], err = alterConstraint(source, target, c)
+			default:
+				err = fmt.Errorf("ddl: %s: %w", c, ErrUnsupported)
+				batches[i], _ = source.Create(c.Source) // for its stage
+			}
+			if err != nil {
+				alterations, err = append(alterations, err), nil
+			}
 		}
 		if err != nil {
 			problems = append(problems, err)
@@ -86,7 +149,8 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	if len(problems) > 0 {
 		return nil, errors.Join(append(problems, alterations...)...)
 	}
-	order, from, err := orderChanges(source, target, changes, batches)
+	changes, batches = append(changes, parts...), append(batches, theirs...)
+	order, from, err := orderChanges(source, target, changes, batches, kept)
 	if _, waits := errors.AsType[*CycleError](err); len(alterations) > 0 && !waits {
 		return nil, errors.Join(append(alterations, err)...)
 	}
@@ -97,20 +161,103 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	if err != nil {
 		return nil, err
 	}
-	off, err := disabledAgain(source, target, changes)
+	off, err := disabledAgain(source, target, changes, rebuilt)
 	if err != nil {
 		return nil, err
 	}
-	again = append(again, off...)
-	return inStages(append(order, len(batches)), append(batches, again), append(from, stageNone)), nil
+	again = append(append(again, off...), inherited(source, target, changes, isDropped)...)
+	// A table has its versions again when its keys and its history are there.
+	late := stageNone
+	for i, c := range changes {
+		for g, e := range map[*Generator]*model.Element{source: c.Source, target: c.Target} {
+			if e == nil {
+				continue
+			}
+			if t := g.indexed(e); e.Type == "SqlTable" || t != nil && t.Type == "SqlTable" {
+				late = max(late, from[i])
+			}
+		}
+	}
+	n := len(batches)
+	return inStages(append(order, n, n+1), append(batches, again, last), append(from, stageNone, late)), nil
+}
+
+// withDefaults takes the new defaults of columns that are added to a table out of changes, and gives them to that.
+func withDefaults(source, target *Generator, changes []Change) []Change {
+	adds := map[*model.Element]map[string]int{} // by table of the source and column, the change
+	for i, c := range changes {
+		if c.action() != Alter || c.Source.Type != "SqlTable" || c.Source == c.Target {
+			continue
+		}
+		columns := map[string]int{}
+		for _, e := range alterationOf(source, target, c).added {
+			if e.Type == "SqlSimpleColumn" {
+				columns[source.columnKey(e.Name)] = i
+			}
+		}
+		adds[c.Source] = columns
+	}
+	out := slices.Clone(changes)
+	taken := map[int]bool{}
+	for i, c := range changes {
+		if c.action() != Create || c.Source.Type != "SqlDefaultConstraint" || c.Source == c.replaces || source.late[c.Source] ||
+			source.target.Major == 13 && !source.target.Azure && source.callsBound(c.Source) {
+			continue
+		}
+		for _, t := range source.On(c.Source) {
+			if j, ok := adds[t][source.columnKey(nameIn(c.Source, "ForColumn"))]; ok {
+				out[j].inline, taken[i] = append(slices.Clone(out[j].inline), c), true
+			}
+		}
+	}
+	all := out
+	out = nil
+	for i, c := range all {
+		if !taken[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// tableKey is the name of the table or view that e, of the model of from, is an index of.
+func (g *Generator) tableKey(from *Generator, e *model.Element) string {
+	if t := from.indexed(e); t != nil {
+		return g.lexicon.key(t.Name)
+	}
+	return ""
+}
+
+// compressedTables is the tables that stay and whose rows are compressed, and whether as XML too: a
+// clustered index that is created takes that over, if it does not say otherwise.
+func (g *Generator) compressedTables(changes []Change) map[string]bool {
+	gone := map[*model.Element]bool{}
+	for _, c := range changes {
+		gone[c.Target] = gone[c.Target] || c.action() == Drop
+	}
+	out := map[string]bool{}
+	for _, e := range g.elements {
+		if e.Type != "SqlTable" || gone[e] {
+			continue
+		}
+		if data, xml := g.compressionOf(e); data || xml {
+			out[g.lexicon.key(e.Name)] = xml
+		}
+	}
+	return out
 }
 
 // maker is the generator for what c creates: that of target for what comes back as it was.
 func (c Change) maker(source, target *Generator) *Generator {
-	if c.Source != nil && c.Source == c.replaces {
+	if c.isOwn() {
 		return target
 	}
 	return source
+}
+
+// isOwn reports whether what c makes is of the target's own model.
+func (c Change) isOwn() bool {
+	return c.Source != nil && (c.Source == c.replaces || c.Source == c.Target)
 }
 
 // expand makes a drop and a creation of each change with Replace. What goes along with
@@ -179,10 +326,13 @@ func (g *Generator) addInline(table, e *model.Element) ([]Statement, error) {
 }
 
 // disabledAgain disables once more the indexes that are and stay so, on a table that gets or loses
-// its clustered index: the server makes the others anew then, and enables them.
-func disabledAgain(source, target *Generator, changes []Change) ([]Statement, error) {
-	tables := map[string]bool{}
+// its clustered index, or is a heap in rebuilt: the server makes the others anew then, and enables them.
+func disabledAgain(source, target *Generator, changes []Change, rebuilt map[string]bool) ([]Statement, error) {
+	tables := maps.Clone(rebuilt)
 	for _, c := range changes {
+		if c.action() == Alter {
+			continue // in place of itself, or only options
+		}
 		for g, e := range map[*Generator]*model.Element{source: c.Source, target: c.Target} {
 			if e == nil {
 				continue
@@ -276,13 +426,14 @@ func (g *Generator) tablePermissions(changes []Change) ([]Statement, error) {
 }
 
 // orderChanges sorts the indexes of changes, and gives the stage before which each cannot be.
-func orderChanges(source, target *Generator, changes []Change, batches [][]Statement) (order []int, from []stage, err error) {
+// kept is the columns of altered tables that do not go at once.
+func orderChanges(source, target *Generator, changes []Change, batches [][]Statement, kept map[*model.Element]map[string]bool) (order []int, from []stage, err error) {
 	edges, guessed, err := source.sourceNeeds(changes, batches)
 	if err != nil {
 		return nil, nil, err
 	}
 	e, g := target.targetNeeds(changes)
-	edges, guessed = append(edges, e...), append(guessed, g...)
+	edges, guessed = slices.Concat(edges, e, target.releaseNeeds(changes, kept), target.offNeeds(changes)), append(guessed, g...)
 	if e, g, err = target.keptNeeds(changes, batches); err != nil {
 		return nil, nil, err
 	}
@@ -327,8 +478,11 @@ func (g *Generator) sourceNeeds(changes []Change, batches [][]Statement) (edges,
 		if c.Source == nil {
 			continue
 		}
-		if c.Source != c.replaces {
+		if !c.isOwn() {
 			after[c.Source] = i
+			for _, d := range c.inline {
+				after[d.Source] = i
+			}
 			continue
 		}
 		// It comes back as it was, but what is of the source can need it by its name.
@@ -344,7 +498,7 @@ func (g *Generator) sourceNeeds(changes []Change, batches [][]Statement) (edges,
 
 // keptNeeds is the same for those that only the target has and that come back.
 func (g *Generator) keptNeeds(changes []Change, batches [][]Statement) (edges, guessed []deporder.Edge[int], err error) {
-	kept := func(i int) bool { return changes[i].Source != nil && changes[i].Source == changes[i].replaces }
+	kept := func(i int) bool { return changes[i].isOwn() }
 	after := map[*model.Element]int{}
 	some := false
 	for i, c := range changes {
@@ -373,7 +527,7 @@ func (g *Generator) needsAfter(after map[*model.Element]int, who func(int) bool,
 		}
 	}
 	edges, guessed = g.needs(elements, isBound)
-	others := func(x deporder.Edge[int]) bool { return !who(at[x.From]) }
+	others := func(x deporder.Edge[int]) bool { return !who(at[x.From]) || at[x.From] == at[x.To] }
 	edges, guessed = slices.DeleteFunc(edges, others), slices.DeleteFunc(guessed, others)
 	// What is only refreshed is there all the time.
 	early := slices.DeleteFunc(slices.Clone(edges), func(x deporder.Edge[int]) bool { return changes[at[x.To]].Refresh })
@@ -394,8 +548,8 @@ func (g *Generator) byTarget(changes []Change) map[*model.Element]int {
 	at := map[*model.Element]int{}
 	dropped := map[*model.Element]bool{}
 	for i, c := range changes {
-		if c.Target != nil {
-			at[c.Target], dropped[c.Target] = i, c.Source == nil
+		if c.Target != nil && !c.off {
+			at[c.Target], dropped[c.Target] = i, c.Source == nil && !c.release // that is the last
 		}
 	}
 	for again := true; again; {
@@ -436,6 +590,9 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 			}
 			if changes[to].action() != Drop && changes[refers].action() != Drop {
 				continue
+			}
+			if changes[to].release && changes[refers].action() != Drop {
+				continue // it is not on a column that goes: that would have been replaced
 			}
 			out = append(out, deporder.Edge[int]{From: to, To: refers, Bound: x.Bound})
 		}
@@ -484,6 +641,84 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 		}
 	}
 	return turn(all), turn(names)
+}
+
+// releaseNeeds is the order of the two parts of an alteration of a table: what a column refers to that stays, or goes
+// only later, is dropped after the second, when that has another type.
+func (g *Generator) releaseNeeds(changes []Change, kept map[*model.Element]map[string]bool) (edges []deporder.Edge[int]) {
+	main := map[*model.Element]int{}
+	for i, c := range changes {
+		if c.Target != nil && c.action() == Alter {
+			main[c.Target] = i
+		}
+	}
+	at := map[*model.Element]int{}
+	for i, c := range changes {
+		if c.Target != nil && c.action() == Drop && !c.release && !c.off {
+			at[c.Target] = i
+		}
+	}
+	for i, c := range changes {
+		if !c.release {
+			continue
+		}
+		j := main[c.Target]
+		edges = append(edges, deporder.Edge[int]{From: j, To: i, Bound: true})
+		wait := func(relationship string, n model.Entry) {
+			for _, x := range g.targets(relationship, n) {
+				if k, ok := at[x]; ok && x != c.Target && holds(c.Target, relationship, x) {
+					edges = append(edges, deporder.Edge[int]{From: k, To: j, Bound: true})
+				}
+			}
+		}
+		for _, r := range c.Target.Relationships {
+			for _, n := range r.Entries {
+				switch {
+				case n.Element == nil:
+					wait(r.Name, n)
+				case r.Name != "Columns" || c.Columns[g.columnKey(n.Element.Name)] != Gone || kept[c.Target][g.columnKey(n.Element.Name)]:
+					g.references(n.Element, wait)
+				}
+			}
+		}
+	}
+	return edges
+}
+
+// boundTo is the modules and security policies among resting, which is what rests on a table, that are bound
+// to it. As long as one is there, its versioning cannot be taken off (3729).
+func (g *Generator) boundTo(resting []*model.Element) []*model.Element {
+	return slices.DeleteFunc(slices.Clone(resting), func(e *model.Element) bool {
+		return e.Type != "SqlSecurityPolicy" && !isTrue(e, "IsSchemaBound")
+	})
+}
+
+// offNeeds has the versioning and change tracking of a table off after what is bound to it goes, and before the rest of its
+// alteration, that of its history, and the drop of its key or its history's index.
+func (g *Generator) offNeeds(changes []Change) (edges []deporder.Edge[int]) {
+	for i, c := range changes {
+		if !c.off && !(c.Target != nil && c.action() == Drop && !c.release && isVersioned(c.Target)) { // or it goes as a whole
+			continue
+		}
+		history := g.related(c.Target, "TemporalSystemVersioningHistoryTable")
+		for j, x := range changes {
+			if x.Target == nil || j == i || x.off {
+				continue
+			}
+			t := g.indexed(x.Target)
+			switch {
+			case !c.off:
+				if x.action() == Drop && t != nil && slices.Contains(history, t) {
+					edges = append(edges, deporder.Edge[int]{From: j, To: i, Bound: true})
+				}
+			case x.Target == c.Target, slices.Contains(history, x.Target), x.action() == Drop && t != nil && (t == c.Target || slices.Contains(history, t)):
+				edges = append(edges, deporder.Edge[int]{From: j, To: i, Bound: true})
+			case x.action() == Drop && len(g.boundTo([]*model.Element{x.Target})) > 0 && slices.Contains(g.restsOn(x.Target), c.Target):
+				edges = append(edges, deporder.Edge[int]{From: i, To: j, Bound: true})
+			}
+		}
+	}
+	return edges
 }
 
 // objects are the types whose names have to differ from each other's in a schema.
@@ -554,10 +789,21 @@ func inTheWay(source, target *Generator, changes []Change) ([]deporder.Edge[int]
 	}
 	var edges []deporder.Edge[int]
 	var problems []error
+	type made struct {
+		Change
+		i int
+	}
+	var all []made
 	for i, c := range changes {
-		if c.action() != Create {
-			continue
+		if c.action() == Create {
+			all = append(all, made{c, i})
 		}
+		for _, d := range c.inline {
+			all = append(all, made{d, i})
+		}
+	}
+	for _, c := range all {
+		i := c.i
 		if j, ok := at[c.replaces]; ok {
 			edges = append(edges, deporder.Edge[int]{From: i, To: j, Bound: true})
 		}
@@ -566,7 +812,7 @@ func inTheWay(source, target *Generator, changes []Change) ([]deporder.Edge[int]
 			for _, e := range target.index.Named(t.Name) {
 				for _, k := range target.clustered[e] {
 					if _, changes := at[k]; !changes && isTrue(k, "IsDisabled") {
-						problems = append(problems, fmt.Errorf("ddl: %s: %w: %s is disabled, and the server takes no other then", c, ErrInTheWay, label(k)))
+						problems = append(problems, fmt.Errorf("ddl: %s: %w: %s is disabled, and the server takes no other then", c.Change, ErrInTheWay, label(k)))
 					}
 				}
 			}
@@ -579,7 +825,7 @@ func inTheWay(source, target *Generator, changes []Change) ([]deporder.Edge[int]
 				j, ok := at[e]
 				switch {
 				case !ok:
-					problems = append(problems, fmt.Errorf("ddl: %s: %w: %s, which stays", c, ErrInTheWay, label(e)))
+					problems = append(problems, fmt.Errorf("ddl: %s: %w: %s, which stays", c.Change, ErrInTheWay, label(e)))
 				default:
 					edges = append(edges, deporder.Edge[int]{From: i, To: j, Bound: true})
 				}

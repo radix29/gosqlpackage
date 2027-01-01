@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) the same day. Next: W31. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) the same day. Next: W32. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -508,16 +508,19 @@ seeded changes are all found, and nothing else.
 
 - **W29 (M)** Done. `dac.NewPlan` of two models: what the `Drop…NotInSource`, `DoNotDropObjectTypes` and `ExcludeObjectTypes` options choose (`dac/plan.go`),
   what goes along or cannot go (`ddl.Work.Around`), its statements (`Drop`), and one order of drops, alterations and creations (`ddl.Migrate`). An
-  alteration has its place in the order, and is refused until W31 and W32. What the server would undo without a word is done again: permissions on a table
+  alteration has its place in the order; those of W32 are refused until then. What the server would undo without a word is done again: permissions on a table
   and its columns, and disabled indexes. `TestLiveDropOptions` compares the choice with Microsoft's Script; `TestLivePlan` takes databases from one random part
   of their objects to another, where no statement may fail at first and nothing may differ. The data-loss guards of a drop come with W34.
 - **W30 (M)** Done. Planner: what is in the way of a change is dropped and created again (`ddl.Work.Around`), with all that goes along, such as the permissions
   on a view; what only the target has comes back from its own model. Never a table, nor what could not be created again: then the change stays undone (`Plan.Kept`) or is refused.
   Changes that wait for each other are done by dropping first what would be altered. Modules that read what changes are refreshed (`Work.Refreshes`, `ScriptRefreshModule`).
   `TestLiveReplace` replaces random objects, after which nothing may differ, and takes off what is on a column, which the server has to drop then; `TestLivePlanAround` goes through `NewPlan`.
-- **W31 (M)** `ALTER` for tables, columns, constraints, indexes, which says by `Change.Replace` and `Change.Columns` what has to make way. Left to it, as parts of a table that
-  stays: a computed column on a changed column or on a function that is replaced, a default or rule that is bound to a column, the period and partitioning. Also what `Around` keeps
-  until then: the primary key of a table with versioning or change tracking. A table that loses its clustered index keeps the compression of that.
+- **W31 (M)** Done. `ALTER` for tables, columns, constraints and indexes (`dac/ddl/alter.go`, `alter_index.go`). `Work.Alteration` tells by `Change.Replace` and
+  `Change.Columns` what has to make way, by what the server holds on to for each kind of change (`Touch`), so that an index stays when its column only gets longer. In place where
+  Microsoft's makes the table anew: another key, versioning, the compression of a heap, a stored column that becomes a computed one. A computed column makes way for the function that it
+  calls, or the column that it reads, if it is among the last; versioning and change tracking are off for as long as the key or the history changes (`Work.Settle`). What needs the table made anew is
+  refused until W33: another order of the columns, `IDENTITY`, `rowversion`, the type of a period or of the partitioning column. `TestLiveAlter` takes each pair of
+  `dac/testdata/alter.sql` there and back, with rows; Microsoft's Script finds no difference. `TestLivePlan` drops and adds columns too.
 - **W32 (S)** `ALTER` for modules, principals, permissions, options, the rest.
 - **W33 (M)** Table rebuild, with the refusal of safeguard 3.
 - **W34 (M)** Alerts, guards, smart defaults.

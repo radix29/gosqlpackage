@@ -46,6 +46,9 @@ func (b *builder) indexOptions(o indexOptions) []string {
 		b.since(15, "2019", "OPTIMIZE_FOR_SEQUENTIAL_KEY")
 		out = append(out, "OPTIMIZE_FOR_SEQUENTIAL_KEY = ON")
 	}
+	if b.dropExisting {
+		out = append(out, "DROP_EXISTING = ON")
+	}
 	return append(out, b.compression(o.compression, o.xmlCompression, o.partitioned)...)
 }
 
@@ -117,6 +120,9 @@ func (b *builder) columnStoreIndex(x model.ColumnStoreIndex) {
 	var options []string
 	if x.CompressionDelay != 0 {
 		options = append(options, fmt.Sprintf("COMPRESSION_DELAY = %d", x.CompressionDelay))
+	}
+	if b.dropExisting {
+		options = append(options, "DROP_EXISTING = ON")
 	}
 	options = append(options, b.compression(x.DataCompressionOptions, nil, x.PartitionScheme != nil)...)
 	b.add(fmt.Sprintf("CREATE %s COLUMNSTORE INDEX %s ON %s%s%s%s%s%s;", clustered(x.IsClustered), b.quotedLast(x.Name), table, columns, order,

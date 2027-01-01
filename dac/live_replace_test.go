@@ -161,14 +161,18 @@ func (s *liveServer) freeColumns(t *testing.T, c *sql.Conn, m *model.Model, rand
 				continue
 			}
 			w := s.between(t, m, m)
-			w.Changes = []ddl.Change{{Source: table, Target: table, Columns: name[2:]}}
+			key := model.JoinName(name[2])
+			if !m.CaseSensitive {
+				key = strings.ToLower(key)
+			}
+			w.Changes = []ddl.Change{{Source: table, Target: table, Columns: map[string]ddl.Touch{key: ddl.Gone}}}
 			around := w.Around()
 			if len(around.Kept) > 0 {
 				t.Logf("%s: %s", n.Element.Name, around.Kept)
 				kept++
 				continue
 			}
-			all, err := ddl.Migrate(w.Source, w.Target, around.Replace)
+			all, err := ddl.Migrate(w.Source, w.Target, w.Settle(around.Replace))
 			if err != nil {
 				t.Fatalf("%s: %v", n.Element.Name, err)
 			}
@@ -177,7 +181,7 @@ func (s *liveServer) freeColumns(t *testing.T, c *sql.Conn, m *model.Model, rand
 				t.Fatal(err)
 			}
 			for _, x := range all {
-				if x.Action != ddl.Drop {
+				if x.Action != ddl.Drop && !strings.HasSuffix(x.SQL, "SET (SYSTEM_VERSIONING = OFF);") && !strings.HasSuffix(x.SQL, "DISABLE CHANGE_TRACKING;") {
 					continue
 				}
 				if _, err := tx.ExecContext(t.Context(), x.SQL); err != nil {

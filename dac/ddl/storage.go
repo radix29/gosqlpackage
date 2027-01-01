@@ -134,6 +134,9 @@ type partitionOption struct {
 
 // compression is the DATA_COMPRESSION and XML_COMPRESSION options, one for each value in use.
 func (b *builder) compression(data []model.DataCompression, xml []model.XMLCompression, partitioned bool) []string {
+	if b.spells {
+		data, xml = b.spelled(data, xml)
+	}
 	var d, x []partitionOption
 	for _, o := range data {
 		d = append(d, partitionOption{"DATA_COMPRESSION = " + keyword(b, "compression", o.CompressionLevel, compressionWords), o.PartitionNumber})

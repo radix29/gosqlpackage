@@ -127,9 +127,16 @@ func (g *Generator) Create(e *model.Element) ([]Statement, error) {
 
 func (g *Generator) build(e *model.Element) *builder {
 	b := &builder{Generator: g, element: e, afterRows: g.late[e]}
-	if g.inlineIn(e) != nil {
+	b.create()
+	return b
+}
+
+// create writes what creates b's element.
+func (b *builder) create() {
+	e := b.element
+	if b.inlineIn(e) != nil {
 		b.inlinePart(e) // the table has it: only for what is wrong with it
-		return b
+		return
 	}
 	switch e.Type {
 	case "SqlSchema":
@@ -223,7 +230,6 @@ func (g *Generator) build(e *model.Element) *builder {
 	default:
 		b.unsupported("an object of this type")
 	}
-	return b
 }
 
 func (b *builder) result(action string) ([]Statement, error) {
@@ -252,6 +258,9 @@ type builder struct {
 	afterRows bool // all batches are for when the rows are there
 	out       []Statement
 	problems  []error
+
+	dropExisting      bool // an index takes the place of the one with its name
+	spells, spellsXML bool // the compression in full: see spell
 }
 
 // create calls write with the view of b's element.

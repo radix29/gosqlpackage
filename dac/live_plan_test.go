@@ -52,8 +52,47 @@ func namesOf(e *model.Element, f func(relationship, name string)) {
 	}
 }
 
-// some is a part of m: without the elements that pick takes, and those that cannot be without these.
-func some(m *model.Model, create bool, pick func(*model.Element) bool) *model.Model {
+// without the last column of each table that pick takes, where the table can do without it, and what refers to it.
+func lessColumns(m *model.Model, pick func(*model.Element) bool) *model.Model {
+	isHistory := map[string]bool{}
+	for _, e := range m.Elements {
+		for _, n := range e.Relationship("TemporalSystemVersioningHistoryTable") {
+			isHistory[n.Name()] = true
+		}
+	}
+	out := *m
+	out.Elements = slices.Clone(m.Elements)
+	var gone []string
+	for i, e := range out.Elements {
+		columns := e.Relationship("Columns")
+		if e.Type != "SqlTable" || len(columns) < 2 || isHistory[e.Name] || len(e.Relationship("TemporalSystemVersioningHistoryTable")) > 0 || !pick(e) {
+			continue
+		}
+		last := columns[len(columns)-1].Element
+		used := false
+		less := *e
+		less.Relationships = slices.Clone(e.Relationships)
+		for j, r := range less.Relationships {
+			if r.Name == "Columns" {
+				less.Relationships[j].Entries = columns[:len(columns)-1]
+			}
+		}
+		namesOf(&less, func(_, name string) { used = used || name == last.Name })
+		stored := slices.ContainsFunc(columns[:len(columns)-1], func(n model.Entry) bool {
+			return n.Element.Type == "SqlSimpleColumn" && n.Element.Property("GraphType") == nil
+		})
+		// A period goes as a whole, and a column set does not come back over sparse columns.
+		if used || !stored || last.Property("GeneratedAlwaysType") != nil || last.Property("GraphType") != nil || last.Type == "SqlColumnSet" {
+			continue
+		}
+		out.Elements[i] = &less
+		gone = append(gone, last.Name)
+	}
+	return some(&out, true, func(*model.Element) bool { return false }, gone...)
+}
+
+// some is a part of m: without the elements that pick takes, and those that cannot be without these or the columns.
+func some(m *model.Model, create bool, pick func(*model.Element) bool, columns ...string) *model.Model {
 	out := *m
 	out.Elements = nil
 	top := map[string]bool{}
@@ -70,6 +109,9 @@ func some(m *model.Model, create bool, pick func(*model.Element) bool) *model.Mo
 		}
 	}
 	gone, goneKeys := map[string]bool{}, map[*model.Element]bool{}
+	for _, name := range columns {
+		gone[name] = true
+	}
 	left := slices.Clone(m.Elements)
 	first := true
 	for again := true; again; first = false {
@@ -80,7 +122,7 @@ func some(m *model.Model, create bool, pick func(*model.Element) bool) *model.Mo
 				if !relies(e, relationship, create) {
 					return
 				}
-				if p, err := model.SplitName(name); err == nil && !top[name] && len(p) > 2 {
+				if p, err := model.SplitName(name); err == nil && !top[name] && !gone[name] && len(p) > 2 {
 					name = model.JoinName(p[:2]...)
 				}
 				goes = goes || gone[name]
@@ -115,7 +157,8 @@ func some(m *model.Model, create bool, pick func(*model.Element) bool) *model.Mo
 					table = e.Name
 				}
 			}
-			goes = goes || slices.ContainsFunc(keys[table], func(k *model.Element) bool { return goneKeys[k] })
+			onView := e.Type == "SqlIndex" && table != "" // where only the clustered one takes the others along
+			goes = goes || slices.ContainsFunc(keys[table], func(k *model.Element) bool { return goneKeys[k] && (!onView || k.Property("IsClustered") != nil) })
 			if goes {
 				again, goneKeys[e] = true, true
 				if e.Name != "" {
@@ -186,17 +229,29 @@ func TestLivePlan(t *testing.T) {
 				}
 				functions[e.Name] = functions[e.Name] || e.Type == "SqlMultiStatementTableValuedFunction"
 			}
+			retains := map[string]bool{}
+			for _, e := range all.Elements {
+				if n := e.Relationship("TemporalSystemVersioningHistoryTable"); len(n) == 1 && e.Property("RetentionValue") != nil {
+					retains[n[0].Name()] = true
+				}
+			}
+			nameOn := func(e *model.Element) string {
+				if n := e.Relationship("IndexedObject"); len(n) == 1 {
+					return n[0].Name()
+				}
+				return ""
+			}
 			random := rand.New(rand.NewPCG(1, uint64(s.major)))
 			part := func(create bool, odds int) *model.Model {
 				return some(all, create, func(e *model.Element) bool {
 					switch {
 					case e.Property("IsWithGrantOption") != nil: // what rests on it would go too
 						return false
-					case len(e.Relationship("DataCompressionOptions")) > 0 && e.Type != "SqlTable": // a heap keeps that of the clustered index that it had
-						return false
 					case strings.Contains(e.Name, "GRAPH_UNIQUE_INDEX"): // the server makes it
 						return false
 					case strings.Contains(e.Name, "OnStill"): // in a read-only filegroup
+						return false
+					case retains[nameOn(e)]: // by which the server deletes old rows
 						return false
 					case hints[e.Name]: // a module names it, or the table needs it
 						return false
@@ -209,9 +264,16 @@ func TestLivePlan(t *testing.T) {
 					return o.drops(e.Type) && random.IntN(100) < odds
 				})
 			}
-			steps := []*model.Model{part(true, 100), all, part(true, 15), part(true, 30), all, part(true, 50), part(true, 100), all, part(false, 12)}
+			steps := []*model.Model{part(true, 100), all, part(true, 15), part(true, 30), all, part(true, 50), part(true, 100), all}
+			columns := func(m *model.Model, odds int) *model.Model {
+				// Not with a disabled clustered index, nor in a read-only filegroup.
+				return lessColumns(m, func(e *model.Element) bool {
+					return !off[e.Name] && !strings.Contains(e.Name, "OnStill") && random.IntN(100) < odds
+				})
+			}
+			steps = append(steps, columns(all, 50), all, columns(part(true, 30), 100), all, part(false, 12))
 			if name == "memory" {
-				steps = steps[:4] // these take 8 s each
+				steps = append(steps[:4], steps[len(steps)-5:len(steps)-3]...) // these take 8 s each
 			}
 			for i, next := range steps {
 				p, err := NewPlan(t.Context(), next, now, o)

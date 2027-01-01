@@ -94,7 +94,8 @@ DROP INDEX [SP_p] ON [dbo].[Docs];
 DROP INDEX [XS_path] ON [dbo].[Docs];
 DROP INDEX [XS_value] ON [dbo].[Docs];
 DROP INDEX [XP] ON [dbo].[Docs];
-ALTER TABLE [dbo].[Docs] DROP CONSTRAINT [PK_Docs];`, ""},
+ALTER TABLE [dbo].[Docs] DROP CONSTRAINT [PK_Docs];
+ALTER TABLE [dbo].[Docs] REBUILD WITH (DATA_COMPRESSION = NONE);`, ""},
 		{"a key that a spatial index needs", without(t, schema, "[PK_Docs]"), schema, nil, "", "SqlPrimaryKeyConstraint [dbo].[PK_Docs]: SqlSpatialIndex [dbo].[Docs].[SP_g] stays, which needs it"},
 		{"a key that a foreign key rests on", without(t, schema, "[PK_CycleA]"), schema, nil, "", "SqlPrimaryKeyConstraint [dbo].[PK_CycleA]: SqlForeignKeyConstraint [dbo].[FK_BA] stays, which needs it"},
 		{"a unique key that none rests on", without(t, schema, "[UQ_Customer_guid]"), schema, nil, "ALTER TABLE [sales].[Customer] DROP CONSTRAINT [UQ_Customer_guid];", ""},
@@ -136,6 +137,35 @@ DROP FULLTEXT INDEX ON [dbo].[Untracked];`, ""},
 		}
 		if got := statementsOf(p); got != c.want || strings.Join(kept, "\n") != c.kept {
 			t.Errorf("%s:\n got %s\nwant %s\nkept %s\nwant %s", c.name, got, c.want, strings.Join(kept, "\n"), c.kept)
+		}
+	}
+}
+
+// An index that only the target has, and is to stay, keeps its column: the plan is an error.
+func TestPlanColumnInUse(t *testing.T) {
+	source := without(t, "17/schema", "[dbo].[Docs].[SP_g]")
+	for _, e := range source.Elements {
+		for i, r := range e.Relationships {
+			if e.Name == "[dbo].[Docs]" && r.Name == "Columns" {
+				e.Relationships[i].Entries = slices.DeleteFunc(r.Entries, func(n model.Entry) bool { return n.Element.Name == "[dbo].[Docs].[g]" })
+			}
+		}
+	}
+	for _, drop := range []bool{false, true} {
+		o := DefaultPublishOptions()
+		o.DropIndexesNotInSource = drop
+		p, err := NewPlan(t.Context(), source, modelOf(t, "17/schema"), o)
+		if !drop {
+			if !errors.Is(err, ddl.ErrUnsupported) || !strings.Contains(err.Error(), "[SP_g] stays, which needs it") {
+				t.Errorf("%v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := statementsOf(p), "DROP INDEX [SP_g] ON [dbo].[Docs];\nALTER TABLE [dbo].[Docs] DROP COLUMN [g];"; got != want {
+			t.Errorf("got %s", got)
 		}
 	}
 }

@@ -83,12 +83,12 @@ for {
 version of SQL Server: the options of the database, logins, users, roles, permissions,
 extended properties, schemas, types, tables (temporal and graph too), constraints,
 indexes, partitioning, filegroups, modules, triggers, sequences, synonyms, XML
-schemas, rules, defaults and security policies so far. It refuses with
+schemas, rules, defaults, security policies and full-text search so far. It refuses with
 `ddl.ErrUnsupported` what it cannot write in full, an attribute as much as an
 object. `CreateAll` gives the batches of many elements in the order that they need, those
 marked `AfterRows` behind the others, and `ddl.Run` runs them. A `Statement` marked
 `Secret` holds a password, one marked `Master` runs in `master` (a login of Azure SQL Database).
-`Advance` gives the batch for a sequence's last value.
+`Advance` gives the batch for a sequence's last value. A full-text index, and a module that searches one, is `AfterRows`.
 
 A `tableLoader` (`dac/load.go`) loads the files of rows of one table with gosmo's bulk load,
 each file one transaction, several at a time. It runs between the batches before the rows
@@ -118,7 +118,7 @@ does not have, and where the head, the body and the foot of a package begin. `mo
 lists the names in a body.
 
 `dac/internal/catalog` reads a live database into a `model.Model` (`catalog.Read`), one query
-for each kind of thing, all on one session: all but Service Broker and full-text search so far, written as
+for each kind of thing, all on one session: all but Service Broker so far, written as
 Extract does. What depends on what is written last (`dependency.go`), when all columns are known, and
 then the numbers that tell elements of one name apart (`number.go`).
 What a package of ours cannot have is found by `searches` (`inventory.go`) or on the way, and refused or left out with all

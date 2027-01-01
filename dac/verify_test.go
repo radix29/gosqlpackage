@@ -81,7 +81,12 @@ func TestNotInBacpac(t *testing.T) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
-	_, m := openPackage(t, "testdata/packages/17/options.dacpac")
+	_, m := openPackage(t, "testdata/packages/17/search.dacpac")
+	if got, want := texts(notInBacpac(m)), []string{"[dbo].[Meaning] it has STATISTICAL_SEMANTICS", "[spl] Azure SQL Database has no search property lists", "[spl].[Author] Azure SQL Database has no search property lists",
+		"[spl].[Title] Azure SQL Database has no search property lists", "[spl_owned] Azure SQL Database has no search property lists"}; !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+		t.Errorf("search: %q", got)
+	}
+	_, m = openPackage(t, "testdata/packages/17/options.dacpac")
 	got := texts(notInBacpac(m))
 	slices.Sort(got)
 	want := []string{`[NT AUTHORITY\SYSTEM] it is a Windows login`, "[guests] it is a user of a Windows account", "[sys_acc] it is a user of a Windows account"}

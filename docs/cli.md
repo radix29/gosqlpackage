@@ -128,6 +128,8 @@ a database made from a BACPAC, its constraints as trusted as those of the source
 - **What gosqlpackage cannot create in full** is `UNSUPPORTED` (11), all of it in the set
   `unsupported` (`type`, `object`, `problem`), before anything is changed.
   `/p:AllowUnsupportedObjects=True` leaves it out, with its rows and what needs it.
+- **Full-text indexes** are made after the rows, and fill in the background. A server without full-text search makes them
+  `UNSUPPORTED`, with the modules that search them. Stoplists come without their words, which no package has.
 - **A failure or Ctrl+C** later leaves the database as it is, with a warning and what is loaded.
 - `/MaxParallelism:` files at a time (8). `/ModelFilePath:` is a `model.xml` in place of
   the package's; the checksum is not checked then.

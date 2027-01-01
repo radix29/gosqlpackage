@@ -59,10 +59,6 @@ var searches = []search{
 	{"", whole, `SELECT 'SqlRemoteServiceBinding', 0, b.name, NULL, '' FROM sys.remote_service_bindings b`},
 	{"", whole, `SELECT 'SqlBrokerPriority', 0, p.name, NULL, '' FROM sys.conversation_priorities p`},
 	{"", whole, `SELECT IIF(n.parent_class = 0, 'SqlDatabaseEventNotification', 'SqlQueueEventNotification'), 0, n.name, NULL, '' FROM sys.event_notifications n`},
-	{"", whole, `SELECT 'SqlFullTextCatalog', 0, c.name, NULL, '' FROM sys.fulltext_catalogs c`},
-	{"", whole, `SELECT 'SqlFullTextStopList', 0, l.name, NULL, '' FROM sys.fulltext_stoplists l`},
-	{"", whole, `SELECT 'SqlSearchPropertyList', 0, l.name, NULL, '' FROM sys.registered_search_property_lists l`},
-	{"", whole, `SELECT 'SqlFullTextIndex', o.schema_id, o.name, NULL, '' FROM sys.fulltext_indexes f JOIN sys.objects o ON o.object_id = f.object_id`},
 	{"", whole, `SELECT 'SqlCertificate', 0, c.name, NULL, '' FROM sys.certificates c`},
 	{"", whole, `SELECT 'SqlAsymmetricKey', 0, k.name, NULL, '' FROM sys.asymmetric_keys k`},
 	{"", whole, `SELECT IIF(k.symmetric_key_id = 101, 'SqlMasterKey', 'SqlSymmetricKey'), 0, k.name, NULL, '' FROM sys.symmetric_keys k`},
@@ -119,6 +115,9 @@ var searches = []search{
 	WHERE s.is_incremental = 1 AND i.is_unique_constraint = 1 AND o.is_ms_shipped = 0`},
 	{"stats.has_persisted_sample", lost, `SELECT IIF(s.user_created = 1, 'SqlStatistic', 'SqlIndex'), o.schema_id, o.name, s.name, 'PERSIST_SAMPLE_PERCENT' FROM sys.stats s JOIN sys.objects o ON o.object_id = s.object_id
 	WHERE s.has_persisted_sample = 1 AND s.auto_created = 0 AND o.is_ms_shipped = 0`},
+
+	// Of full-text search.
+	{"", lost, `SELECT 'SqlFullTextStopList', 0, l.name, NULL, 'its stopwords' FROM sys.fulltext_stoplists l WHERE EXISTS (SELECT 1 FROM sys.fulltext_stopwords w WHERE w.stoplist_id = l.stoplist_id)`},
 
 	// Owners and permissions.
 	{"", lost, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'its owner ' + QUOTENAME(u.name) FROM sys.objects o JOIN sys.database_principals u ON u.principal_id = o.principal_id WHERE o.is_ms_shipped = 0 AND o.type <> 'TT'`},

@@ -64,6 +64,8 @@ var goneKinds = map[string]string{
 	"SqlMultiStatementTableValuedFunction": "", "SqlAggregate": "", "SqlQueue": "", "SqlDmlTrigger": "", "SqlUser": "",
 	"SqlUserDefinedType": "SqlType", "SqlPartitionFunction": "SqlPartitionFunction", "SqlDatabaseDdlTrigger": "SqlDatabaseDdlTrigger",
 	"SqlJsonIndex": "SqlIndexBase", "SqlSelectiveXmlIndex": "SqlIndexBase", "SqlVectorIndex": "SqlIndexBase",
+	// Export refuses these.
+	"SqlSearchPropertyList": "SqlSearchPropertyList", "SqlFullTextIndex": "SqlFullTextIndex",
 }
 
 // refuse leaves an object out of the model, with all that needs it.
@@ -180,11 +182,20 @@ func (r *reader) needsGone(top, e *model.Element) (needed string, isPart bool) {
 			}
 			typ, name, ok := r.goneBehind(e, x.Name, n)
 			if !ok {
+				if isDependency(x.Name) && n.Reference != nil {
+					if name, ok := r.searchesGone(top, n.Reference.Name); ok {
+						needed = "SqlFullTextIndex " + name
+					}
+				}
 				continue
 			}
 			switch x.Name {
 			case "DefiningTable", "IndexedObject", "Subject", "Parent", "ParentProc", "SecuredObject", "Grantee", "Host", "Member", "Role":
 				return "", true
+			case "SearchPropertyList":
+				if e.Type == "SqlSearchProperty" {
+					return "", true
+				}
 			case "Authorizer", "BoundTargets", "ForObject":
 				continue
 			}

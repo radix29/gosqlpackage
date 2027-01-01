@@ -85,13 +85,22 @@ func (s *liveServer) same(t *testing.T, dac, bac, database string) {
 	report("rows", diff, err)
 }
 
+// skipWithout skips what the test server of 2016 cannot have.
+func (s *liveServer) skipWithout(t *testing.T, name string) {
+	t.Helper()
+	if (name == "fulltext" || name == "search") && s.major < 14 {
+		t.Skip("it has no full-text search")
+	}
+}
+
 // TestLiveImport imports the corpus: schema and rows are those of the source, also what
 // Microsoft's own Import loses or fails on.
 func TestLiveImport(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "unimportable", "attributes"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "unimportable", "attributes", "fulltext"} {
 		t.Run(name, func(t *testing.T) {
+			s.skipWithout(t, name)
 			t.Parallel()
 			file := fmt.Sprintf("testdata/packages/%d/%s", s.major, name)
 			_, m := openPackage(t, file+".bacpac")

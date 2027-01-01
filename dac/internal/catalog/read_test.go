@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -524,5 +525,47 @@ func TestReadLeaveOut(t *testing.T) {
 		if e.Type == "SqlUser" || e.Type == "SqlPermissionStatement" {
 			t.Errorf("%s %s is there", e.Type, e.Name)
 		}
+	}
+}
+
+// A module that searches a full-text index that is left out goes too, one that only reads the table
+// stays. The properties of a search property list go with it, without a word.
+func TestLeaveOutFullText(t *testing.T) {
+	r := &reader{m: &model.Model{}, gone: map[thing]string{}}
+	r.add("SqlTable", "[dbo].[T]")
+	module := func(typ, name, dependencies, body string, to ...model.Entry) {
+		e := r.add(typ, name)
+		script := "BodyScript"
+		if typ == "SqlView" {
+			script = "QueryScript"
+		}
+		setScript(e, script, body)
+		e.Annotations = append(e.Annotations, &model.Annotation{Type: annModuleText, Properties: []model.Property{{Name: "HeaderContents", Value: "CREATE x AS"}, {Name: "Length", Value: strconv.Itoa(len("CREATE x AS" + body))}}})
+		relate(e, dependencies, to...)
+	}
+	module("SqlView", "[dbo].[Searches]", "QueryDependencies", " SELECT a FROM dbo.T WHERE CONTAINS(a, 'x')", refer("[dbo].[T]"), refer("[dbo].[T].[a]"))
+	module("SqlProcedure", "[dbo].[ByColumn]", "BodyDependencies", " SELECT a FROM dbo.S WHERE FREETEXT(a, 'x')", refer("[dbo].[S]"), refer("[dbo].[T].[a]"))
+	module("SqlView", "[dbo].[Reads]", "QueryDependencies", " SELECT a FROM dbo.T -- CONTAINS(a, 'x')", refer("[dbo].[T]"))
+	list := r.add("SqlSearchPropertyList", "[l]")
+	relate(r.add("SqlSearchProperty", "[l].[p]"), "SearchPropertyList", refer("[l]"))
+	index := r.add("SqlFullTextIndex", "[dbo].[T]")
+	relate(index, "SearchPropertyList", refer("[l]"))
+	relate(index, "IndexedObject", refer("[dbo].[T]"))
+	r.leaveOutMore([]model.Problem{{Element: list, Text: "x"}})
+	r.leaveOut()
+	var got, left []string
+	for _, x := range r.refused {
+		got = append(got, x.String())
+	}
+	for _, e := range r.m.Elements {
+		left = append(left, e.Type+" "+e.Name)
+	}
+	const needs = ": not supported: it needs SqlFullTextIndex [dbo].[T], which is refused"
+	if want := []string{"SqlSearchPropertyList [l]: not supported: x", "SqlFullTextIndex [dbo].[T]: not supported: it needs SqlSearchPropertyList [l], which is refused",
+		"SqlView [dbo].[Searches]" + needs, "SqlProcedure [dbo].[ByColumn]" + needs}; !slices.Equal(got, want) {
+		t.Errorf("refused:\n%s", strings.Join(got, "\n"))
+	}
+	if want := []string{"SqlTable [dbo].[T]", "SqlView [dbo].[Reads]"}; !slices.Equal(left, want) {
+		t.Errorf("left: %q", left)
 	}
 }

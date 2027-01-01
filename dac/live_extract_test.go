@@ -52,8 +52,9 @@ func TestLiveExtract(t *testing.T) {
 	t.Parallel()
 	s := live(t)
 	// Those with a bacpac passed the same check of their names by Microsoft's Export.
-	for name, verified := range map[string]bool{"empty": true, "names": true, "schema": true, "types": true, "attributes": true, "heads": false} {
+	for name, verified := range map[string]bool{"empty": true, "names": true, "schema": true, "types": true, "attributes": true, "heads": false, "fulltext": true, "search": false} {
 		t.Run(name, func(t *testing.T) {
+			s.skipWithout(t, name)
 			t.Parallel()
 			database := "gosmo_extract_" + name
 			s.source(t, name, database)

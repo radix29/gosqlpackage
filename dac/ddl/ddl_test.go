@@ -41,6 +41,7 @@ var written = []string{
 	"SqlSchema", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlUserDefinedDataType", "SqlTableType", "SqlTable",
 	"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint",
 	"SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic",
+	"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList", "SqlSearchProperty", "SqlFullTextIndex",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault", "SqlSecurityPolicy",
 	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlPermissionStatement", "SqlExtendedProperty",
@@ -401,6 +402,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"Grantor":               func(*model.Element, string) bool { return true },
 		"LoginIdentifierScript": func(*model.Element, string) bool { return true },
 		"IsCheckPolicyOn":       func(e *model.Element, _ string) bool { return isTrue(e, "IsMappedToWindowsLogin") },
+		"IsAccentSensitive":     func(_ *model.Element, v string) bool { return v == "True" }, // written though it is the default
 		"XMin":                  func(_ *model.Element, v string) bool { return v == "0" },
 		"YMin":                  func(_ *model.Element, v string) bool { return v == "0" },
 	}
@@ -410,7 +412,7 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"Parent", "IsDisabled", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction", "EventType", "Order",
 	}
 	seen := 0
-	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "projects/shop",
+	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "17/fulltext", "17/search", "projects/shop",
 		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables", "projects/principals", "projects/security_objects"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})

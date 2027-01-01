@@ -16,7 +16,7 @@ assembly_files assembly_modules assembly_references assembly_types module_assemb
 conversation_endpoints conversation_groups transmission_queue: messages of Service Broker under way
 service_contract_message_usages service_contract_usages service_queue_usages service_queues message_type_xml_schema_collection_usages: of Service Broker, whose objects are refused
 fulltext_document_types fulltext_languages fulltext_semantic_languages fulltext_semantic_language_statistics_database fulltext_system_stopwords: of the server's full-text search
-fulltext_index_catalog_usages fulltext_index_columns fulltext_index_fragments fulltext_stopwords registered_search_properties: of full-text objects, which are refused
+fulltext_index_catalog_usages fulltext_index_fragments: where and how the index is stored
 column_encryption_key_values key_encryptions openkeys master_key_passwords database_credentials: of keys and credentials, which are refused
 external_language_files external_libraries_installed external_library_files external_library_setup_errors external_stream_columns external_job_streams external_table_columns external_table_partitioning_columns external_tables external_table_schema_changed_mdsync: of external objects, which are refused
 filetables filetable_system_defined_objects: of FileTables, which are refused
@@ -44,7 +44,7 @@ hash_indexes=indexes xml_indexes=indexes table_types=types filegroups=data_space
 assemblies.* asymmetric_keys.* certificates.* column_encryption_keys.* column_master_keys.* symmetric_keys.* crypt_properties.* database_scoped_credentials.*: refused
 conversation_priorities.* event_notifications.* remote_service_bindings.* routes.* service_contracts.* service_message_types.* services.*: refused
 external_data_sources.* external_file_formats.* external_languages.* external_libraries.* external_models.* external_streams.* external_streaming_jobs.*: refused
-fulltext_catalogs.* fulltext_indexes.* fulltext_stoplists.* registered_search_property_lists.* database_audit_specifications.* plan_guides.* sensitivity_classifications.*: refused
+database_audit_specifications.* plan_guides.* sensitivity_classifications.*: refused
 
 # Columns.
 *.create_date *.modify_date: when it was made; no schema
@@ -69,6 +69,10 @@ databases.is_published databases.is_subscribed databases.is_merge_published data
 databases.is_federation_member databases.is_result_set_caching_on databases.is_tempdb_spill_to_remote_store databases.is_stale_page_detection_on databases.is_data_lake_replication_enabled databases.data_compaction databases.data_lake_log_publishing databases.is_vorder_enabled databases.is_proactive_statistics_refresh_on: of Synapse and Fabric, which are not supported
 databases.is_memory_optimized_enabled databases.is_data_retention_enabled: whether it could be used; its use is seen at the tables
 filegroups.filegroup_guid filegroups.log_filegroup_id: a number that the server gives, and always NULL
+fulltext_catalogs.path fulltext_catalogs.data_space_id fulltext_catalogs.file_id fulltext_catalogs.is_importing: not in use since 2008
+fulltext_indexes.has_crawl_completed fulltext_indexes.crawl_type fulltext_indexes.crawl_start_date fulltext_indexes.crawl_end_date fulltext_indexes.incremental_timestamp: how far it is filled
+fulltext_indexes.index_version: of FULLTEXT_INDEX_VERSION, when the index was made
+fulltext_stopwords.stopword fulltext_stopwords.language fulltext_stopwords.language_id: a package has no words, which the inventory lists
 foreign_keys.key_index_id: the server chooses the key
 index_columns.data_clustering_ordinal key_constraints.is_enforced: of Synapse and Fabric, which are not supported
 indexes.is_ignored_in_optimization indexes.auto_created: from automatic tuning, as is an index that it made

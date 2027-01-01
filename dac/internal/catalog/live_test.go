@@ -41,6 +41,7 @@ var typesRead = []string{
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlRule", "SqlDefault",
 	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlApplicationRole", "SqlRoleMembership", "SqlSchema", "SqlPermissionStatement", "SqlExtendedProperty",
 	"SqlSequence", "SqlSynonym", "SqlSecurityPolicy",
+	"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty",
 }
 
 // otherwise are the texts that are not those of Extract, on purpose, by source.
@@ -194,8 +195,12 @@ func TestLive(t *testing.T) {
 	t.Run("all", func(t *testing.T) {
 		const corpus = "../../testdata/corpus/"
 		for i, source := range []string{corpus + "empty.sql", corpus + "names.sql", corpus + "schema.sql", corpus + "types.sql", corpus + "options.sql",
-			corpus + "server.sql", corpus + "memory.sql", corpus + "unimportable.sql", corpus + "heads.sql", corpus + "attributes.sql", "../../ddl/testdata/extra.sql", "../../ddl/testdata/order.sql", "../../ddl/testdata/database.sql", "testdata/extra.sql", "testdata/modules.sql", "testdata/principals.sql"} {
+			corpus + "server.sql", corpus + "memory.sql", corpus + "unimportable.sql", corpus + "heads.sql", corpus + "attributes.sql", "../../ddl/testdata/extra.sql", "../../ddl/testdata/order.sql", "../../ddl/testdata/database.sql", "testdata/extra.sql", "testdata/modules.sql", "testdata/principals.sql",
+			corpus + "fulltext.sql", corpus + "search.sql", "testdata/fulltext.sql"} {
 			t.Run(source, func(t *testing.T) {
+				if major < 14 && (strings.HasSuffix(source, "fulltext.sql") || strings.HasSuffix(source, "search.sql")) {
+					t.Skip("the test server of 2016 has no full-text search")
+				}
 				t.Parallel()
 				name := "gosmo_catalog_" + strconv.Itoa(i)
 				live.create(t, name, source)

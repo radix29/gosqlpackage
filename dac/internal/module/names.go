@@ -94,3 +94,16 @@ func before(at func(int) token, i int) string {
 	}
 	return ""
 }
+
+// SearchesFullText tells whether a text has a predicate or a function of full-text search. The server
+// creates a module with one only when the full-text index is there, a procedure too.
+func SearchesFullText(text string) bool {
+	all, _ := tokens(text)
+	for i, t := range all {
+		if t.isAny("CONTAINS", "FREETEXT", "CONTAINSTABLE", "FREETEXTTABLE", "SEMANTICKEYPHRASETABLE", "SEMANTICSIMILARITYTABLE", "SEMANTICSIMILARITYDETAILSTABLE") &&
+			i+1 < len(all) && all[i+1].is("(") && (i == 0 || !all[i-1].is(".")) {
+			return true
+		}
+	}
+	return false
+}

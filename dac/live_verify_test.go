@@ -54,9 +54,16 @@ func (s *liveServer) toVerify(t *testing.T, database, login string) {
 		`CREATE USER windows FOR LOGIN [NT AUTHORITY\SYSTEM]`, "GRANT CONNECT TO guest", "CREATE PROCEDURE dbo.P_replicated WITH RECOMPILE FOR REPLICATION AS SELECT 1 AS x",
 		"CREATE SECURITY POLICY dbo.Pol WITH (STATE = OFF)", "EXEC sys.sp_addextendedproperty N'e', 1, N'SCHEMA', N'dbo', N'SECURITY POLICY', N'Pol'",
 		"CREATE TRIGGER T_event ON DATABASE FOR DDL_COLUMN_MASTER_KEY_EVENTS, DROP_ASSEMBLY AS RETURN",
+		"CREATE SEARCH PROPERTY LIST spl; ALTER SEARCH PROPERTY LIST spl ADD N'Title' WITH (PROPERTY_SET_GUID = 'F29F85E0-4FF9-1068-AB91-08002B27B3D9', PROPERTY_INT_ID = 2);",
 	} {
 		if _, err := c.ExecContext(t.Context(), q); err != nil {
 			t.Fatalf("%v\n%s", err, q)
+		}
+	}
+	if s.major >= 17 { // the others have no database for semantics
+		if _, err := c.ExecContext(t.Context(), `CREATE FULLTEXT CATALOG c; CREATE TABLE dbo.Meaning (id int NOT NULL CONSTRAINT PK_Meaning PRIMARY KEY, t nvarchar(max) NULL);
+CREATE FULLTEXT INDEX ON dbo.Meaning (t LANGUAGE 1033 STATISTICAL_SEMANTICS) KEY INDEX PK_Meaning ON c`); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -149,7 +156,7 @@ func TestLiveExportCheck(t *testing.T) {
 				if !ok {
 					t.Fatalf("Microsoft's: %v", err)
 				}
-				want := named(refusal.Output, `Error SQL\d+: `+anElement, `The element [\w ]+: (\[.+\]) has property`, `SQL\d+: [\w ]+: (\[.+\]) contains a statement`, `for the target object '(guest)'`)
+				want := named(refusal.Output, `Error SQL\d+: `+anElement, `The element [\w ]+: (\[.+\]) (?:has property|is not supported)`, `The element Full-text Index on (\[.+\]) has property`, `SQL\d+: [\w ]+: (\[.+\]) contains a statement`, `for the target object '(guest)'`)
 				if i := slices.Index(want, "guest"); i >= 0 {
 					want[i] = "[guest]"
 					slices.Sort(want)
@@ -170,8 +177,9 @@ func TestLiveExportCheck(t *testing.T) {
 func TestLiveExportCheckTakes(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"names", "schema", "types", "attributes"} {
+	for _, name := range []string{"names", "schema", "types", "attributes", "fulltext"} {
 		t.Run(name, func(t *testing.T) {
+			s.skipWithout(t, name)
 			t.Parallel()
 			database := "gosmo_takes_" + name
 			s.source(t, name, database)

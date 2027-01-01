@@ -14,7 +14,8 @@ func kindOf(typ string) string {
 		return "SqlType"
 	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic":
 		return "SqlIndexBase"
-	case "SqlSchema", "SqlLogin", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger", "SqlXmlSchemaCollection":
+	case "SqlSchema", "SqlLogin", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger", "SqlXmlSchemaCollection",
+		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty":
 		return typ
 	}
 	return ""
@@ -25,12 +26,18 @@ func kindMeant(e *model.Element, relationship, name string) string {
 	switch relationship {
 	case "Schema", "DefaultSchema":
 		return "SqlSchema"
-	case "Login", "PartitionFunction", "PartitionScheme", "Type", "XmlSchemaCollection":
+	case "Login", "PartitionFunction", "PartitionScheme", "Type", "XmlSchemaCollection", "SearchPropertyList":
 		return "Sql" + relationship
 	case "Filegroup", "DefaultFilegroup", "FilegroupForTextImage":
 		return "SqlFilegroup"
 	case "UsingPrimaryXmlIndex":
 		return "SqlIndexBase"
+	case "Catalog", "StopList":
+		return "SqlFullText" + relationship
+	case "KeyName": // of a constraint, or of an index, whose name has that of its table
+		if parts, err := model.SplitName(name); err == nil && len(parts) == 3 {
+			return "SqlIndexBase"
+		}
 	case "BoundTargets":
 		if parts, err := model.SplitName(name); err == nil && len(parts) == 2 {
 			return "SqlType"
@@ -45,7 +52,8 @@ func kindMeant(e *model.Element, relationship, name string) string {
 			class = "Sql" + class[strings.LastIndexByte(class, '.')+1:]
 		}
 		switch class {
-		case "SqlSchema", "SqlType", "SqlXmlSchemaCollection", "SqlIndexBase", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger":
+		case "SqlSchema", "SqlType", "SqlXmlSchemaCollection", "SqlIndexBase", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger",
+			"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList":
 			return class
 		}
 	default:

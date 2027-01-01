@@ -25,10 +25,6 @@
 13 SqlBrokerPriority [bp]: not supported
 13 SqlDatabaseEventNotification [en]: not supported
 13 SqlQueueEventNotification [enq]: not supported
-14 SqlFullTextCatalog [ftc]: not supported
-14 SqlFullTextStopList [sl]: not supported
-14 SqlSearchPropertyList [spl]: not supported
-14 SqlFullTextIndex [dbo].[Searched]: not supported
 13 SqlCertificate [cert]: not supported
 13 SqlAsymmetricKey [asym]: not supported
 13 SqlMasterKey [##MS_DatabaseMasterKey##]: not supported
@@ -54,6 +50,7 @@
 13 lost SqlTableType [dbo].[InOrder].[cx]: not supported: the index is clustered
 13 lost SqlUniqueConstraint [dbo].[UQ_Parted]: not supported: incremental statistics
 17 lost SqlStatistic [dbo].[Sampled].[st_sampled]: not supported: PERSIST_SAMPLE_PERCENT
+14 lost SqlFullTextStopList [sl]: not supported: its stopwords
 13 lost SqlTable [dbo].[Owned]: not supported: its owner [keeper]
 13 lost SqlUserDefinedDataType [dbo].[OwnedType]: not supported: its owner [keeper]
 13 lost SqlXmlSchemaCollection [dbo].[OwnedXml]: not supported: its owner [keeper]
@@ -75,6 +72,7 @@
 17 SqlJsonIndex [dbo].[Half].[jx]: not supported: an index of the type JSON
 17 SqlVectorIndex [dbo].[Vectors].[vx]: not supported: an index of the type VECTOR
 13 SqlRole [of_cert_user]: not supported: its owner [of_cert], which is refused
+14 SqlFullTextCatalog [of_cert_user]: not supported: its owner [of_cert], which is refused
 13 SqlTable [dbo].[UsesClr]: not supported: it needs SqlUserDefinedType [dbo].[Clr], which is refused
 13 SqlView [dbo].[OverSecret]: not supported: it needs SqlView [dbo].[SecretView], which is refused
 13 SqlView [dbo].[OverOver]: not supported: it needs SqlView [dbo].[OverSecret], which is refused

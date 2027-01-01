@@ -8,7 +8,7 @@ W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same d
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
-(`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`). Next: W23. Facts it rests on: `docs/format.md`.
+(`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 the same day. Next: W24. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -406,7 +406,7 @@ package decodes with row counts equal to `Origin.xml`.
 
 *Usable:* `/Action:Import` of Microsoft's bacpacs. *Done when* rows and schema
 equal those of the source, on all three versions, for the corpus's `empty`, `names`,
-`schema` and `types`. `memory` and `fulltext` are refused by name until phase 5;
+`schema` and `types`. `memory` is refused by name until W24;
 `unimportable` holds what MS's own Import fails on, and is checked against its source.
 
 ### Phase 3: Extract
@@ -473,7 +473,10 @@ our bacpac and rows and schema match.
 
 ### Phase 5: real databases
 
-- **W23 (M)** v1 B: full-text, through reading, writing and DDL.
+- **W23 (M)** Done. v1 B: full-text, through reading (`dac/internal/catalog/fulltext.go`), writing and DDL (`dac/ddl/fulltext.go`): catalogs,
+  indexes, stoplists, search property lists, permissions on them. The words of a stoplist are lost by Extract: a warning. Import makes the
+  indexes, and the modules that search them, after the rows, and refuses them where full-text search is not installed. Facts:
+  `docs/format.md` § Full-text search. AdventureWorks was not tried: no test server has it.
 - **W24 (M)** v1 B: memory-optimized tables, native modules.
 
 *Usable:* Extract, Export and Import of real databases. *Done when*

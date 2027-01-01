@@ -61,13 +61,21 @@ func TestImportRefuses(t *testing.T) {
 			t.Errorf("%s: it ran %s", c.name, w)
 		}
 	}
-	// All of it is listed, and nothing else: a full-text index has the name of its table.
-	for name, n := range map[string]int{"memory": 9, "fulltext": 4} {
-		_, err := Import(t.Context(), gosmotest.New(t).Server(), full(name), "d", ImportOptions{})
+	// All of it is listed, and nothing else: a full-text index has the name of its table. Without full-text search there are
+	// its six indexes, and the three modules that search one; the procedure that reads one of these is none of them.
+	for name, n := range map[string]int{"memory": 9, "fulltext": 9} {
+		_, err := Import(t.Context(), fullTextServer(t, false).Server(), full(name), "d", ImportOptions{})
 		if e, ok := errors.AsType[*UnsupportedError](err); !ok || len(e.Refused) != n {
 			t.Errorf("%s: want %d: %v", name, n, err)
 		}
 	}
+}
+
+// fullTextServer answers whether full-text search is installed.
+func fullTextServer(t *testing.T, installed bool) *gosmotest.Fake {
+	n := map[bool]int64{true: 1}[installed]
+	return gosmotest.New(t).On("IsFullTextInstalled", gosmotest.Rows([]any{n, int64(0), int64(1), int64(2)})).
+		On("sys.fulltext_languages", gosmotest.Rows()).On("sys.fulltext_document_types", gosmotest.Rows())
 }
 
 // importServer answers as a server would that has no database d until it is told to make

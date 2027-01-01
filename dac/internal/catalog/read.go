@@ -66,7 +66,7 @@ func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []R
 		for _, read := range []func() error{
 			r.database, r.principals, r.schemas, r.inventory, r.memberships, r.dataSpaces, r.databaseOptions, r.types, r.partitionFunctions, r.partitionSchemes, r.xmlSchemas,
 			r.tables, r.tableTypes, r.modules, r.parameters, r.triggerEvents, r.dependencies, r.sequences, r.synonyms, r.columns, r.bindings,
-			r.defaults, r.checks, r.compression, r.xmlCompression, r.indexes, r.foreignKeys, r.edgeConstraints, r.statistics,
+			r.defaults, r.checks, r.compression, r.xmlCompression, r.indexes, r.fullText, r.foreignKeys, r.edgeConstraints, r.statistics,
 			r.securityPolicies, r.permissions, r.extendedProperties,
 		} {
 			if err := read(); err != nil {

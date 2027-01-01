@@ -23,8 +23,12 @@ func (r *reader) nameConstraint(e *model.Element, o *object, name string, system
 }
 
 // turnNote puts the note of a key that is on the key and tied to its table on the table, and
-// ties it to the key.
+// ties it to the key. Extract has it on the one of the two that comes first by name, when the key
+// has one.
 func (r *reader) turnNote(key, table *model.Element) {
+	if strings.ToLower(key.Name) < strings.ToLower(table.Name) {
+		return
+	}
 	i := slices.IndexFunc(key.Annotations, func(a *model.Annotation) bool { return a.Type == annInlineConstraint })
 	if i < 0 {
 		return

@@ -232,6 +232,9 @@ var importLoses = map[string][]struct {
 		{13, "[dbo].[FactsNc].[NCCI]"},     // columnstore archive compression
 		{13, "ALTER INDEX [NCCI]\n    ON"}, // the same, in the script
 	},
+	"fulltext": {
+		{14, `Name="[dbo].[Elsewhere]" Type="SqlFullTextIndex"`}, // it goes to the filegroup of its table
+	},
 }
 
 // expected takes the known losses out of diff, and fails t for one that did not

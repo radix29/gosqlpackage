@@ -30,8 +30,9 @@ func (s *liveServer) exportTo(t *testing.T, database, file string, o ExportOptio
 func TestLiveExport(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "attributes"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "fulltext"} {
 		t.Run(name, func(t *testing.T) {
+			s.skipWithout(t, name)
 			t.Parallel()
 			database := "gosmo_export_" + name
 			s.source(t, name, database)

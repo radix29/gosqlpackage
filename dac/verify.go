@@ -255,6 +255,15 @@ func notInBacpac(m *model.Model) []model.Problem {
 			if is("AuthenticationType", fmt.Sprint(int(model.AuthenticationWindows))) {
 				add("it is a user of a Windows account")
 			}
+		case "SqlSearchPropertyList", "SqlSearchProperty":
+			add("Azure SQL Database has no search property lists")
+		case "SqlFullTextIndex":
+			for _, c := range e.Relationship("Columns") {
+				if c.Element != nil && c.Element.Property("IsPartOfStatisticalSemanticAnalysis") != nil {
+					add("it has STATISTICAL_SEMANTICS")
+					break
+				}
+			}
 		case "SqlProcedure":
 			if is("IsForReplication", "True") {
 				add("it is FOR REPLICATION")

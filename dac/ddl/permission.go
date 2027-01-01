@@ -95,6 +95,12 @@ func (b *builder) securable(class string, r model.Reference) string {
 		return " ON TYPE::" + b.name(r.Name, 2)
 	case "XmlSchemaCollection":
 		return " ON XML SCHEMA COLLECTION::" + b.name(r.Name, 2)
+	case "FullTextCatalog":
+		return " ON FULLTEXT CATALOG::" + b.name(r.Name, 1)
+	case "FullTextStopList":
+		return " ON FULLTEXT STOPLIST::" + b.name(r.Name, 1)
+	case "SearchPropertyList":
+		return " ON SEARCH PROPERTY LIST::" + b.name(r.Name, 1)
 	}
 	b.unsupported("a permission on an object of class %s", class)
 	return ""

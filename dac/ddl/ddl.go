@@ -53,6 +53,9 @@ type Generator struct {
 	late         map[*model.Element]bool
 	graphIndexes map[string][]string
 	granted      defaults
+	// fullText is the full-text index of a table or a view.
+	fullText        map[*model.Element]*model.Element
+	unsaidFilegroup *model.Reference
 }
 
 // New makes a Generator of the elements of m, for a server of the version of
@@ -61,7 +64,8 @@ type Generator struct {
 func New(m *model.Model, target model.Platform) *Generator {
 	index := m.Index()
 	source, _ := m.Platform() // the caller's model.Check tells one that is not known
-	g := &Generator{index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index)}
+	g := &Generator{index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index),
+		fullText: fullTextIndexes(m, index), unsaidFilegroup: unsaidFilegroup(m)}
 	for _, e := range m.Elements {
 		g.isTop[e] = true
 	}
@@ -148,6 +152,16 @@ func (g *Generator) build(e *model.Element) *builder {
 		create(b, b.spatialIndex)
 	case "SqlStatistic":
 		create(b, b.statistic)
+	case "SqlFullTextCatalog":
+		create(b, b.fullTextCatalog)
+	case "SqlFullTextStopList":
+		create(b, b.fullTextStopList)
+	case "SqlSearchPropertyList":
+		create(b, b.searchPropertyList)
+	case "SqlSearchProperty":
+		create(b, b.searchProperty)
+	case "SqlFullTextIndex":
+		create(b, b.fullTextIndex)
 	case "SqlView":
 		create(b, b.view)
 	case "SqlProcedure":

@@ -191,7 +191,7 @@ func (im *importer) plan(ctx context.Context, p *dacpac.Package) error {
 			return err
 		}
 	}
-	if err := im.elementsOf(); err != nil {
+	if err := im.elementsOf(ctx); err != nil {
 		return err
 	}
 	return im.filesOf(p)
@@ -222,11 +222,39 @@ func unknownOf(m *model.Model) (unknown map[*model.Element]error, whole []ddl.Re
 	return unknown, whole
 }
 
+// withoutFullText adds the full-text indexes of the package to unknown when the server cannot have one. It
+// takes the catalogs and stoplists all the same, and would refuse the indexes only after the rows.
+func (im *importer) withoutFullText(ctx context.Context, unknown map[*model.Element]error) error {
+	checked := false
+	for _, e := range im.model.Elements {
+		if e.Type != "SqlFullTextIndex" {
+			continue
+		}
+		if !checked {
+			limited, cancel := within(ctx, im.o.CommandTimeout)
+			info, err := im.s.FullTextInfo(limited)
+			cancel()
+			if err != nil {
+				return err
+			}
+			if info.Installed {
+				return nil
+			}
+			checked = true
+		}
+		unknown[e] = errors.Join(unknown[e], fmt.Errorf("%w: full-text search is not installed on the server", ddl.ErrUnsupported))
+	}
+	return nil
+}
+
 // elementsOf chooses the elements to create, and writes the statements.
-func (im *importer) elementsOf() error {
+func (im *importer) elementsOf(ctx context.Context) error {
 	unknown, whole := unknownOf(im.model)
 	if len(whole) > 0 { // which cannot be left out
 		return &UnsupportedError{Refused: whole}
+	}
+	if err := im.withoutFullText(ctx, unknown); err != nil {
+		return err
 	}
 	g := ddl.New(im.model, im.target)
 	kept, refused := g.Supported(im.model.Elements, unknown)
@@ -397,6 +425,9 @@ UNION ALL SELECT 'SqlUserDefinedDataType', QUOTENAME(SCHEMA_NAME(schema_id)) + N
 UNION ALL SELECT 'SqlXmlSchemaCollection', QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) FROM sys.xml_schema_collections WHERE xml_collection_id > 1
 UNION ALL SELECT 'SqlPartitionFunction', QUOTENAME(name) FROM sys.partition_functions
 UNION ALL SELECT 'SqlPartitionScheme', QUOTENAME(name) FROM sys.partition_schemes
+UNION ALL SELECT 'SqlFullTextCatalog', QUOTENAME(name) FROM sys.fulltext_catalogs
+UNION ALL SELECT 'SqlFullTextStopList', QUOTENAME(name) FROM sys.fulltext_stoplists
+UNION ALL SELECT 'SqlSearchPropertyList', QUOTENAME(name) FROM sys.registered_search_property_lists
 UNION ALL SELECT 'SqlFilegroup', QUOTENAME(name) FROM sys.filegroups WHERE data_space_id > 1`, func(scan func(...any) error) error {
 		var typ, name string
 		err := scan(&typ, &name)

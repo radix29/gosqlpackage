@@ -119,7 +119,7 @@ CREATE TRIGGER dbo.ClrTrigger ON dbo.Keys FOR INSERT AS EXTERNAL NAME gosmo_clr.
 GO
 CREATE TRIGGER ClrDatabaseTrigger ON DATABASE FOR CREATE_XML_SCHEMA_COLLECTION AS EXTERNAL NAME gosmo_clr.C.R;
 GO
-CREATE TABLE dbo.UsesClr (id int NOT NULL CONSTRAINT PK_UsesClr PRIMARY KEY, c dbo.Clr NULL);
+CREATE TABLE dbo.UsesClr (id int NOT NULL CONSTRAINT PK_UsesClr PRIMARY KEY, c dbo.Clr NULL, t nvarchar(50) NULL);
 CREATE INDEX ix_id ON dbo.UsesClr (id);
 GO
 CREATE PROCEDURE dbo.TakesClr @c dbo.Clr AS SELECT 1 AS one;
@@ -171,9 +171,13 @@ GO
 -- @since 14
 CREATE FULLTEXT CATALOG ftc;
 CREATE FULLTEXT STOPLIST sl;
-CREATE SEARCH PROPERTY LIST spl;
+ALTER FULLTEXT STOPLIST sl ADD N'gosmo' LANGUAGE 1033;
+CREATE FULLTEXT STOPLIST sl_empty;
 CREATE TABLE dbo.Searched (id int NOT NULL CONSTRAINT PK_Searched PRIMARY KEY, t nvarchar(max) NULL);
 CREATE FULLTEXT INDEX ON dbo.Searched (t LANGUAGE 1033) KEY INDEX PK_Searched ON ftc WITH STOPLIST = sl;
+-- It goes with its table, and the owner of a catalog is a user that is refused.
+CREATE FULLTEXT INDEX ON dbo.UsesClr (t LANGUAGE 1033) KEY INDEX PK_UsesClr ON ftc;
+CREATE FULLTEXT CATALOG of_cert_user AUTHORIZATION of_cert;
 GO
 -- FILESTREAM is on at one of the servers.
 IF SERVERPROPERTY('FilestreamEffectiveLevel') > 0

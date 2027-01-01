@@ -457,20 +457,25 @@ type FullTextIndex struct {
 	KeyName              Reference             `dac:"required"`
 	Columns              []FullTextIndexColumn `dac:"required"`
 	Catalog              *Reference
+	Filegroup            *Reference // only when it is not the default one, wherever the table is
 	StopList             *Reference
+	SearchPropertyList   *Reference
 	DoUseSystemStopList  bool `dac:"default=True"`
-	ChangeTrackingOption int  // 0 when left out; 2 is MANUAL
+	IsStopListOff        bool
+	IsDisabled           bool
+	ChangeTrackingOption FullTextTracking `dac:"default=1"`
 }
 
 // FullTextIndexColumn is an element of type SqlFullTextIndexColumnSpecifier.
 type FullTextIndexColumn struct {
 	*Element
-	Column     Reference `dac:"required"`
-	TypeColumn *Reference
-	LanguageId *int // nil: the server's default
+	Column                              Reference `dac:"required"`
+	TypeColumn                          *Reference
+	LanguageId                          *int // nil: the server's default
+	IsPartOfStatisticalSemanticAnalysis bool
 }
 
-// FullTextStopList is an element of type SqlFullTextStopList.
+// FullTextStopList is an element of type SqlFullTextStopList. The file does not have its words.
 type FullTextStopList struct {
 	*Element
 	Authorizer *Reference

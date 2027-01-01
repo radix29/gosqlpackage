@@ -94,7 +94,8 @@ func isTemporal(e *model.Element) bool {
 // lateModules is the modules that can only be made after the period, HIDDEN and
 // versioning of the tables they read, or their change tracking. FOR SYSTEM_TIME and
 // CHANGETABLE are refused before, and a view or an inline function with SELECT * would
-// get the hidden columns too, without a word. What reads such a module is among them.
+// get the hidden columns too, without a word. A module that searches a full-text index
+// has to wait for that. What reads such a module is among them.
 //
 // A check or default constraint that calls one is among them too; a computed column
 // cannot be, and CreateAll refuses its table.
@@ -116,6 +117,10 @@ func (g *Generator) lateModules(m *model.Model) map[*model.Element]bool {
 			continue
 		}
 		changes := strings.Contains(text, "CHANGETABLE")
+		if len(g.searched(e)) > 0 {
+			late[e] = true
+			next = append(next, e)
+		}
 		for _, x := range g.reads(e) {
 			readers[x] = append(readers[x], e)
 			if !late[e] && (all && isTemporal(x) || changes && isTrue(x, "IsChangeTrackingOn")) {

@@ -43,7 +43,7 @@ Commands: `CLAUDE.md` § Build & verify.
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`
   on every version: it compares with Microsoft's Extract. What the corpus and `dac/ddl/testdata` lack goes
-  into its `testdata/extra.sql`, of modules and dependencies into `modules.sql`, of principals, permissions,
+  into its `testdata/extra.sql`, of modules and dependencies into `modules.sql`, of full-text search with names that change into `fulltext.sql`, of principals, permissions,
   properties, sequences, synonyms and security policies into `principals.sql`, what is refused into `refused.sql`,
   with its message in `refused.txt` (`lost`: a warning). A query there gives each view an alias of its own: `TestLiveColumns` finds
   by it which columns are read. It fails for one that is neither read nor in `passed_over.txt`, as a new version of SQL Server brings.

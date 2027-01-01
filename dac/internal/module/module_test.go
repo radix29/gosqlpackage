@@ -343,3 +343,20 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestSearchesFullText(t *testing.T) {
+	for text, want := range map[string]bool{
+		"SELECT 1 FROM t WHERE CONTAINS(a, N'x')":               true,
+		"select [KEY] from freetexttable /* */ (t, a, N'x') k":  true,
+		"SELECT * FROM SEMANTICKEYPHRASETABLE(t, a)":            true,
+		"SELECT 1 -- CONTAINS(a, N'x')":                         false,
+		"SELECT 'CONTAINS(a)'":                                  false,
+		"SELECT contains FROM t":                                false,
+		"SELECT [CONTAINS](1), dbo.CONTAINS(1)":                 false,
+		"SELECT x.value('contains(/a, \"b\")', 'bit') FROM dbo": false,
+	} {
+		if got := SearchesFullText(text); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
+	}
+}

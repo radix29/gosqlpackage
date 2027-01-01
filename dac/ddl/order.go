@@ -24,7 +24,7 @@ const (
 	// After the rows.
 	stageTables   // periods, versioning and change tracking
 	stageBindings // rules and defaults
-	stageModules  // that read those tables, and what is on them
+	stageModules  // that read those tables, and what is on them; full-text indexes, and the modules that search them
 	stageTriggers // and security policies
 	stageDisable  // indexes: without its clustered index a table or view takes no other
 	stagePermissions
@@ -69,8 +69,8 @@ var ranks = func() map[string]int {
 	out := map[string]int{}
 	for i, t := range []string{
 		"SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlSchema", "SqlPartitionFunction", "SqlPartitionScheme",
-		"SqlXmlSchemaCollection", "SqlUserDefinedDataType", "SqlRule", "SqlDefault", "SqlSequence", "SqlTable", "SqlPrimaryKeyConstraint", "SqlIndex",
-		"SqlColumnStoreIndex", "SqlUniqueConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlDefaultConstraint", "SqlCheckConstraint",
+		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList", "SqlSearchProperty", "SqlXmlSchemaCollection", "SqlUserDefinedDataType", "SqlRule", "SqlDefault", "SqlSequence", "SqlTable", "SqlPrimaryKeyConstraint", "SqlIndex",
+		"SqlColumnStoreIndex", "SqlUniqueConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex", "SqlDefaultConstraint", "SqlCheckConstraint",
 		"SqlForeignKeyConstraint", "SqlEdgeConstraint", "SqlTableType", "SqlSynonym", "SqlScalarFunction", "SqlInlineTableValuedFunction",
 		"SqlMultiStatementTableValuedFunction", "SqlView", "SqlProcedure",
 	} {
@@ -174,6 +174,9 @@ func (g *Generator) needs(elements []*model.Element) (edges, guessed []deporder.
 					}
 				}
 			}
+		}
+		for _, to := range g.searched(e) {
+			need(i, to, true)
 		}
 		for _, to := range g.named(e) {
 			if j, ok := at[to]; ok {
@@ -287,6 +290,7 @@ var targetTypes = map[string][]string{
 	"GenericDatabaseScopedConfigurationOptions": {"SqlGenericDatabaseScopedConfigurationOptions"},
 	"PartitionFunction":                         {"SqlPartitionFunction"}, "PartitionScheme": {"SqlPartitionScheme"},
 	"Type": {"SqlUserDefinedDataType", "SqlTableType"}, "XmlSchemaCollection": {"SqlXmlSchemaCollection"},
+	"Catalog": {"SqlFullTextCatalog"}, "StopList": {"SqlFullTextStopList"}, "SearchPropertyList": {"SqlSearchPropertyList"}, "KeyName": fullTextKeys,
 }
 
 // targets is the elements of the model, not parts of one, that an entry refers to. A

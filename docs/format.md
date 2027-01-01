@@ -348,6 +348,22 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   of a column, looks like a missing function, with `is_ambiguous`. `inserted` and `deleted` are
   there, objects in `sys` are not.
 
+### Full-text search
+
+- `ChangeTrackingOption` is 1 for `AUTO`, left out, 2 for `MANUAL`, 3 for `OFF` and 4 for `OFF, NO POPULATION`; Extract writes 3
+  for the last too. `IsStopListOff` comes with `DoUseSystemStopList="False"`, as a `StopList` does. [O]
+- **The words of a stoplist are not in the package**, without a word of it. [O]
+- `Filegroup` is left out only for the default one, wherever the table is. Without `FILEGROUP` the server takes that of the table,
+  and `FILEGROUP [default]` is the same: Microsoft's Publish moves such an index, we name the filegroup. [O]
+- A key that the server named has its name in the package, as with an extended property. Its note is on the key or on the table,
+  whichever comes first by name, and tied to the other. [O]
+- `LanguageId` is always there, and the columns are in the order of the table. `IsAccentSensitive` is always there too. [O]
+- **The server creates a module with `CONTAINS`, `FREETEXT` and the like only if the full-text index is there** (Msg 7601), a procedure
+  too, but for one that reads a synonym or a missing table. A disabled index does. The dependencies do not tell. [O]
+- None of these statements runs in a transaction (Msg 574). Without the component the server takes catalogs, stoplists and property lists,
+  and fails at the index (Msg 7609, severity 17). [O]
+- Export refuses search property lists with their properties (SQL71626), and an index with `STATISTICAL_SEMANTICS` (SQL71627). [O]
+
 ### Returned tables
 
 - A check or default is in its author's words, `b > 1` where the catalog has `([b]>(1))`, without the comments at
@@ -455,7 +471,7 @@ Export validates and fails (exit 1) where Extract does not. With `VerifyExtracti
 
 And whatever `VerifyExtraction` is, for Azure SQL Database does not have it: [O]
 
-- Service Broker but for routes, event notifications, certificates and keys, signatures, search property lists, FileTables (SQL71626), FILESTREAM;
+- Service Broker but for routes, event notifications, certificates and keys, signatures, search property lists, `STATISTICAL_SEMANTICS`, FileTables (SQL71626), FILESTREAM;
 - a Windows user or login, a procedure `FOR REPLICATION` (SQL71627), `CONNECT` for `guest` (SQL71624; every other permission is taken),
   an extended property of a security policy (SQL70539; those of all else are taken);
 - a trigger for one of 22 events of a database (SQL46010), of libraries, languages, streams, classifications and keys most

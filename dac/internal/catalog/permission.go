@@ -18,6 +18,9 @@ const (
 	onXMLSchemas        = 10
 	onDataSpace         = 20
 	onPartitionFunction = 21
+	onFullTextCatalog   = 23
+	onFullTextStopList  = 29
+	onPropertyList      = 31
 )
 
 // permissions reads those on what the model has. That is not all of them: the ones on objects in
@@ -33,13 +36,16 @@ func (r *reader) permissions() error {
 	of := map[key]*model.Element{} // those on whole objects
 	return r.query("permissions", `
 SELECT p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_principal_id, p.permission_name, RTRIM(p.state),
-	ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name), N''), ISNULL(c.name, N'')
+	ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name, fc.name, fl.name, pl.name), N''), ISNULL(c.name, N'')
 FROM sys.database_permissions p
 LEFT JOIN sys.objects o ON p.class = 1 AND o.object_id = p.major_id AND o.is_ms_shipped = 0 AND `+objectRead+`
 LEFT JOIN sys.columns c ON c.object_id = o.object_id AND c.column_id = p.minor_id
 LEFT JOIN sys.types t ON p.class = 6 AND t.user_type_id = p.major_id AND t.is_user_defined = 1 AND t.is_assembly_type = 0
 LEFT JOIN sys.xml_schema_collections x ON p.class = 10 AND x.xml_collection_id = p.major_id
-WHERE p.class IN (0, 1, 3, 4, 6, 10) AND p.major_id >= 0 AND NOT (p.class = 0 AND p.grantee_principal_id = 1)
+LEFT JOIN sys.fulltext_catalogs fc ON p.class = 23 AND fc.fulltext_catalog_id = p.major_id
+LEFT JOIN sys.fulltext_stoplists fl ON p.class = 29 AND fl.stoplist_id = p.major_id
+LEFT JOIN sys.registered_search_property_lists pl ON p.class = 31 AND pl.property_list_id = p.major_id
+WHERE p.class IN (0, 1, 3, 4, 6, 10, 23, 29, 31) AND p.major_id >= 0 AND NOT (p.class = 0 AND p.grantee_principal_id = 1)
 ORDER BY p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_principal_id, p.type`, func(scan func(...any) error) error {
 		var k key
 		var minor, schema int
@@ -111,6 +117,15 @@ ORDER BY p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_prin
 		case onXMLSchemas:
 			class = "XmlSchemaCollection"
 			to, names = on(r.schemaNames[schema], name)
+		case onFullTextCatalog:
+			class = "FullTextCatalog"
+			to, names = on(name)
+		case onFullTextStopList:
+			class = "FullTextStopList"
+			to, names = on(name)
+		case onPropertyList:
+			class = "SearchPropertyList"
+			to, names = on(name)
 		}
 		if state == "R" { // of one column, when the permission is on the table
 			e := of[k]

@@ -39,6 +39,18 @@ const (
 	ScopedWord   ScopedValue = 2 // ON, OFF and the like; the number of FULLTEXT_INDEX_VERSION too
 )
 
+// FullTextTracking is the CHANGE_TRACKING of a full-text index.
+type FullTextTracking int
+
+const (
+	TrackAuto   FullTextTracking = 1
+	TrackManual FullTextTracking = 2
+	// TrackOff fills the index once. Extract has it for an index that was made with NO
+	// POPULATION too.
+	TrackOff             FullTextTracking = 3
+	TrackOffNoPopulation FullTextTracking = 4
+)
+
 // LockEscalation is a table's LOCK_ESCALATION.
 type LockEscalation int
 

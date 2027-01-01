@@ -15,7 +15,8 @@ var propertyClasses = map[string]string{
 }
 
 // extendedProperties reads those of what the model has. Extract leaves out one on the index of
-// a key, but for a key without a name of its own.
+// a key, but for a key without a name of its own. When they are not wanted they are read all
+// the same: a constraint without a name of its own gets one by having a property, as in Extract.
 func (r *reader) extendedProperties() error {
 	return r.query("extended properties", `
 SELECT p.class, p.major_id, p.minor_id, p.name, CONVERT(sysname, SQL_VARIANT_PROPERTY(p.value, 'BaseType')), `+constantText("p.value")+`,
@@ -116,6 +117,9 @@ ORDER BY p.class, p.major_id, p.minor_id, p.name`, func(scan func(...any) error)
 			if key {
 				host = missing(model.JoinName(full...), "SqlIndex")
 			}
+		}
+		if r.o.IgnoreExtendedProperties {
+			return nil
 		}
 		value := "NULL"
 		if text.Valid {

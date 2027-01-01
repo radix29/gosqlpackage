@@ -82,8 +82,13 @@ type ImportResult struct {
 	index map[*tableFiles]int // in Tables
 }
 
-// UnsupportedError is the refusal of a package: what in it cannot be created whole.
-type UnsupportedError struct{ Refused []ddl.Refused }
+// UnsupportedError is the refusal of a package, for what in it cannot be created whole, or of a
+// database, for what a package cannot have of it.
+type UnsupportedError struct {
+	Refused []ddl.Refused
+
+	ofDatabase bool
+}
 
 func (e *UnsupportedError) Error() string {
 	const most = 3
@@ -94,7 +99,11 @@ func (e *UnsupportedError) Error() string {
 	if n := len(e.Refused) - most; n > 0 {
 		names = append(names, fmt.Sprintf("and %d more", n))
 	}
-	return fmt.Sprintf("%d objects of the package cannot be created: %s", len(e.Refused), strings.Join(names, "; "))
+	what := "%d objects of the package cannot be created: %s"
+	if e.ofDatabase {
+		what = "%d things of the database cannot be in the package: %s"
+	}
+	return fmt.Sprintf(what, len(e.Refused), strings.Join(names, "; "))
 }
 
 // Unwrap gives the reasons.
@@ -162,11 +171,10 @@ func Import(ctx context.Context, s *gosmo.Server, p *dacpac.Package, name string
 // plan does all that needs no database, and refuses there what it can.
 func (im *importer) plan(ctx context.Context, p *dacpac.Package) error {
 	info := im.s.Info()
+	if err := checkServer(info); err != nil {
+		return err
+	}
 	switch {
-	case info.EngineEdition == gosmo.EngineAzureSynapse || info.EngineEdition == gosmo.EngineAzureSynapseSrvls || info.IsFabricSQLDatabase():
-		return fmt.Errorf("%w: %s", gosmo.ErrUnsupported, info.EngineEdition)
-	case !info.Supported():
-		return fmt.Errorf("%w: SQL Server %s; it takes 2016 SP1 or later", gosmo.ErrUnsupportedVersion, info.ProductVersion)
 	case info.IsDatabaseScoped():
 		im.target.Azure = true
 	case !info.IsAzure(): // a Managed Instance is as the newest version, whatever it says
@@ -189,11 +197,21 @@ func (im *importer) plan(ctx context.Context, p *dacpac.Package) error {
 	return im.filesOf(p)
 }
 
-// elementsOf chooses the elements to create, and writes the statements.
-func (im *importer) elementsOf() error {
-	unknown := map[*model.Element]error{}
-	var whole []ddl.Refused // of the model itself, which cannot be left out
-	for _, x := range im.model.Check() {
+// checkServer refuses a server that nothing here is made for.
+func checkServer(info *gosmo.ServerInfo) error {
+	switch {
+	case info.EngineEdition == gosmo.EngineAzureSynapse || info.EngineEdition == gosmo.EngineAzureSynapseSrvls || info.IsFabricSQLDatabase():
+		return fmt.Errorf("%w: %s", gosmo.ErrUnsupported, info.EngineEdition)
+	case !info.Supported():
+		return fmt.Errorf("%w: SQL Server %s; it takes 2016 SP1 or later", gosmo.ErrUnsupportedVersion, info.ProductVersion)
+	}
+	return nil
+}
+
+// unknownOf is what this version does not know of m: by element, and of the model as a whole.
+func unknownOf(m *model.Model) (unknown map[*model.Element]error, whole []ddl.Refused) {
+	unknown = map[*model.Element]error{}
+	for _, x := range m.Check() {
 		err := fmt.Errorf("%w: %s", ddl.ErrUnsupported, x.Text)
 		if x.Element == nil {
 			whole = append(whole, ddl.Refused{Err: err})
@@ -201,13 +219,19 @@ func (im *importer) elementsOf() error {
 			unknown[x.Element] = errors.Join(unknown[x.Element], err)
 		}
 	}
-	if len(whole) > 0 {
-		return &UnsupportedError{whole}
+	return unknown, whole
+}
+
+// elementsOf chooses the elements to create, and writes the statements.
+func (im *importer) elementsOf() error {
+	unknown, whole := unknownOf(im.model)
+	if len(whole) > 0 { // which cannot be left out
+		return &UnsupportedError{Refused: whole}
 	}
 	g := ddl.New(im.model, im.target)
 	kept, refused := g.Supported(im.model.Elements, unknown)
 	if len(refused) > 0 && !im.o.AllowUnsupportedObjects {
-		return &UnsupportedError{refused}
+		return &UnsupportedError{Refused: refused}
 	}
 	im.elements, im.result.LeftOut = kept, refused
 	all, err := g.CreateAll(kept)

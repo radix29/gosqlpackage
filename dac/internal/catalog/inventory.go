@@ -28,9 +28,11 @@ type search struct {
 type finding int
 
 const (
-	whole finding = iota // it cannot be in the model
-	held                 // an attribute that Extract writes, or may: its object stays without it, if that is allowed
-	lost                 // an attribute that Extract was seen to lose: a warning
+	whole          finding = iota // it cannot be in the model
+	held                          // an attribute that Extract writes, or may: its object stays without it, if that is allowed
+	lost                          // an attribute that Extract was seen to lose: a warning
+	lostProperty                  // the same, unless Options has no extended properties
+	lostPermission                // the same, unless it has no permissions
 )
 
 // The attributes have the value that a new object has, or else are listed.
@@ -103,7 +105,7 @@ var searches = []search{
 	// Of keys, indexes and statistics.
 	{"", lost, `SELECT IIF(i.is_primary_key = 1, 'SqlPrimaryKeyConstraint', 'SqlUniqueConstraint'), o.schema_id, i.name, NULL, 'it is disabled' FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id
 	WHERE (i.is_primary_key = 1 OR i.is_unique_constraint = 1) AND i.is_disabled = 1 AND o.is_ms_shipped = 0`},
-	{"", lost, `SELECT IIF(i.is_primary_key = 1, 'SqlPrimaryKeyConstraint', 'SqlUniqueConstraint'), o.schema_id, i.name, NULL, 'the extended property ' + QUOTENAME(p.name) + ' of its index'
+	{"", lostProperty, `SELECT IIF(i.is_primary_key = 1, 'SqlPrimaryKeyConstraint', 'SqlUniqueConstraint'), o.schema_id, i.name, NULL, 'the extended property ' + QUOTENAME(p.name) + ' of its index'
 	FROM sys.extended_properties p JOIN sys.indexes i ON i.object_id = p.major_id AND i.index_id = p.minor_id JOIN sys.key_constraints k ON k.parent_object_id = i.object_id AND k.unique_index_id = i.index_id
 	JOIN sys.objects o ON o.object_id = i.object_id WHERE p.class = 7 AND k.is_system_named = 0`},
 	{"indexes.suppress_dup_key_messages", lost, `SELECT 'SqlIndex', o.schema_id, o.name, i.name, 'SUPPRESS_MESSAGES' FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id WHERE i.suppress_dup_key_messages = 1 AND o.is_ms_shipped = 0`},
@@ -128,7 +130,7 @@ var searches = []search{
 	{"", lost, `SELECT 'SqlUser', 0, u.name, NULL, 'ALLOW_ENCRYPTED_VALUE_MODIFICATIONS' FROM sys.database_principals u WHERE u.allow_encrypted_value_modifications = 1`},
 	// Every new database lets public read the views in sys. The server's objects outside of sys are of
 	// replication and change data capture, which are refused.
-	{"", lost, `SELECT 'SqlPermissionStatement', 0, u.name, NULL, CASE p.state WHEN 'D' THEN 'DENY ' WHEN 'R' THEN 'REVOKE ' ELSE 'GRANT ' END + p.permission_name + ' on ' + QUOTENAME(OBJECT_SCHEMA_NAME(p.major_id)) + '.' + QUOTENAME(OBJECT_NAME(p.major_id))
+	{"", lostPermission, `SELECT 'SqlPermissionStatement', 0, u.name, NULL, CASE p.state WHEN 'D' THEN 'DENY ' WHEN 'R' THEN 'REVOKE ' ELSE 'GRANT ' END + p.permission_name + ' on ' + QUOTENAME(OBJECT_SCHEMA_NAME(p.major_id)) + '.' + QUOTENAME(OBJECT_NAME(p.major_id))
 	FROM sys.database_permissions p JOIN sys.database_principals u ON u.principal_id = p.grantee_principal_id
 	WHERE p.class = 1 AND p.major_id < 0 AND NOT (p.grantee_principal_id = 0 AND p.state = 'G' AND p.permission_name = 'SELECT')`},
 
@@ -179,6 +181,9 @@ SELECT v.name, c.name FROM sys.all_objects v JOIN sys.all_columns c ON c.object_
 	// One statement for each: SQL Server 2025 compiled their UNION ALL anew each time, for 1.4 s.
 	var parts []string
 	for i, s := range searches {
+		if s.kind == lostProperty && r.o.IgnoreExtendedProperties || s.kind == lostPermission && r.o.IgnorePermissions {
+			continue
+		}
 		if s.needs == "" || there[s.needs] {
 			// The names have the collation of the database, the words of the server another.
 			parts = append(parts, fmt.Sprintf(`SELECT %d, x.t COLLATE DATABASE_DEFAULT, ISNULL(x.s, 0), x.n COLLATE DATABASE_DEFAULT, CONVERT(nvarchar(130), x.p) COLLATE DATABASE_DEFAULT, x.d COLLATE DATABASE_DEFAULT FROM (%s) x (t, s, n, p, d) ORDER BY 3, 4, 5, 6;`, i, s.query))

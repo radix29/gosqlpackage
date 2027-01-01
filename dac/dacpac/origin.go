@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,7 +38,7 @@ type Origin struct {
 	Identity       string    // a GUID, new for each package
 	Start, End     time.Time // zero when absent or unreadable; Microsoft's Extract leaves End out
 	ProductName    string
-	ProductVersion string
+	ProductVersion string // two to four numbers with dots, or empty: Microsoft's tools refuse a package with another
 
 	ServerVersion string // @@VERSION of the source; empty for a package built from a project
 	ObjectCounts  []ObjectCount
@@ -88,7 +89,9 @@ type xmlOrigin struct {
 		StreamVersions       []StreamVersion `xml:"StreamVersions>Version"`
 	}
 	Operation struct {
-		Identity, Start, End, ProductName, ProductVersion, ProductSchema string
+		Identity, Start, End, ProductName string
+		ProductVersion                    string `xml:",omitempty"`
+		ProductSchema                     string
 	}
 	Server             *xmlServer
 	ExportStatistics   *ExportStatistics
@@ -198,7 +201,21 @@ func parseOrigin(b []byte) (Origin, error) {
 	return o, nil
 }
 
+// isVersion tells a version as .NET has them.
+func isVersion(s string) bool {
+	parts := strings.Split(s, ".")
+	for _, p := range parts {
+		if _, err := strconv.ParseUint(p, 10, 31); err != nil {
+			return false
+		}
+	}
+	return len(parts) >= 2 && len(parts) <= 4
+}
+
 func (o Origin) encode() ([]byte, error) {
+	if o.ProductVersion != "" && !isVersion(o.ProductVersion) {
+		return nil, fmt.Errorf("the product version %q is not two to four numbers", o.ProductVersion)
+	}
 	var x xmlOrigin
 	x.PackageProperties.Version = o.PackageVersion
 	x.PackageProperties.ContainsExportedData = o.ContainsExportedData

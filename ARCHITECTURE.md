@@ -17,6 +17,8 @@ the action under a context that Ctrl+C cancels, and renders what it answers; an
 action never writes to stdout. An action is a row in `actions` (params.go),
 whose `run` is nil until it is built.
 
+Extract writes through `fileutil.Stream` of gokit, so that the file is there only when it is whole.
+
 An action that needs a server takes it from `Request.database("Source")` and opens it with
 `connection.open`; Import opens `master`. It gives `Request.timeouts` to the engine, which limits
 each statement.
@@ -99,6 +101,10 @@ cannot, and refuses before the first change; from then on there is a result, als
 The schema, disabling the nonclustered indexes, the loaders, rebuilding, giving the constraints
 back the state that they were created in, identities, the `AfterRows` batches.
 
+`dac.Extract(ctx, db, w, options)` (`dac/extract.go`) reads the catalog, refuses what the package cannot have
+(the same `UnsupportedError`) or, with `Verify`, names that stand for nothing (`UnresolvedError`), and then writes: `w` gets
+nothing before. `dac.Unpack` (`dac/unpack.go`) writes the parts of a package and a script of `ddl` into a folder, through an `os.Root`.
+
 `dac/internal/module` reads the head of a module's text (`module.Parse`): what the catalog
 does not have, and where the head, the body and the foot of a package begin. `module.Names`
 lists the names in a body.
@@ -109,6 +115,7 @@ Extract does. What depends on what is written last (`dependency.go`), when all c
 then the numbers that tell elements of one name apart (`number.go`).
 What a package of ours cannot have is found by `searches` (`inventory.go`) or on the way, and refused or left out with all
 that needs it (`refused.go`): `Options.AllowUnsupportedObjects`.
+The other options leave out what the properties of Extract do.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

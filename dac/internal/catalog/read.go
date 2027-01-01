@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/radix29/gosmo"
 
@@ -28,13 +29,23 @@ type Options struct {
 	// AllowUnsupportedObjects leaves out what a package of ours cannot have, instead of
 	// refusing the database.
 	AllowUnsupportedObjects bool
+
+	// What is left out of the model, as Extract's properties do. What is lost of it, or not
+	// supported in it, is not listed then.
+	IgnorePermissions, IgnoreExtendedProperties bool
+	// IgnoreLogins makes each user of a login one without, and IgnoreServerObjects leaves the
+	// logins themselves out, which a user then names all the same.
+	IgnoreLogins, IgnoreServerObjects bool
+
+	// Timeout is the longest that a query may take; 0 is no limit.
+	Timeout time.Duration
 }
 
 // Read reads db. What the model cannot have, be it an object or an attribute of one, is a
 // [RefusedError], or left out of the model and listed if o allows that. What Extract loses too
 // is only listed, as [Refused.Lost].
 func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []Refused, error) {
-	r := &reader{ctx: ctx, gone: map[thing]string{}, objects: map[int]*object{}, bound: map[int]*model.Element{}, unnamed: map[string]*model.Element{}}
+	r := &reader{ctx: ctx, o: o, gone: map[thing]string{}, objects: map[int]*object{}, bound: map[int]*model.Element{}, unnamed: map[string]*model.Element{}}
 	info := db.Server().Info()
 	r.major = info.VersionMajor
 	if info.IsAzure() { // its version number says nothing
@@ -61,11 +72,11 @@ func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []R
 		return r.finish()
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("dac: read the catalog of %s: %w", db.Name, err)
+		return nil, nil, fmt.Errorf("read the catalog of %s: %w", db.Name, err)
 	}
 	if !o.AllowUnsupportedObjects {
 		if refused := slices.DeleteFunc(slices.Clone(r.refused), func(x Refused) bool { return x.Lost }); len(refused) > 0 {
-			return nil, nil, fmt.Errorf("dac: read the catalog of %s: %w", db.Name, &RefusedError{refused})
+			return nil, nil, fmt.Errorf("read the catalog of %s: %w", db.Name, &RefusedError{refused})
 		}
 	}
 	return r.m, r.refused, nil
@@ -73,6 +84,7 @@ func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []R
 
 type reader struct {
 	ctx   context.Context
+	o     Options
 	conn  *sql.Conn
 	major int
 	azure bool // Azure SQL Database
@@ -149,7 +161,13 @@ type indexKey struct{ object, index int }
 // query calls row for each row of q, of all its statements; what says what is read, for an error.
 func (r *reader) query(what, q string, row func(scan func(...any) error) error) error {
 	err := func() error {
-		rows, err := r.conn.QueryContext(r.ctx, q)
+		ctx := r.ctx
+		if r.o.Timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, r.o.Timeout)
+			defer cancel()
+		}
+		rows, err := r.conn.QueryContext(ctx, q)
 		if err != nil {
 			return err
 		}

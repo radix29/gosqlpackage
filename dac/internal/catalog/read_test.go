@@ -419,6 +419,27 @@ func TestReadLost(t *testing.T) {
 	find(t, m, "SqlTable")
 }
 
+// What is lost of something that is not wanted is not looked for.
+func TestReadIgnores(t *testing.T) {
+	const ofPermissions, ofProperties = "SELECT 'SqlPermissionStatement', 0", "'the extended property '"
+	for _, o := range []Options{{}, {IgnorePermissions: true}, {IgnoreExtendedProperties: true}} {
+		f := catalog(t, nil)
+		if _, _, err := Read(t.Context(), f.Server().DatabaseRef("d"), o); err != nil {
+			t.Fatal(err)
+		}
+		all := ""
+		for _, q := range f.Queries() {
+			all += q.Text
+		}
+		if strings.Contains(all, ofPermissions) == o.IgnorePermissions || strings.Contains(all, "sys.database_permissions p\nLEFT JOIN") == o.IgnorePermissions {
+			t.Errorf("%+v: permissions", o)
+		}
+		if strings.Contains(all, ofProperties) == o.IgnoreExtendedProperties {
+			t.Errorf("%+v: extended properties", o)
+		}
+	}
+}
+
 // What needs a refused object goes, over any number of steps; its parts go without a word, and
 // a user and a certificate of one name are not taken for each other.
 func TestLeaveOut(t *testing.T) {

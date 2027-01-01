@@ -2,7 +2,7 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Import` and `Inspect`, which is ours; the others are read and checked in full, then
+`Extract`, `Import` and `Inspect`, which is ours; the others are read and checked in full, then
 refused (exit 2) until their step of `docs/plan.md`.
 
 ## Syntax
@@ -62,6 +62,34 @@ is everything, as with Microsoft's, and `Off` nothing. Secrets are masked, and o
 variable there is only the name. With `/p:HashObjectNamesInLogs=True` names and paths are
 hashes, which differ from run to run, and an error is only its code. The answer and the
 errors on stderr still have the names.
+
+## Extract
+
+`gosqlpackage /Action:Extract /SourceServerName:… /SourceDatabaseName:… /TargetFile:<file>.dacpac`:
+the schema of a database, without rows (`/p:ExtractAllTableData=` and `/p:TableData=` are refused until W22).
+
+- **What the package cannot have in full** is `UNSUPPORTED` (11), all of it in the set `unsupported`
+  (`type`, `object`, `problem`). `/p:AllowUnsupportedObjects=True` leaves it out, with what needs it. What
+  Microsoft's Extract loses without a word is lost here too, with a warning for each.
+- **The file** appears when it is whole: after an error or Ctrl+C an older one is as it was.
+  `/OverwriteFiles:False` refuses one that is there, `BLOCKED` (7).
+- **Permissions are left out** unless `/p:IgnorePermissions=False`, as with Microsoft's.
+  `/p:IgnoreExtendedProperties=True` leaves out extended properties.
+- `/p:IgnoreUserLoginMappings=True` makes each user of a login one without; the logins stay.
+  `/p:ExtractReferencedServerScopedElements=False` leaves those out.
+- `/p:VerifyExtraction=True` refuses a database with a view or an inline function that names an object that is missing or in
+  another database: `BLOCKED` (7), with the set `unresolved`. It does not see a missing column yet, as Microsoft's does (W19).
+- `/p:DacApplicationName=` (the name of the database), `/p:DacApplicationDescription=`, `/p:DacMajorVersion=` (1),
+  `/p:DacMinorVersion=` (0), `/p:CompressionOption=`.
+- `/p:CommandTimeout=` is for each query. `/MaxParallelism:`, `/p:LongRunningCommandTimeout=` and `/p:TempDirectoryForTableData=`
+  change nothing: one session reads it all.
+
+Record: `file`, `database`, `name`, `version`, `platform`, `objects`. Set: `objects` (`type`, `count`).
+
+**With `/SourceFile:<file>.dacpac`** it unpacks that into the folder `/TargetFile:`, with a script `model.sql` that creates the
+schema; no server, and no property applies. A file that is there is never replaced (`BLOCKED`), as with Microsoft's.
+What gosqlpackage has no T-SQL for is in a comment at the head of the script, and in the set `unsupported`.
+Logins and contained users have in the script the password that is in the package. Record: `file`, `folder`. Set: `files` (`name`).
 
 ## Import
 

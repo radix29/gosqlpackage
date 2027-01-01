@@ -54,6 +54,12 @@ func NewWriter(w io.Writer) *Writer {
 		exts: map[string]bool{}, started: time.Now()}
 }
 
+// SetLevel has the parts be compressed at a level of compress/flate, but for those that come
+// from [Compress]. It is called before the first part.
+func (w *Writer) SetLevel(level int) {
+	w.zip.RegisterCompressor(zip.Deflate, func(to io.Writer) (io.WriteCloser, error) { return flate.NewWriter(to, level) })
+}
+
 // CompressedPart is the contents of a data file, ready to be written.
 type CompressedPart struct {
 	data []byte

@@ -81,7 +81,7 @@ func (r *reader) lose(typ, name, problem string, kind finding) {
 			return
 		}
 	}
-	r.refused = append(r.refused, Refused{typ, name, notKnown(problem), kind == lost})
+	r.refused = append(r.refused, Refused{typ, name, notKnown(problem), kind >= lost})
 }
 
 func notKnown(problem string) error {

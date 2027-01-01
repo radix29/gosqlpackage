@@ -42,7 +42,7 @@ var actions = []struct {
 	help   string
 	run    handler
 }{
-	{Extract, "Extract", "Write a database's schema to a DACPAC", nil},
+	{Extract, "Extract", "Write a database's schema to a DACPAC, or unpack one", extract},
 	{Export, "Export", "Write a database's schema and data to a BACPAC", nil},
 	{Import, "Import", "Create a database from a BACPAC", importPackage},
 	{Publish, "Publish", "Bring a database to the schema of a DACPAC", nil},
@@ -143,7 +143,7 @@ const (
 // Those without a short name are ours.
 var parameters = []parameter{
 	{name: paramAction, short: "a", actions: all, kind: choice, values: actionNames(false), help: "What to do"},
-	{name: paramSourceFile, short: "sf", actions: Import | deploys | Inspect | Compare, help: "The package to read"},
+	{name: paramSourceFile, short: "sf", actions: Extract | Import | deploys | Inspect | Compare, help: "The package to read"},
 	{name: "SourceServerName", short: "ssn", actions: inDB, help: "Server of the source database"},
 	{name: "SourceDatabaseName", short: "sdn", actions: inDB, help: "The source database"},
 	{name: "SourceUser", short: "su", actions: inDB, help: "SQL Server login for the source"},
@@ -155,7 +155,7 @@ var parameters = []parameter{
 	{name: "SourceEncryptConnection", short: "sec", actions: inDB, kind: choice, values: encryptValues, help: "Encryption of the source connection"},
 	{name: "SourceTrustServerCertificate", short: "stsc", actions: inDB, kind: boolean, help: "Do not validate the certificate of the source server"},
 	{name: "SourceHostNameInCertificate", short: "shnic", actions: inDB, help: "Host name the source server's certificate must name"},
-	{name: paramTargetFile, short: "tf", actions: Extract | Export | Script | DeployReport | Compare, help: "The package to write, or to compare with"},
+	{name: paramTargetFile, short: "tf", actions: Extract | Export | Script | DeployReport | Compare, help: "The package to write, or to compare with; the folder for the parts of /SourceFile"},
 	{name: "TargetServerName", short: "tsn", actions: outDB, help: "Server of the target database"},
 	{name: "TargetDatabaseName", short: "tdn", actions: outDB, help: "The target database"},
 	{name: "TargetUser", short: "tu", actions: outDB, help: "SQL Server login for the target"},

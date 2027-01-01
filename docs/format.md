@@ -90,6 +90,10 @@ GUID, start, end, product name, version, schema), `Server` (`@@VERSION` text and
   `model.xml` bytes. Wrong: "calculated checksum … is different". Absent:
   "missing or corrupted". [O]
 - Only `model.xml` has a checksum. **Row data has none.** [O]
+- **`ProductVersion` has two to four numbers with dots, or is absent**: with `1`, `v1.2` or `1.2-rc1` the package is refused,
+  "missing or corrupted". `ProductName` is free. [O]
+- `ObjectCounts` counts the parts of elements too, but for the types that end in `Specifier`, `SqlIndexedColumnSpecification` and
+  `SqlDynamicColumnSource`. `SourceDatabaseSize` is in KB: the pages of `sys.allocation_units` and the whole size of the log files. [O]
 - No signature or secret is involved, so any tool can write a valid package. [O]
 
 ## model.xml
@@ -649,13 +653,21 @@ Seen with 170.4.83.3; its help is wrong or silent on most of it. [O]
   together, or `/scs:`, are refused. With `/tf:`, Script takes target parameters or
   `/tcs:` too, and uses only the database's name. `/tcs:` with any other target
   parameter is refused, `/tf:` or not.
-- `/a:Extract /sf:x.dacpac /tf:y` makes a folder `y` of `DacMetadata.xml`,
-  `Origin.xml`, `model.xml` and `model.sql`. With `/p:ExtractTarget=Flat` it says that
+- `/a:Extract /sf:x.dacpac /tf:y` makes a folder `y` of all the parts but
+  `[Content_Types].xml`, the rows too, and `model.sql`. It replaces no file, whatever `/of:` says, and checks the checksum. A bacpac is refused. With `/p:ExtractTarget=Flat` it says that
   options are not applicable to a dacpac source.
 - A response file is `@file`. The `/@file` of the help is refused. Words are parted
   by white space, double quotes group and are dropped, a backslash is literal, `#`
   at the start of a word begins a comment, and files nest, relative to the
   working directory. One that names itself ends in a stack overflow.
+- The properties of Extract: `IgnorePermissions` is True by default. `IgnoreUserLoginMappings=True` gives the users of logins `IsWithoutLogin`, and
+  the logins are still there. `ExtractReferencedServerScopedElements=False` leaves the logins out, and the users name them as unresolved.
+  With `IgnoreExtendedProperties=True` a constraint without a name of its own still gets its name from having a property.
+- `VerifyExtraction=True` fails for a view or an inline function that names a missing object or column (SQL71501), or another database, be it
+  by the name of this one or through a synonym (SQL71561, SQL71501), and for an encrypted module (SQL71564). It takes the same in procedures,
+  scalar and multi-statement functions, triggers, synonyms and default schemas.
+- Extract wants a file `.dacpac` (in any case) in a folder that is there, and a `DacMajorVersion` of 0 or more. The name in the package is the
+  database's as the command line has it.
 - `TableRowCountTotalTag` of `Origin.xml` is also in a DACPAC without data, so it is
   the catalog's count and not one of the rows written.
 

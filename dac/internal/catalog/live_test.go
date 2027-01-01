@@ -177,17 +177,19 @@ func (l *live) create(t *testing.T, name, source string) {
 	}
 }
 
+// logins makes those of the corpus, which has users for them.
+func (l *live) logins(t *testing.T) {
+	for _, name := range []string{"gosmo_dac_login", "gosmo_dac_disabled"} {
+		l.execute(t.Context(), t, "IF SUSER_ID('"+name+"') IS NULL CREATE LOGIN "+name+" WITH PASSWORD = 'Gosmo-dac-1!'")
+		t.Cleanup(func() { l.execute(context.Background(), t, "DROP LOGIN "+name) })
+	}
+	l.execute(t.Context(), t, "ALTER LOGIN gosmo_dac_disabled DISABLE")
+}
+
 func TestLive(t *testing.T) {
 	live := connect(t)
-	smo, tool, server, major := live.smo, live.tool, live.server, live.major
-	execute := func(ctx context.Context, q string) { live.execute(ctx, t, q) }
-
-	// Of the corpus, which has users for them.
-	for _, l := range []string{"gosmo_dac_login", "gosmo_dac_disabled"} {
-		execute(t.Context(), "IF SUSER_ID('"+l+"') IS NULL CREATE LOGIN "+l+" WITH PASSWORD = 'Gosmo-dac-1!'")
-		t.Cleanup(func() { execute(context.Background(), "DROP LOGIN "+l) })
-	}
-	execute(t.Context(), "ALTER LOGIN gosmo_dac_disabled DISABLE")
+	tool, server, major := live.tool, live.server, live.major
+	live.logins(t)
 
 	t.Run("all", func(t *testing.T) {
 		const corpus = "../../testdata/corpus/"
@@ -208,40 +210,85 @@ func TestLive(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				b, err := oracle.ReadPart(file, "model.xml")
-				if err != nil {
-					t.Fatal(err)
-				}
-				want, err := model.Read(bytes.NewReader(b))
-				if err != nil {
-					t.Fatal(err)
-				}
-				got, refused, err := Read(t.Context(), smo.DatabaseRef(name), Options{AllowUnsupportedObjects: true})
-				for _, r := range refused {
-					t.Log(r)
-					if !strings.HasPrefix(r.Type, "Sql") {
-						t.Errorf("a type that the inventory does not know: %s", r)
-					}
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got.Provider != want.Provider {
-					t.Errorf("Provider %s, want %s", got.Provider, want.Provider)
-				}
-				acceptedByScript(t, tool, file, want, got, otherwise[source])
-				known := onlyRead(want)
-				corrected(known)
-				compareBodies(t, bodies(known), bodies(got))
-				diff, err := oracle.ModelDiff(written(t, known, nil), written(t, got, otherwise[source]))
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, d := range diff {
-					t.Errorf("%.6000s", d)
-				}
-				if len(known.Elements) != len(got.Elements) {
-					t.Errorf("%d elements, want %d", len(got.Elements), len(known.Elements))
+				live.compare(t, name, file, Options{AllowUnsupportedObjects: true}, otherwise[source])
+			})
+		}
+	})
+}
+
+// compare reads the database name and compares that with file, Extract's package of it.
+func (l *live) compare(t *testing.T, name, file string, o Options, replace map[string]string) {
+	t.Helper()
+	b, err := oracle.ReadPart(file, "model.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := model.Read(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, refused, err := Read(t.Context(), l.smo.DatabaseRef(name), o)
+	for _, r := range refused {
+		t.Log(r)
+		if !strings.HasPrefix(r.Type, "Sql") {
+			t.Errorf("a type that the inventory does not know: %s", r)
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Provider != want.Provider {
+		t.Errorf("Provider %s, want %s", got.Provider, want.Provider)
+	}
+	acceptedByScript(t, l.tool, file, want, got, replace)
+	known := onlyRead(want)
+	corrected(known)
+	compareBodies(t, bodies(known), bodies(got))
+	diff, err := oracle.ModelDiff(written(t, known, nil), written(t, got, replace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diff {
+		t.Errorf("%.6000s", d)
+	}
+	if len(known.Elements) != len(got.Elements) {
+		t.Errorf("%d elements, want %d", len(got.Elements), len(known.Elements))
+	}
+}
+
+// TestLiveOptions leaves out what Extract does with the same properties.
+func TestLiveOptions(t *testing.T) {
+	live := connect(t)
+	live.logins(t)
+	t.Run("all", func(t *testing.T) {
+		for i, source := range []string{"testdata/principals.sql", "../../testdata/corpus/options.sql"} {
+			t.Run(source, func(t *testing.T) {
+				t.Parallel()
+				name := "gosmo_catalog_options_" + strconv.Itoa(i)
+				live.create(t, name, source)
+				for j, c := range []struct {
+					properties string
+					o          Options
+				}{
+					{"IgnorePermissions=True", Options{IgnorePermissions: true}},
+					{"IgnorePermissions=False IgnoreExtendedProperties=True IgnoreUserLoginMappings=True", Options{IgnoreExtendedProperties: true, IgnoreLogins: true}},
+					{"IgnorePermissions=False ExtractReferencedServerScopedElements=False", Options{IgnoreServerObjects: true}},
+					{"IgnoreUserLoginMappings=True ExtractReferencedServerScopedElements=False", Options{IgnorePermissions: true, IgnoreLogins: true, IgnoreServerObjects: true}},
+				} {
+					t.Run(strconv.Itoa(j), func(t *testing.T) {
+						t.Parallel()
+						t.Log(c.properties)
+						file := filepath.Join(t.TempDir(), "theirs.dacpac")
+						if err := live.tool.Extract(t.Context(), live.server, name, file, strings.Fields(c.properties)...); err != nil {
+							t.Fatal(err)
+						}
+						c.o.AllowUnsupportedObjects = true
+						replace := otherwise[source]
+						if c.o.IgnoreExtendedProperties { // which have the texts
+							replace = nil
+						}
+						live.compare(t, name, file, c.o, replace)
+					})
 				}
 			})
 		}

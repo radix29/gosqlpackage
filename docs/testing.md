@@ -30,6 +30,8 @@ Commands: `CLAUDE.md` § Build & verify.
   every version: Microsoft's sqlpackage exports the rows that were loaded.
 - A change to `dac/import.go` or `dac/import_rows.go` runs the `TestLiveImport` tests of `./dac`, on every
   version.
+- A change to `dac/extract.go` runs the `TestLiveExtract` tests of `./dac`, on every version: Microsoft's Script compares the
+  package with its source, and Publish makes a database of it.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

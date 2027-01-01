@@ -62,7 +62,7 @@ planned features are in `docs/plan.md`, its open questions there too.
 ## Publish
 
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant
-  it. Publish must leave it out with `IgnorePermissions=True`, the default (W32).
+  it. Publish must leave it out with `IgnorePermissions=True`, the default: `ddl.Generator.KeepGrants` (W32).
 
 - `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,
   `IsNewSchemaExternal`), in `dacpac.xsd`. The corpus has only `Rename Refactor`: add one

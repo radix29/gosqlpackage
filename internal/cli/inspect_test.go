@@ -51,7 +51,7 @@ func testPackage(t *testing.T, extra string, rows []byte, counted int64) string 
 	w := dacpac.NewWriter(&b)
 	w.Metadata = dacpac.Metadata{Name: "app", Version: "1.0.0.0"}
 	w.Origin.ProductName = "Tool, Version=1"
-	w.Origin.ProductVersion = "9"
+	w.Origin.ProductVersion = "9.1"
 	w.Origin.Statistics = &dacpac.ExportStatistics{TableRowCount: counted}
 	m, err := w.CreateModel()
 	if err == nil {
@@ -125,7 +125,7 @@ func TestInspect(t *testing.T) {
 		t.Fatalf("%v, %v, %v", err, res.Errors, res.Warnings)
 	}
 	for key, want := range map[string]string{"name": "app", "platform": "SQL Server 2016", "containsData": "true",
-		"createdBy": "Tool 9", "modelChecksum": "ok", "rows": "3", "dataBytes": "12", "sound": "true"} {
+		"createdBy": "Tool 9.1", "modelChecksum": "ok", "rows": "3", "dataBytes": "12", "sound": "true"} {
 		if got := field(res, key); got != want {
 			t.Errorf("%s: %q, want %q", key, got, want)
 		}

@@ -94,6 +94,10 @@ LEFT JOIN `+logins+` ORDER BY p.principal_id`, func(scan func(...any) error) err
 			return nil
 		}
 		e := r.add("SqlUser", path)
+		ofLogin := model.AuthenticationType(authentication) == model.AuthenticationInstance || model.AuthenticationType(authentication) == model.AuthenticationWindows
+		if ofLogin && r.o.IgnoreLogins {
+			authentication = int(model.AuthenticationNone)
+		}
 		if model.AuthenticationType(authentication) == model.AuthenticationInstance && loginName != "" {
 			setScript(e, "LoginIdentifierScript", loginName)
 		}
@@ -106,12 +110,12 @@ LEFT JOIN `+logins+` ORDER BY p.principal_id`, func(scan func(...any) error) err
 			}
 		}
 		inSchema(e)
-		switch model.AuthenticationType(authentication) {
-		case model.AuthenticationInstance, model.AuthenticationWindows:
-		default:
-			return nil
-		}
 		switch {
+		case !ofLogin:
+			return nil
+		case r.o.IgnoreLogins: // the login is in the package all the same
+		case login.name != "" && r.o.IgnoreServerObjects:
+			relate(e, "Login", missing(model.JoinName(login.name), "SqlLogin"))
 		case login.name != "":
 			relate(e, "Login", refer(model.JoinName(login.name)))
 		case loginName != "": // a Windows account that is no login
@@ -121,7 +125,7 @@ LEFT JOIN `+logins+` ORDER BY p.principal_id`, func(scan func(...any) error) err
 			e.Annotations = append(e.Annotations, &model.Annotation{Type: annUndeployable})
 			return nil
 		}
-		if seen[login.name] {
+		if login.name == "" || r.o.IgnoreServerObjects || seen[login.name] {
 			return nil
 		}
 		seen[login.name] = true

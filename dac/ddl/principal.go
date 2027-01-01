@@ -118,7 +118,7 @@ func (b *builder) user(u model.User) {
 		options = append(options, "DEFAULT_LANGUAGE = "+tsql.QuoteName(u.DefaultLanguage))
 	}
 	b.add(sql + withPlain(options) + ";").Secret = u.Password != ""
-	if !b.granted.connect[b.element] {
+	if !b.granted.kept && !b.granted.connect[b.element] {
 		b.add("REVOKE CONNECT FROM " + name + ";") // CREATE USER grants it
 	}
 }

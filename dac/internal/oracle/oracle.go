@@ -98,10 +98,17 @@ func (t *Tool) run(ctx context.Context, action string, args ...string) error {
 	return &RefusedError{Action: action, Output: string(out), Err: err}
 }
 
-// Extract writes database to file as a dacpac, leaving nothing out.
-func (t *Tool) Extract(ctx context.Context, s Server, database, file string) error {
-	return t.run(ctx, "Extract", append(s.source(ctx, database), "/TargetFile:"+file, "/OverwriteFiles:True",
-		"/p:IgnorePermissions=False", "/p:IgnoreExtendedProperties=False", "/p:IgnoreUserLoginMappings=False")...)
+// Extract writes database to file as a dacpac. Without properties it leaves nothing out; with
+// any, they are all there are.
+func (t *Tool) Extract(ctx context.Context, s Server, database, file string, properties ...string) error {
+	if len(properties) == 0 {
+		properties = []string{"IgnorePermissions=False", "IgnoreExtendedProperties=False", "IgnoreUserLoginMappings=False"}
+	}
+	args := append(s.source(ctx, database), "/TargetFile:"+file, "/OverwriteFiles:True")
+	for _, p := range properties {
+		args = append(args, "/p:"+p)
+	}
+	return t.run(ctx, "Extract", args...)
 }
 
 // Export writes database to file as a bacpac.

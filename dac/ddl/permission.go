@@ -104,7 +104,13 @@ func (b *builder) securable(class string, r model.Reference) string {
 type defaults struct {
 	connect map[*model.Element]bool // users that have, or are denied, CONNECT
 	public  []int                   // permissions that public has in each new database
+	kept    bool                    // the model has no permissions, and that says nothing
 }
+
+// KeepGrants leaves what the server grants by itself as it is: for a package that was made
+// without the permissions, where none of them only means that nobody looked. Otherwise what
+// is not in the model is revoked. It is called before any Create.
+func (g *Generator) KeepGrants() { g.granted = defaults{kept: true} }
 
 func grantedByDefault(m *model.Model, index *model.Index) defaults {
 	d := defaults{connect: map[*model.Element]bool{}}

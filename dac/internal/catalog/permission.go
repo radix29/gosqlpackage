@@ -23,6 +23,9 @@ const (
 // permissions reads those on what the model has. That is not all of them: the ones on objects in
 // sys, which Extract leaves out as well, and on what is not read are passed over.
 func (r *reader) permissions() error {
+	if r.o.IgnorePermissions {
+		return nil
+	}
 	type key struct {
 		class, id, grantee, grantor int
 		name                        string

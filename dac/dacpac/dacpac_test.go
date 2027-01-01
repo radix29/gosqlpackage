@@ -555,6 +555,8 @@ func TestWriterRefuses(t *testing.T) {
 		"the same value twice":        {blob(id), blob(strings.ToLower(id))},
 		"model as a script":           {func(w *Writer) error { return w.AddScript(KindModel, nil) }},
 		"description XML cannot hold": {model, meta(Metadata{Description: "\x02"})},
+		// Microsoft's tools do not open a package with it.
+		"product version": {model, func(w *Writer) error { w.Origin.ProductVersion = "v1.2"; return w.Close() }},
 		"object type": {model, func(w *Writer) error {
 			w.Origin.ObjectCounts = []ObjectCount{{Type: "a b"}}
 			return w.Close()

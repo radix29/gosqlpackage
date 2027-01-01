@@ -6,8 +6,9 @@ questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`),
 W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same day, and with them
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
-W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too) and W44 2027-01-01.
-Next: W18. Facts it rests on: `docs/format.md`.
+W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
+`dac/unpack.go`) 2027-01-01, and with them phase 3.
+Next: W19. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -62,7 +63,7 @@ v1 = in the W steps below. Later = wanted, after v1. Never = with the reason.
 | `AccessToken`, `TenantId` | v1 | gosmo has both: `ConnectionOptions.AccessToken`, `TenantID` (W42) |
 | `Diagnostics`, `DiagnosticsFile`, `DiagnosticsLevel` | v1 | our own log lines, not Microsoft's text |
 | `ModelFilePath` | v1 | Import/Publish with an edited model; trivial, and useful for support |
-| `SourceFile` on Extract | v1 | unpacks a DACPAC into a folder, as Microsoft's does; W18 |
+| `SourceFile` on Extract | v1 | unpacks a DACPAC into a folder, as Microsoft's does |
 | `SourceFile` naming a schema compare `.scmp` file, for Publish and Script | later | in Microsoft's help; not yet observed |
 | `UniversalAuthentication` | later | no interactive sign-in yet |
 | `ReferencePaths` | later | composite projects |
@@ -440,10 +441,11 @@ equal those of the source, on all three versions, for the corpus's `empty`, `nam
   columnstore indexes, `OPTIMIZED_LOCKING`, read-only filegroups. Not FILESTREAM (later).
   Also `float16` vectors, which need the scoped configuration `PREVIEW_FEATURES`; replication is a warning. Corpus: `attributes.sql`. Read-only filegroups and
   `ELEVATE_ONLINE` come last, after the rows.
-- **W18 (M)** `Extract` and its properties, `VerifyExtraction` and `OverwriteFiles`
+- **W18 (M)** Done. `Extract` (`dac/extract.go`) and its properties, `VerifyExtraction` and `OverwriteFiles`
   included, table data excepted. With `/SourceFile:` it unpacks a DACPAC into the
-  folder `/TargetFile:` names: `DacMetadata.xml`, `Origin.xml`, `model.xml`,
-  `model.sql`; no property applies. The table of parameters lacks it until then.
+  folder `/TargetFile:` names (`dac/unpack.go`): its parts and `model.sql`; no property applies.
+  `TestLiveExtract` has Script compare and Publish create. `VerifyExtraction` checks views and inline functions for
+  objects that are missing or of another database, as Microsoft's does, but for a missing column: W19.
 
 *Usable:* `/Action:Extract`. *Done when* the strict oracle finds no difference
 between our dacpac and its source, and MS publishes it to an empty database.

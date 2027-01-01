@@ -32,6 +32,18 @@ const (
 	Alter
 )
 
+func (k ChangeKind) String() string {
+	switch k {
+	case Create:
+		return "Create"
+	case Drop:
+		return "Drop"
+	case Alter:
+		return "Alter"
+	}
+	return ""
+}
+
 // Change is an object that differs. One that has another type under the same name is two
 // of them, a Create and a Drop.
 type Change struct {

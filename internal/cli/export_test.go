@@ -59,11 +59,11 @@ func TestExportOptions(t *testing.T) {
 
 func TestRefusal(t *testing.T) {
 	problems := []model.Problem{{Element: &model.Element{Type: "SqlUser", Name: "[w]"}, Text: "it is a user of a Windows account"}}
-	res, err := refusal(&dac.NotExportableError{Problems: problems})
+	res, err := refusal(&dac.NotExportableError{Problems: problems}, "")
 	if err.(*output.Error).Code != output.CodeBlocked || rowsOf(res, "notExportable") == "" {
 		t.Errorf("%v, %+v", err, res)
 	}
-	if _, err := refusal(dac.ErrNoSnapshot); err.(*output.Error).Code != output.CodeBlocked {
+	if _, err := refusal(dac.ErrNoSnapshot, ""); err.(*output.Error).Code != output.CodeBlocked {
 		t.Error(err)
 	}
 }

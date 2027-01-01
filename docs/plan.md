@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) the same day. Next: W28. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6. Next: W29. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -167,7 +167,8 @@ first, one form, `%w` errors.
 func Extract(ctx context.Context, db *gosmo.Database, w io.Writer, o ExtractOptions) (*Result, error)
 func Export(ctx context.Context, db *gosmo.Database, w io.Writer, o ExportOptions) (*Result, error)
 func Import(ctx context.Context, s *gosmo.Server, p *dacpac.Package, name string, o ImportOptions) (*Result, error)
-func ReadModel(ctx context.Context, db *gosmo.Database, o ReadOptions) (*model.Model, error)
+func ReadModel(ctx context.Context, db *gosmo.Database, o ReadOptions) (*ReadResult, error) // with what is left out
+func ReadPackageModel(ctx context.Context, p *dacpac.Package) (*model.Model, error)
 
 // Plan compares and orders; it changes nothing. A Plan renders and runs.
 func NewPlan(ctx context.Context, p *dacpac.Package, target Target, o PublishOptions) (*Plan, error)
@@ -497,7 +498,8 @@ TUI dialogs and are gone; the numbers are not reused.)
   to the server, 100 in a batch, each on a `#temp` table of its own; 500 take about 1 s. Alias types are replaced by what is under them, calls of
   functions and sequences by columns. What the server tells apart is no longer `Uncertain`; what it does not take is, with its message.
   `TestLiveNormal` compares with what it makes of the same text in a database, and `TestLiveNormalProjects` packages of projects with databases made of them.
-- **W28 (S)** `/Action:Compare`, text and JSON.
+- **W28 (S)** Done. `/Action:Compare`, text and JSON (`internal/cli/compare.go`, `docs/cli.md` § Compare), over `dac.ReadModel` and `dac.ReadPackageModel`
+  (`dac/read.go`). `TestLiveCompare` finds each database of the corpus equal to Microsoft's package of it, `TestLiveCompareSeeded` each of 15 changes and nothing else, nor anything in 2 that only write the same in another way.
 
 *Usable:* compare any two of package and database; the base of Schema Compare.
 *Done when* a database compares equal to its own package, MS-made or ours, and

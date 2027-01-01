@@ -401,7 +401,7 @@ func (r *Request) checkSides() error {
 			}
 		}
 		for _, name := range others {
-			if name != "TargetDatabaseName" {
+			if name != "TargetDatabaseName" || r.Action == Compare {
 				r.Warnings = append(r.Warnings, fmt.Sprintf("/%s has no effect with /%s.", name, file))
 			}
 		}

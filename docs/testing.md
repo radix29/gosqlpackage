@@ -47,6 +47,7 @@ Commands: `CLAUDE.md` § Build & verify.
   `go test -tags livedb ./dac/compare -run 'TestLive(Options|Cases)' -timeout 60m`.
 - A change to `dac/compare/normal.go` or `trial.go` runs `go test -tags livedb ./dac/compare -parallel 4 -run TestLiveNormal`, on every version. A new kind of
   expression goes into the lists of `TestLiveNormal`.
+- A change to `dac/read.go` or `internal/cli/compare.go` runs `go test -tags livedb ./dac ./internal/cli -p 1 -parallel 4 -run TestLiveCompare`, on every version.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

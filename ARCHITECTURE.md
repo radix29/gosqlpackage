@@ -133,6 +133,7 @@ object, and for the last each property with both values. `match.go` pairs the ob
 compares elements of any type by name of property, so that a new one needs no code; `options.go` has the tables of what an `Ignore…` option hides and of what is derived.
 A `Change` whose expressions alone differ is `Uncertain`, unless `Options.Normalize` has a server to ask: `normal.go` chooses what to ask and `trial.go`
 writes the `#temp` table for one expression. The expressions come from packages that may be untrusted: `module.Calls` refuses one that could end before its closing parenthesis. What to do about a change is for the planner.
+`dac.ReadModel` and `dac.ReadPackageModel` (`dac/read.go`) give the two models, of a database and of a package; `/Action:Compare` is no more than these and the tables that it prints.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

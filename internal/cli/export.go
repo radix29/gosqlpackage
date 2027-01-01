@@ -78,7 +78,7 @@ func (r *Request) writePackage(ctx context.Context, extension string, write func
 	defer to.Abort()
 	start := time.Now()
 	if err := write(s.DatabaseRef(source.options.Database), to); err != nil {
-		return refusal(err)
+		return refusal(err, "No file was written.")
 	}
 	if err := to.Commit(); err != nil {
 		return nil, fmt.Errorf("write /TargetFile: %w", err)
@@ -87,19 +87,19 @@ func (r *Request) writePackage(ctx context.Context, extension string, write func
 	return &output.Result{Fields: []output.Field{{Key: "file", Value: file}, {Key: "database", Value: source.options.Database}}}, nil
 }
 
-// refusal gives the error of Extract and Export its code and its set.
-func refusal(err error) (*output.Result, error) {
+// refusal gives the error of reading a database its code and its set; undone is what did not happen.
+func refusal(err error, undone string) (*output.Result, error) {
 	if e, ok := errors.AsType[*dac.UnsupportedError](err); ok {
 		return &output.Result{Sets: []output.Set{refusedSet(e.Refused)}}, output.NewError(output.CodeUnsupported, err.Error(),
-			"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. No file was written.")
+			"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. "+undone)
 	}
 	if e, ok := errors.AsType[*dac.UnresolvedError](err); ok {
 		return &output.Result{Sets: []output.Set{problemsSet("unresolved", e.Problems)}}, output.NewError(output.CodeBlocked, err.Error(),
-			"The set unresolved lists all of them. /p:VerifyExtraction=False takes the database as it is. No file was written.")
+			"The set unresolved lists all of them. /p:VerifyExtraction=False takes the database as it is. "+undone)
 	}
 	if e, ok := errors.AsType[*dac.NotExportableError](err); ok {
 		return &output.Result{Sets: []output.Set{problemsSet("notExportable", e.Problems)}}, output.NewError(output.CodeBlocked, err.Error(),
-			"The set notExportable lists all of them; docs/cli.md says which property takes or leaves out what. No file was written.")
+			"The set notExportable lists all of them; docs/cli.md says which property takes or leaves out what. "+undone)
 	}
 	if errors.Is(err, dac.ErrNoSnapshot) {
 		return nil, output.NewError(output.CodeBlocked, err.Error(),

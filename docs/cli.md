@@ -2,7 +2,7 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Extract`, `Export`, `Import` and `Inspect`, which is ours; the others are read and checked in full, then
+`Extract`, `Export`, `Import`, and ours, `Inspect` and `Compare`; the others are read and checked in full, then
 refused (exit 2) until their step of `docs/plan.md`.
 
 ## Syntax
@@ -19,7 +19,7 @@ refused (exit 2) until their step of `docs/plan.md`.
   without effect, with a warning.
 - With `/SourceFile:`, a source connection string, or a source server and database
   together, is an error. Any other source parameter, and beside `/TargetFile:` any
-  target one but the database's name, has no effect and gives a warning. A
+  target one but the database's name (that too for Compare), has no effect and gives a warning. A
   connection string takes no other parameter of its side.
 - `@file` (or `/@file`) is a response file in Microsoft's form: words are parted by white space, `"…"` around those that hold any,
   `#` at the start of a word for a comment. A backslash is only a backslash. A file
@@ -165,6 +165,24 @@ its table's columns, and every part to its end. A damaged one is `GENERAL_ERROR`
 exit 1, with what could be read still shown, `sound` false and all the damage in
 its set. A model element that gosqlpackage does not know, or a row count other than that
 of `Origin.xml` (the source catalog's count), is a warning.
+
+## Compare
+
+`gosqlpackage /Action:Compare /SourceFile:<file> /TargetServerName:… /TargetDatabaseName:…`: what would have to change in the
+target to make it like the source. Each side is a DACPAC, a BACPAC or a database; nothing is changed. That they differ is no error: exit 0, `equal` false.
+
+- **Properties**: the `Ignore…` ones and `CompareUsingTargetCollation` of Publish, with its defaults, so white space, fill factors, filegroups and more
+  do not count; but `/p:IgnorePermissions=` is `True`, as Extract leaves permissions out. Not those that could change nothing here:
+  `IgnoreFileSize`, `IgnoreFileAndLogFilePath`, `IgnoreTablePartitionOptions` and the ones that are not supported. `/p:CommandTimeout=` is for each query.
+- **Uncertain** is a change of which only the text of an expression differs, as `BETWEEN` and two comparisons, where the server may take
+  both for the same. With a database on either side its server is asked (the target's, of two), on `#temp` tables; what is then still uncertain it did not take. Two packages need no server.
+- **What a package cannot have** of a database is `UNSUPPORTED` (11), as with Extract. `/p:AllowUnsupportedObjects=True` leaves
+  it out of the comparison, with what goes with it, and lists it in the set `unsupported`.
+
+Record: `source` and `target` (a file or a database), `sourceServer` and `targetServer` (null for a file), `sourcePlatform`, `targetPlatform`,
+`equal`, `creates`, `alters`, `drops`, `uncertain` (of the alters). Sets: `changes` (`change`, which is `Create`, `Alter` or `Drop`, `type`, `object`, `uncertain`, the reason) and
+`properties` of the alters (`type`, `object`, `property`, `source`, `target`, `uncertain`). Of a column or parameter that only one side has,
+the value is its type there, and null on the other. Text shows of long values where they begin to differ; JSON has all of them.
 
 ## Output
 

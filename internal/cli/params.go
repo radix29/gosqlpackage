@@ -50,7 +50,7 @@ var actions = []struct {
 	{DeployReport, "DeployReport", "Report what Publish would change", nil},
 	{DriftReport, "DriftReport", "Report what changed in a database since it was registered", nil},
 	{Inspect, "Inspect", "Check a DACPAC or BACPAC and show what is in it, offline", inspect},
-	{Compare, "Compare", "Compare two schemas", nil},
+	{Compare, "Compare", "List what differs between two schemas, each of a package or a database", compareSchema},
 }
 
 func (a Action) String() string {
@@ -178,9 +178,9 @@ var parameters = []parameter{
 	{name: "OutputPath", short: "op", actions: Script | DeployReport | DriftReport, help: "The file to write"},
 	{name: "DeployScriptPath", short: "dsp", actions: Publish | Script, help: "Write the script here too"},
 	{name: "DeployReportPath", short: "drp", actions: Publish | Script, help: "Write the report here too"},
-	{name: "OverwriteFiles", short: "of", actions: allDB &^ Import, kind: boolean, help: "Replace existing files (default True)"},
+	{name: "OverwriteFiles", short: "of", actions: allDB &^ (Import | Compare), kind: boolean, help: "Replace existing files (default True)"},
 	{name: "ConfirmDatabase", actions: Publish, help: "The name of the database that CreateNewDatabase=True replaces"},
-	{name: "MaxParallelism", short: "mp", actions: allDB, kind: integer, help: "How many things to do at once (default 8)"},
+	{name: "MaxParallelism", short: "mp", actions: allDB &^ Compare, kind: integer, help: "How many things to do at once (default 8)"},
 	{name: paramOutputFormat, actions: all, kind: choice, values: []string{"text", "json"}, help: "Format of the answer (default text)"},
 	{name: paramQuiet, short: "q", actions: all, kind: boolean, help: "Leave out the header of a text answer"},
 	{name: paramDiagnostics, short: "d", actions: all, kind: boolean, help: "Diagnostic log on stderr"},

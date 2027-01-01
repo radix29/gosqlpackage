@@ -38,7 +38,7 @@ func Run(ctx context.Context, r *Request) (*output.Result, error) {
 // is still shown; what this version merely does not know is a warning.
 func inspect(ctx context.Context, r *Request) (*output.Result, error) {
 	file := r.Value(paramSourceFile)
-	p, err := openPackage(file)
+	p, err := openPackage(paramSourceFile, file)
 	if err != nil {
 		return nil, err
 	}

@@ -113,7 +113,7 @@ func unpack(ctx context.Context, r *Request) (*output.Result, error) {
 	if len(r.Properties) > 0 {
 		return nil, usage("Leave them out.", "properties of Extract are not for a DACPAC as its source: /p:%s", r.Properties[0].Name)
 	}
-	p, err := openPackage(file)
+	p, err := openPackage(paramSourceFile, file)
 	if err != nil {
 		return nil, err
 	}

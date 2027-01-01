@@ -33,7 +33,7 @@ func importPackage(ctx context.Context, r *Request) (*output.Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := openPackage(file)
+	p, err := openPackage(paramSourceFile, file)
 	if err != nil {
 		return nil, err
 	}
@@ -122,14 +122,14 @@ func logImport(p dac.ImportProgress) {
 		"rows", p.Rows, "bytes", p.Bytes, "totalBytes", p.TotalBytes)
 }
 
-// openPackage opens /SourceFile.
-func openPackage(file string) (*dacpac.Package, error) {
+// openPackage opens the file of a parameter, /SourceFile or /TargetFile.
+func openPackage(param, file string) (*dacpac.Package, error) {
 	p, err := dacpac.Open(file, dacpac.Limits{})
 	if errors.Is(err, dacpac.ErrFormat) || errors.Is(err, dacpac.ErrTooLarge) {
 		return nil, output.NewError(output.CodeGeneralError, err.Error(), "")
 	}
 	if err != nil {
-		return nil, usage("", "/SourceFile: %v", err)
+		return nil, usage("", "/%s: %v", param, err)
 	}
 	return p, nil
 }

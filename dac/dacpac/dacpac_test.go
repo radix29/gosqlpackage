@@ -82,7 +82,7 @@ func rebuild(t testing.TB, p *Package) []byte {
 	}
 	for _, td := range p.Tables {
 		for _, part := range slices.Concat(td.Rows, td.Blobs) {
-			c, err := Compress(contents(t, part), flate.DefaultCompression)
+			c, err := Compress(t.Context(), contents(t, part), flate.DefaultCompression)
 			must(err)
 			if part.Kind == KindRows {
 				must(w.AddRows(td.Schema, td.Table, c))
@@ -292,7 +292,7 @@ func small(t testing.TB) map[string]string {
 		t.Fatal(err)
 	}
 	io.WriteString(m, "<DataSchemaModel/>")
-	c, err := Compress([]byte("rows"), flate.BestSpeed)
+	c, err := Compress(t.Context(), []byte("rows"), flate.BestSpeed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestReadErrorIsKept(t *testing.T) {
 }
 
 func TestWriterRefuses(t *testing.T) {
-	c, err := Compress([]byte("x"), flate.DefaultCompression)
+	c, err := Compress(t.Context(), []byte("x"), flate.DefaultCompression)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,13 +570,13 @@ func TestWriterRefuses(t *testing.T) {
 			}
 		}
 	}
-	if _, err := Compress(nil, 99); err == nil {
+	if _, err := Compress(t.Context(), nil, 99); err == nil {
 		t.Error("level 99 is accepted")
 	}
 }
 
 func TestWriterNumbersFiles(t *testing.T) {
-	c, err := Compress(nil, flate.DefaultCompression)
+	c, err := Compress(t.Context(), nil, flate.DefaultCompression)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -106,7 +106,9 @@ back the state that they were created in, identities, the `AfterRows` batches.
 nothing before. `dac/verify.go` has that check, and the one of Export (`NotExportableError`). `dac.Unpack` (`dac/unpack.go`) writes the parts of a package and a script of `ddl` into a folder, through an `os.Root`.
 
 A `tableReader` (`dac/export_rows.go`) reads the rows of one table for Export, as the values that `bcp.Layout.AppendRow` takes: its query has
-the server convert every column to binary. Nothing but the tests uses it yet.
+the server convert every column to binary. `writeRows` (`dac/export_parts.go`) runs as many of them at once as the options say, cuts the rows
+into files in memory, compresses these in goroutines of their own and adds them to a `dacpac.Writer`, one at a time. What is in memory is bounded by
+the number of readers, not by the database. Nothing but the tests uses it yet.
 
 `dac/internal/module` reads the head of a module's text (`module.Parse`): what the catalog
 does not have, and where the head, the body and the foot of a package begin. `module.Names`

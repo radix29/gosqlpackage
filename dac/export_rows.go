@@ -25,10 +25,11 @@ import (
 // a Go string for an nvarchar, which loses half a surrogate pair. Converting costs nothing worth
 // the name for any type, and takes half the time for a decimal (docs/format.md § Reading rows with go-mssqldb).
 type tableReader struct {
-	name    string // of the table, quoted
-	layout  *bcp.Layout
-	query   string
-	columns []readColumn
+	schema, table string
+	name          string // of both, quoted
+	layout        *bcp.Layout
+	query         string
+	columns       []readColumn
 }
 
 // readColumn is a column of the table, and what the query has for it.
@@ -60,7 +61,7 @@ func newTableReader(x *model.Index, table *model.Element) (*tableReader, error) 
 	if err != nil {
 		return fail(err)
 	}
-	r := &tableReader{name: gosmo.QualifiedName(name[0], name[1])}
+	r := &tableReader{schema: name[0], table: name[1], name: gosmo.QualifiedName(name[0], name[1])}
 	if r.layout, err = bcp.NewLayout(columns); err != nil {
 		return fail(err)
 	}

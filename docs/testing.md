@@ -36,6 +36,8 @@ Commands: `CLAUDE.md` § Build & verify.
   what is refused with what Microsoft's Extract and Export refuse. A new case goes into `toVerify`.
 - A change to `dac/export_rows.go` runs the `TestLiveReadRows` tests and `TestLiveUnreadable` of `./dac`, on every version: they compare each
   value with Microsoft's Export.
+- A change to `dac/export_parts.go` runs `TestLiveWriteRows` of `./dac`, on every version: it compares the files with Microsoft's Export, and
+  has its Import take them.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

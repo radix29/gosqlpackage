@@ -104,7 +104,7 @@ func altered(t *testing.T, file string, c change) *dacpac.Package {
 	_, err = m.Write(b)
 	must(err)
 	pack := func(b []byte) *dacpac.CompressedPart {
-		z, err := dacpac.Compress(b, flate.BestSpeed)
+		z, err := dacpac.Compress(t.Context(), b, flate.BestSpeed)
 		must(err)
 		return z
 	}

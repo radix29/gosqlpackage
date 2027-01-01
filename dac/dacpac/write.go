@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/flate"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -13,7 +14,9 @@ import (
 	"hash/crc32"
 	"io"
 	"path"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -67,21 +70,40 @@ type CompressedPart struct {
 	crc  uint32
 }
 
+// compressors has a *sync.Pool of the *flate.Writer for each level: one takes more than a megabyte.
+var compressors sync.Map
+
 // Compress compresses a data file at a level of compress/flate. It can be
-// called concurrently.
-func Compress(data []byte, level int) (*CompressedPart, error) {
+// called concurrently. It ends with the error of ctx when that does.
+func Compress(ctx context.Context, data []byte, level int) (*CompressedPart, error) {
+	p := &CompressedPart{size: uint64(len(data)), crc: crc32.ChecksumIEEE(data)}
 	var b bytes.Buffer
-	z, err := flate.NewWriter(&b, level)
-	if err != nil {
-		return nil, fmt.Errorf("dacpac: compress: %w", err)
+	pool, _ := compressors.LoadOrStore(level, &sync.Pool{})
+	z, ok := pool.(*sync.Pool).Get().(*flate.Writer)
+	if ok {
+		z.Reset(&b)
+	} else {
+		var err error
+		if z, err = flate.NewWriter(&b, level); err != nil {
+			return nil, fmt.Errorf("dacpac: compress: %w", err)
+		}
 	}
-	if _, err := z.Write(data); err != nil {
-		return nil, fmt.Errorf("dacpac: compress: %w", err)
+	for some := range slices.Chunk(data, 1<<20) {
+		err := ctx.Err()
+		if err == nil {
+			_, err = z.Write(some)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("dacpac: compress: %w", err)
+		}
 	}
 	if err := z.Close(); err != nil {
 		return nil, fmt.Errorf("dacpac: compress: %w", err)
 	}
-	return &CompressedPart{data: b.Bytes(), size: uint64(len(data)), crc: crc32.ChecksumIEEE(data)}, nil
+	z.Reset(io.Discard) // lets go of b
+	pool.(*sync.Pool).Put(z)
+	p.data = b.Bytes()
+	return p, nil
 }
 
 // take reserves a part name.

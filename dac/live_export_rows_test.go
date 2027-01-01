@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/radix29/gosqlpackage/dac/bcp"
+	"github.com/radix29/gosqlpackage/dac/dacpac"
 	"github.com/radix29/gosqlpackage/dac/internal/catalog"
 	"github.com/radix29/gosqlpackage/dac/internal/oracle"
 	"github.com/radix29/gosqlpackage/dac/model"
@@ -288,4 +290,112 @@ func TestLiveUnreadable(t *testing.T) {
 	if got, want := of(t, e.Problems), []string{"[dbo].[Indexed]", "[dbo].[Keyed]", "[dbo].[Stored]"}; !slices.Equal(got, want) {
 		t.Errorf("%s, want %s", got, want)
 	}
+}
+
+// writePackage makes a BACPAC of a database with writeRows, and gives what that read.
+func (s *liveServer) writePackage(t *testing.T, database, file string, o rowsOptions) []rowsRead {
+	t.Helper()
+	m, _, err := catalog.Read(t.Context(), s.smo.DatabaseRef(database), catalog.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w := dacpac.NewWriter(f)
+	w.Metadata = dacpac.Metadata{Name: database, Version: "1.0"}
+	to, err := w.CreateModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Write(to); err != nil {
+		t.Fatal(err)
+	}
+	tables := slices.DeleteFunc(slices.Clone(m.Elements), func(e *model.Element) bool { return e.Type != "SqlTable" })
+	got, err := writeRows(t.Context(), s.smo.DatabaseRef(database), w, m.Index(), tables, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// TestLiveWriteRows has the files of the corpus and of a table of many files equal those of Microsoft's Export, and
+// Microsoft's Import take the latter.
+func TestLiveWriteRows(t *testing.T) {
+	t.Parallel()
+	s := live(t)
+	for _, name := range []string{"names", "schema", "types"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			database := "gosmo_write_" + name
+			s.source(t, name, database)
+			theirs, ours := filepath.Join(t.TempDir(), "theirs.bacpac"), filepath.Join(t.TempDir(), "ours.bacpac")
+			if err := s.tool.Export(t.Context(), s.Server, database, theirs); err != nil {
+				t.Fatal(err)
+			}
+			s.writePackage(t, database, ours, rowsOptions{parallelism: 8, level: 6})
+			diff, err := oracle.RowsDiff(theirs, ours, oracle.RowsOptions{})
+			if name == "types" && len(diff) == 2 {
+				// The one row with halves of surrogate pairs, which ours keeps.
+				row := strings.NewReplacer("| 3dd800de200000d87800 | 00dc |", "| 3dd800de2000fdff7800 | fdff |").Replace(diff[0][1:])
+				if row != diff[0][1:] && row == diff[1][1:] {
+					diff = nil
+				}
+			}
+			if err != nil || len(diff) > 0 {
+				t.Errorf("%v, %.2000s", err, diff)
+			}
+		})
+	}
+	t.Run("many files", func(t *testing.T) {
+		t.Parallel()
+		const database = "gosmo_write_many"
+		c := s.session(t, database, "")
+		for _, q := range []string{
+			"ALTER DATABASE " + database + " SET ALLOW_SNAPSHOT_ISOLATION ON",
+			`CREATE TABLE dbo.Many (i int NOT NULL PRIMARY KEY, x nvarchar(200) NULL, b varbinary(max) NULL);
+INSERT dbo.Many (i, x) SELECT TOP (100000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), REPLICATE(N'x', 90) FROM sys.all_columns a CROSS JOIN sys.all_columns b;
+UPDATE dbo.Many SET b = CONVERT(varbinary(max), REPLICATE(CONVERT(varchar(max), CHAR(65 + i % 19)), 4116479 + i % 2)) WHERE i % 20000 IN (0, 1);
+CREATE TABLE dbo.Few (i int NOT NULL); INSERT dbo.Few VALUES (1), (2); CREATE TABLE dbo.Nothing (i int)`,
+		} {
+			if _, err := c.ExecContext(t.Context(), q); err != nil {
+				t.Fatalf("%v\n%s", err, q)
+			}
+		}
+		dir := t.TempDir()
+		theirs, ours, again := filepath.Join(dir, "theirs.bacpac"), filepath.Join(dir, "ours.bacpac"), filepath.Join(dir, "again.bacpac")
+		if err := s.tool.Export(t.Context(), s.Server, database, theirs); err != nil {
+			t.Fatal(err)
+		}
+		got := s.writePackage(t, database, ours, rowsOptions{parallelism: 3, level: 1, snapshot: true})
+		slices.SortFunc(got, func(a, b rowsRead) int { return strings.Compare(a.table, b.table) })
+		if want := []rowsRead{{"dbo", "Few", 2, 0}, {"dbo", "Many", 100000, 0}, {"dbo", "Nothing", 0, 0}}; !slices.Equal(got, want) {
+			t.Errorf("%+v, want %+v", got, want)
+		}
+		if diff, err := oracle.RowsDiff(theirs, ours, oracle.RowsOptions{}); err != nil || len(diff) > 0 {
+			t.Errorf("%v, %.2000s", err, diff)
+		}
+		p, m := openPackage(t, ours)
+		q, _ := openPackage(t, theirs)
+		_, a := loadTable(t, p, m, "[dbo].[Many]")
+		_, b := loadTable(t, q, m, "[dbo].[Many]")
+		if len(a.Rows) < 5 || len(a.Blobs) != len(b.Blobs) || len(a.Blobs) != 5 {
+			t.Errorf("%d files of rows and %d of values, Microsoft's %d and %d", len(a.Rows), len(a.Blobs), len(b.Rows), len(b.Blobs))
+		}
+		s.session(t, database+"_copy", "").Close()
+		if err := s.tool.Import(t.Context(), s.Server, ours, database+"_copy"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.tool.Export(t.Context(), s.Server, database+"_copy", again); err != nil {
+			t.Fatal(err)
+		}
+		if diff, err := oracle.RowsDiff(ours, again, oracle.RowsOptions{}); err != nil || len(diff) > 0 {
+			t.Errorf("imported: %v, %.2000s", err, diff)
+		}
+	})
 }

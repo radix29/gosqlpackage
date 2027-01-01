@@ -59,7 +59,7 @@ func testPackage(t *testing.T, extra string, rows []byte, counted int64) string 
 	}
 	var z *dacpac.CompressedPart
 	if err == nil {
-		z, err = dacpac.Compress(rows, 1)
+		z, err = dacpac.Compress(t.Context(), rows, 1)
 	}
 	if err == nil {
 		err = w.AddRows("dbo", "T", z)

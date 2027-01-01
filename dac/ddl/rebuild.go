@@ -12,6 +12,12 @@ import (
 // for a memory-optimized table, until that has its rows.
 const rebuiltName = "gosqlpackage_rebuild"
 
+// beginAll and commitAll are around statements of a batch that are all done or none. The session goes on with the setting that it had.
+const (
+	beginAll  = "DECLARE @abort bit = IIF(@@OPTIONS & 16384 = 0, 0, 1);\nSET XACT_ABORT ON;\nBEGIN TRANSACTION;\n"
+	commitAll = "COMMIT TRANSACTION;\nIF @abort = 0 SET XACT_ABORT OFF;"
+)
+
 // rebuildTable gives the batches that make a table anew: one that is as s is filled with the rows of the old one and takes its name.
 // What is on it, or refers to it, is not there meanwhile. It is as Microsoft's Publish does it, but that counts no rows.
 func (b *builder) rebuildTable(target *Generator, c Change, s, t model.Table, a *alteration, defaults map[string]*model.Element, isDropped func(*model.Element) bool) (out tableParts, err error) {
@@ -59,7 +65,7 @@ func (b *builder) rebuildTable(target *Generator, c Change, s, t model.Table, a 
 	}
 	part(&out.release)
 
-	b.defaults = defaults
+	b.defaults, b.smart = defaults, c.smart
 	values := b.valuesOf(target, c, s, a, out.released)
 	if inMemory(c.Source) || inMemory(c.Target) {
 		b.rebuildInMemory(s, t, values)
@@ -113,6 +119,17 @@ func (b *builder) valuesOf(target *Generator, c Change, s model.Table, a *altera
 			case x.TypeSpecifier.XmlSchemaCollection != nil || len(e.Relationship("TypeSpecifier")) == 1 && typeOf(p.target).XmlSchemaCollection != nil && typeName(x.TypeSpecifier.Type) == "xml":
 				value = "CONVERT(" + b.dataType(x.TypeSpecifier) + ", " + value + ")"
 			}
+			if smart := b.fill(p); smart != "" {
+				if p.differs["TypeSpecifier"] || p.free { // ISNULL gives the type of the old one
+					t := typeOf(b.plain(e))
+					from, _ := serverType(typeOf((&builder{Generator: target}).plain(p.target)))
+					if name, _ := serverType(t); isOneOf(name, textTypes) && isOneOf(from, textTypes) {
+						value += b.collate(x.Collation)
+					}
+					value = "CONVERT(" + b.dataType(t) + ", " + value + ")"
+				}
+				value = "ISNULL(" + value + ", " + smart + ")"
+			}
 			out, kept = append(out, copied{e, value}), true
 			continue
 		}
@@ -121,6 +138,10 @@ func (b *builder) valuesOf(target *Generator, c Change, s model.Table, a *altera
 			out = append(out, copied{e, "DATEADD(second, -1, SYSUTCDATETIME())"})
 		case model.RowEnd:
 			out = append(out, copied{e, "CONVERT(" + b.dataType(x.TypeSpecifier) + end})
+		default:
+			if value := b.smartDefault(e); b.smart && value != "" && !x.IsNullable && b.defaults[b.columnKey(e.Name)] == nil {
+				out = append(out, copied{e, value})
+			}
 		}
 	}
 	if !kept {
@@ -150,7 +171,7 @@ func (b *builder) swap(s, t model.Table, target *Generator, values []copied) {
 		return
 	}
 	var sql strings.Builder
-	sql.WriteString("DECLARE @abort bit = IIF(@@OPTIONS & 16384 = 0, 0, 1);\nSET XACT_ABORT ON;\nBEGIN TRANSACTION;\n")
+	sql.WriteString(beginAll)
 	for _, x := range made.out {
 		if !x.AfterRows {
 			sql.WriteString(x.SQL + "\n")
@@ -167,7 +188,7 @@ func (b *builder) swap(s, t model.Table, target *Generator, values []copied) {
 	if slices.ContainsFunc(values, func(x copied) bool { return isTrue(x.Element, "IsIdentity") }) {
 		sql.WriteString(goOn(table, name))
 	}
-	sql.WriteString("DROP TABLE " + table + ";\nEXEC sys.sp_rename " + tsql.QuoteLiteral(name) + ", " + tsql.QuoteLiteral(b.lastName(s.Name)) + ", N'OBJECT';\nCOMMIT TRANSACTION;\nIF @abort = 0 SET XACT_ABORT OFF;")
+	sql.WriteString("DROP TABLE " + table + ";\nEXEC sys.sp_rename " + tsql.QuoteLiteral(name) + ", " + tsql.QuoteLiteral(b.lastName(s.Name)) + ", N'OBJECT';\n" + commitAll)
 	b.add(sql.String()).Settings = made.out[0].Settings
 }
 
@@ -236,8 +257,8 @@ func (b *builder) rebuildInMemory(s, t model.Table, values []copied) {
 	if !t.IsMemoryOptimized {
 		from, lock, drop = table, locked(table), "DROP TABLE "+table+";\n"
 	}
-	b.add("DECLARE @abort bit = IIF(@@OPTIONS & 16384 = 0, 0, 1);\nSET XACT_ABORT ON;\nBEGIN TRANSACTION;\n" + b.unmasked(t) + lock + "SELECT " + strings.Join(wait, ", ") + " INTO " + name + " FROM " + from + ";\n" +
-		b.counted(table, from, name) + drop + "COMMIT TRANSACTION;\nIF @abort = 0 SET XACT_ABORT OFF;")
+	b.add(beginAll + b.unmasked(t) + lock + "SELECT " + strings.Join(wait, ", ") + " INTO " + name + " FROM " + from + ";\n" +
+		b.counted(table, from, name) + drop + commitAll)
 	if drop == "" {
 		b.add("DROP TABLE " + table + ";")
 	}
@@ -253,8 +274,8 @@ func (b *builder) rebuildInMemory(s, t model.Table, values []copied) {
 	if s.IsMemoryOptimized {
 		hint, count = snapshot, snapshot
 	}
-	b.add("DECLARE @abort bit = IIF(@@OPTIONS & 16384 = 0, 0, 1);\nSET XACT_ABORT ON;\nBEGIN TRANSACTION;\n" + b.copyRows(to, name, hint, back) +
-		b.counted(table, name, to+count) + "DROP TABLE " + name + ";\nCOMMIT TRANSACTION;\nIF @abort = 0 SET XACT_ABORT OFF;")
+	b.add(beginAll + b.copyRows(to, name, hint, back) +
+		b.counted(table, name, to+count) + "DROP TABLE " + name + ";\n" + commitAll)
 }
 
 // free gives the columns whose type is replaced the one that is under it, as long as that takes, and has the server read the views

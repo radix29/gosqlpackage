@@ -75,6 +75,7 @@ func TestLiveAlterDatabase(t *testing.T) {
 		models[j] = read(name)
 	}
 	o := DefaultPublishOptions()
+	o.BlockOnPossibleDataLoss = false
 	o.Compare = compare.Options{}
 	o.ScriptDatabaseCollation, o.ScriptDatabaseCompatibility = true, true
 	c := s.use(t, database)
@@ -144,6 +145,7 @@ DECLARE @i int = NEXT VALUE FOR dbo.once;`
 	make(database+"_to", "", "%OWNER2", "u", "%OWNER", "z", "%START", "0", "%RULE", "5", "%COLUMN", "two")
 	p, err := NewPlan(t.Context(), s.model(t, database+"_to"), s.model(t, database), func() PublishOptions {
 		o := DefaultPublishOptions()
+		o.BlockOnPossibleDataLoss = false
 		o.Compare = compare.Options{}
 		return o
 	}())

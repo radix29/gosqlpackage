@@ -42,6 +42,9 @@ func without(t *testing.T, name string, parts ...string) *model.Model {
 func statementsOf(p *Plan) string {
 	var out []string
 	for _, s := range p.Statements {
+		if s.Guard { // TestPlanGuards has these
+			continue
+		}
 		out = append(out, strings.Join(strings.Fields(s.SQL), " "))
 	}
 	return strings.Join(out, "\n")
@@ -580,6 +583,93 @@ func TestPlanRebuilds(t *testing.T) {
 		}
 		if len(p.Rebuilt) > 0 || len(p.Kept) != 1 || !errors.Is(p.Kept[0].Err, ErrRebuild) || len(p.Changes) != map[bool]int{true: 1}[both] || strings.Contains(statementsOf(p), "LOCK_ESCALATION") != both {
 			t.Errorf("an uncertain change: %v, kept %v\n%s", p.Rebuilt, p.Kept, statementsOf(p))
+		}
+	}
+}
+
+// A guard comes before all else for each table whose rows can lose something, if it is asked for, and the alerts are there without.
+func TestPlanGuards(t *testing.T) {
+	column := func(m *model.Model, name string, f func(entries []model.Entry, at int) []model.Entry) *model.Model {
+		for _, e := range m.Elements {
+			for i, r := range e.Relationships {
+				if at := slices.IndexFunc(r.Entries, func(n model.Entry) bool { return n.Element != nil && n.Element.Name == name }); e.Type == "SqlTable" && r.Name == "Columns" && at >= 0 {
+					e.Relationships[i].Entries = f(slices.Clone(r.Entries), at)
+					return m
+				}
+			}
+		}
+		t.Fatalf("no column %s", name)
+		return nil
+	}
+	set := func(m *model.Model, name string, f func(*model.Element)) *model.Model {
+		return column(m, name, func(all []model.Entry, at int) []model.Entry {
+			e := *all[at].Element
+			f(&e)
+			all[at].Element = &e
+			return all
+		})
+	}
+	const schema = "17/schema"
+	source := without(t, schema, "[dbo].[Docs].[SP_g]", "SqlTable [dbo].[Resumable]", "[dbo].[Resumable].")
+	column(source, "[dbo].[Docs].[g]", func(all []model.Entry, at int) []model.Entry { return slices.Delete(all, at, at+1) })
+	target := modelOf(t, schema)
+	const trust = "[dbo].[Trust].[c]" // takes NULL
+	set(target, trust, func(e *model.Element) {
+		e.Properties = slices.DeleteFunc(slices.Clone(e.Properties), func(p model.Property) bool { return p.Name == "IsNullable" })
+	})
+	set(source, trust, func(e *model.Element) {
+		e.Properties = append(slices.DeleteFunc(slices.Clone(e.Properties), func(p model.Property) bool { return p.Name == "IsNullable" }), model.Property{Name: "IsNullable", Value: "False"})
+	})
+	for _, c := range []struct {
+		name         string
+		block, smart bool
+		guards       string
+	}{
+		{"the defaults", true, false, "[dbo].[Docs] [dbo].[Resumable] [dbo].[Trust]"},
+		{"with a value for NULL", true, true, "[dbo].[Docs] [dbo].[Resumable]"},
+		{"without guards", false, false, ""},
+	} {
+		o := DefaultPublishOptions()
+		o.DropObjectsNotInSource = true
+		if !o.BlockOnPossibleDataLoss || o.GenerateSmartDefaults {
+			t.Error("not the defaults of Microsoft's")
+		}
+		o.BlockOnPossibleDataLoss, o.GenerateSmartDefaults = c.block, c.smart
+		p, err := NewPlan(t.Context(), source, target, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var guards, blocking, parts []string
+		for i, s := range p.Statements {
+			if s.Guard {
+				guards = append(guards, s.Element.Name)
+				if i != len(guards)-1 || !strings.Contains(s.SQL, "RAISERROR (N'Rows were detected in "+s.Element.Name) {
+					t.Errorf("%s: statement %d is %s", c.name, i, s.SQL)
+				}
+			}
+		}
+		for _, a := range p.Alerts {
+			switch {
+			case a.Blocks:
+				blocking = append(blocking, a.Message)
+			case a.Kind == ddl.DroppedPart:
+				parts = append(parts, a.Message)
+			default:
+				t.Errorf("%s: %s %s", c.name, a.Kind, a.Message)
+			}
+		}
+		slices.Sort(guards)
+		if got := strings.Join(guards, " "); got != c.guards {
+			t.Errorf("%s: guards for %s, want %s", c.name, got, c.guards)
+		}
+		if want := map[bool]int{false: 3, true: 2}[c.smart]; len(blocking) != want {
+			t.Errorf("%s: %q", c.name, blocking)
+		}
+		if got := strings.Join(parts, "\n"); got != "SqlSpatialIndex [dbo].[Docs].[SP_g] is dropped, which only the target has." {
+			t.Errorf("%s: parts %s", c.name, got)
+		}
+		if got := strings.Contains(statementsOf(p), "UPDATE [dbo].[Trust] SET [c] = 0 WHERE [c] IS NULL; ALTER TABLE [dbo].[Trust] ALTER COLUMN [c] int NOT NULL;"); got != c.smart {
+			t.Errorf("%s: fills %v\n%s", c.name, got, statementsOf(p))
 		}
 	}
 }

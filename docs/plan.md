@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) the same day. Next: W34. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day. Next: W35. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -174,7 +174,7 @@ func ReadPackageModel(ctx context.Context, p *dacpac.Package) (*model.Model, err
 func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error)
 func (p *Plan) Script(w io.Writer) error       // SQLCMD script
 func (p *Plan) Report(w io.Writer) error       // DeployReport XML
-func (p *Plan) Alerts() []Alert                // data loss, rebuilds
+// Plan.Alerts: data loss, rebuilds; the statements of Plan begin with the guards
 func (p *Plan) Run(ctx context.Context, progress func(Progress)) error
 
 // package compare
@@ -529,7 +529,9 @@ seeded changes are all found, and nothing else.
   table or refers to it goes along and comes back (`Work.Around`); something there that is not known refuses it (safeguard 3), and an `Uncertain` change never asks for it (5, `Plan.Kept`). When a type or an XML schema
   collection is replaced, the columns have the type under it meanwhile; for a partition scheme the table is made twice. `AllowTableRecreation` and `AllowUnsafeRowLevelSecurityDataMovement`
   are options of `NewPlan`, `Plan.Rebuilt` lists the tables. Graph tables are refused (`docs/open-threads.md`). `TestLiveAlter` has the pairs, with rows; `TestLivePlan` and `TestLiveReplace` get to it at random.
-- **W34 (M)** Alerts, guards, smart defaults.
+- **W34 (M)** Done. Alerts (`Plan.Alerts`, `dac/ddl/alert.go`), with what the defaults drop (safeguard 3); the guards (`Statement.Guard`), which come before all else as Microsoft's do and end `ddl.Run` at once; the changes
+  of a type (`convert.go`); `GenerateSmartDefaults`. `TestLiveGuards` finds the guards of Microsoft's Script for the pairs of `alter.sql` and `guards.sql`, and the rows of its Publish. For W35: the kind
+  `DroppedPart`, and each `DataIssue` that its report lacks, are ours (`docs/decisions.md`).
 - **W35 (M)** SQLCMD script and DeployReport writers; profiles, variables,
   pre- and post-deployment scripts, rename log.
 

@@ -36,6 +36,7 @@ type Change struct {
 	Refresh bool
 
 	anyOrder bool // of the columns of a table
+	smart    bool // Work.SmartDefaults
 	// What others want of a table: see [Work.Settle].
 	suspend, untrack, heap, heapXML bool
 

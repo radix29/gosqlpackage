@@ -51,7 +51,7 @@ func (w Work) Settle(changes []Change) []Change {
 		if isAltered {
 			c = changes[i]
 		}
-		c.anyOrder = w.AnyOrder
+		c.anyOrder, c.smart = w.AnyOrder, w.SmartDefaults
 		key := goes(slices.DeleteFunc(slices.Clone(g.keysOf[t]), func(k *model.Element) bool { return k.Type != "SqlPrimaryKeyConstraint" }))
 		c.untrack = key && isTrue(t, "IsChangeTrackingOn")
 		if isVersioned(t) {

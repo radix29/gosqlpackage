@@ -1,0 +1,183 @@
+# What Microsoft's Script (170.4.83.3) guards when the type of a column changes, and of the rest what ALTER COLUMN made of extreme
+# values on 2016 and 2025: the same, or something else or an error (lossy). free is not guarded, and not measured.
+bit > guard: date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+bit > same: tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+tinyint > guard: bit date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+tinyint > same: smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+smallint > guard: bit tinyint date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+smallint > lossy: char(5) varchar(5) nchar(5) nvarchar(5)
+smallint > same: int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+int > guard: bit tinyint smallint smallmoney decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+int > lossy: real float(24) char(5) varchar(5) nchar(5) nvarchar(5)
+int > same: bigint money float char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+bigint > guard: bit tinyint smallint int smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+bigint > lossy: real float float(24)
+bigint > same: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+smallmoney > guard: bit tinyint smallint int bigint date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image binary(5) binary(50) uniqueidentifier xml hierarchyid geometry geography
+smallmoney > lossy: real float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) numeric(9,2) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max)
+smallmoney > same: money float decimal(38,10) varbinary(5) varbinary(50) varbinary(max) sql_variant
+money > guard: bit tinyint smallint int bigint smallmoney date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) binary(50) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+money > lossy: real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) numeric(9,2) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max)
+money > same: decimal(38,10) varbinary(50) varbinary(max) sql_variant
+real > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+real > lossy: char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+real > same: float float(24) sql_variant
+float > guard: bit tinyint smallint int bigint smallmoney money real decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+float > lossy: float(24) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max)
+float > same: sql_variant
+float(24) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+float(24) > lossy: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max)
+float(24) > same: real float sql_variant
+decimal(5,0) > guard: bit tinyint smallint int bigint smallmoney money date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(5,0) > same: real float float(24) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+decimal(9,2) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(10,0) decimal(19,0) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(9,2) > lossy: real float(24)
+decimal(9,2) > same: float decimal(18,2) decimal(38,10) numeric(9,2) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+decimal(10,0) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(10,0) > lossy: real float(24)
+decimal(10,0) > same: float decimal(18,2) decimal(19,0) decimal(38,10) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+decimal(18,2) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(19,0) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(18,2) > lossy: real float float(24)
+decimal(18,2) > same: decimal(38,10) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+decimal(19,0) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(19,0) > lossy: real float float(24)
+decimal(19,0) > same: decimal(38,10) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+decimal(38,10) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+decimal(38,10) > lossy: real float float(24)
+decimal(38,10) > same: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+numeric(9,2) > guard: bit tinyint smallint int bigint smallmoney money decimal(5,0) decimal(10,0) decimal(19,0) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+numeric(9,2) > lossy: real float(24)
+numeric(9,2) > same: float decimal(9,2) decimal(18,2) decimal(38,10) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max) sql_variant
+date > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) time(0) time(7) text ntext image uniqueidentifier xml hierarchyid geometry geography
+date > lossy: datetime smalldatetime char(5) varchar(5) nchar(5) nvarchar(5) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+date > same: datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetime > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) smalldatetime char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetime > lossy: date datetime2(0) datetimeoffset(0) time(0) time(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) binary(50) varbinary(50) varbinary(max)
+datetime > same: datetime2(3) datetime2(7) datetimeoffset(7) sql_variant
+smalldatetime > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) text ntext image uniqueidentifier xml hierarchyid geometry geography
+smalldatetime > lossy: date time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+smalldatetime > same: datetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetime2(0) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetime2(0) > lossy: binary(50) varbinary(50) varbinary(max)
+datetime2(0) > same: datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetime2(3) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetime2(3) > lossy: datetime2(0) datetimeoffset(0) binary(50) varbinary(50) varbinary(max)
+datetime2(3) > same: datetime2(7) datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetime2(7) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetime2(7) > lossy: datetime2(0) datetime2(3) datetimeoffset(0) binary(50) varbinary(50) varbinary(max)
+datetime2(7) > same: datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetimeoffset(0) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetimeoffset(0) > lossy: binary(50) varbinary(50) varbinary(max)
+datetimeoffset(0) > same: datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+datetimeoffset(7) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) varbinary(5) uniqueidentifier xml hierarchyid geometry geography
+datetimeoffset(7) > lossy: datetimeoffset(0) binary(50) varbinary(50) varbinary(max)
+datetimeoffset(7) > same: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+time(0) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime text ntext image uniqueidentifier xml hierarchyid geometry geography
+time(0) > lossy: char(5) varchar(5) nchar(5) nvarchar(5) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+time(0) > same: datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+time(7) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime text ntext image uniqueidentifier xml hierarchyid geometry geography
+time(7) > lossy: datetime2(0) datetime2(3) datetimeoffset(0) time(0) char(5) varchar(5) nchar(5) nvarchar(5) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+time(7) > same: datetime2(7) datetimeoffset(7) char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) sql_variant
+char(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime uniqueidentifier hierarchyid geometry geography
+char(5) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+char(5) > same: char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image xml sql_variant
+char(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) varchar(5) nchar(5) nvarchar(5) uniqueidentifier hierarchyid geometry geography
+char(50) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+char(50) > same: varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) text ntext image xml sql_variant
+varchar(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime uniqueidentifier hierarchyid geometry geography
+varchar(5) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+varchar(5) > same: char(5) char(50) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image xml sql_variant
+varchar(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) varchar(5) nchar(5) nvarchar(5) uniqueidentifier hierarchyid geometry geography
+varchar(50) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+varchar(50) > same: char(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) text ntext image xml sql_variant
+varchar(max) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime uniqueidentifier hierarchyid geometry geography
+varchar(max) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) nchar(5) nchar(50) nvarchar(5) nvarchar(50) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+varchar(max) > same: nvarchar(max) text ntext image xml
+nchar(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) text image uniqueidentifier hierarchyid geometry geography
+nchar(5) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+nchar(5) > same: nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) ntext xml sql_variant
+nchar(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nvarchar(5) text image uniqueidentifier hierarchyid geometry geography
+nchar(50) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max)
+nchar(50) > same: nvarchar(50) nvarchar(max) ntext xml sql_variant
+nvarchar(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) text image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier hierarchyid geometry geography
+nvarchar(5) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7)
+nvarchar(5) > same: nchar(5) nchar(50) nvarchar(50) nvarchar(max) ntext xml sql_variant
+nvarchar(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nvarchar(5) text image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier hierarchyid geometry geography
+nvarchar(50) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7)
+nvarchar(50) > same: nchar(50) nvarchar(max) ntext xml sql_variant
+nvarchar(max) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) datetime smalldatetime char(5) char(50) varchar(5) varchar(50) varchar(max) text image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier hierarchyid geometry geography
+nvarchar(max) > lossy: date datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) nchar(5) nchar(50) nvarchar(5) nvarchar(50) sql_variant
+nvarchar(max) > same: ntext xml
+text > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier sql_variant hierarchyid geometry geography
+text > lossy: char(5) char(50) varchar(5) varchar(50) nchar(5) nchar(50) nvarchar(5) nvarchar(50) ntext
+text > same: varchar(max) nvarchar(max) xml
+ntext > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) text image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier sql_variant hierarchyid geometry geography
+ntext > lossy: nchar(5) nchar(50) nvarchar(5) nvarchar(50)
+ntext > same: nvarchar(max) xml
+image > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext binary(5) binary(50) uniqueidentifier xml sql_variant hierarchyid geometry geography
+image > lossy: varbinary(5) varbinary(50)
+image > same: varbinary(max)
+binary(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext uniqueidentifier hierarchyid geometry geography
+binary(5) > lossy: xml
+binary(5) > same: char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) image binary(50) varbinary(5) varbinary(50) varbinary(max) sql_variant
+binary(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext uniqueidentifier hierarchyid geometry geography
+binary(50) > lossy: char(5) varchar(5) nchar(5) nvarchar(5) binary(5) varbinary(5) xml
+binary(50) > same: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) image varbinary(50) varbinary(max) sql_variant
+varbinary(5) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext uniqueidentifier hierarchyid geometry geography
+varbinary(5) > lossy: char(5) char(50) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) xml
+varbinary(5) > same: varchar(5) varchar(50) varchar(max) image varbinary(50) varbinary(max) sql_variant
+varbinary(50) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext uniqueidentifier hierarchyid geometry geography
+varbinary(50) > lossy: char(5) char(50) varchar(5) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) xml
+varbinary(50) > same: varchar(50) varchar(max) image varbinary(max) sql_variant
+varbinary(max) > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) text ntext uniqueidentifier hierarchyid geometry geography
+varbinary(max) > lossy: char(5) char(50) varchar(5) varchar(50) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) binary(5) binary(50) varbinary(5) varbinary(50) xml sql_variant
+varbinary(max) > same: varchar(max) image
+uniqueidentifier > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) varchar(5) nchar(5) nvarchar(5) text ntext image binary(5) binary(50) varbinary(5) xml hierarchyid geometry geography
+uniqueidentifier > same: char(50) varchar(50) varchar(max) nchar(50) nvarchar(50) nvarchar(max) varbinary(50) varbinary(max) sql_variant
+xml > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier sql_variant hierarchyid geometry geography
+sql_variant > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier xml hierarchyid geometry geography
+hierarchyid > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier xml sql_variant geometry geography
+geometry > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier xml sql_variant hierarchyid geography
+geography > guard: bit tinyint smallint int bigint smallmoney money real float float(24) decimal(5,0) decimal(9,2) decimal(10,0) decimal(18,2) decimal(19,0) decimal(38,10) numeric(9,2) date datetime smalldatetime datetime2(0) datetime2(3) datetime2(7) datetimeoffset(0) datetimeoffset(7) time(0) time(7) char(5) char(50) varchar(5) varchar(50) varchar(max) nchar(5) nchar(50) nvarchar(5) nvarchar(50) nvarchar(max) text ntext image binary(5) binary(50) varbinary(5) varbinary(50) varbinary(max) uniqueidentifier xml sql_variant hierarchyid geometry
+smallint > guard: varchar(1)
+smallint > free: varchar(2)
+int > guard: varchar(3)
+int > free: varchar(4)
+bigint > guard: varchar(7)
+bigint > free: varchar(8)
+smallmoney > guard: varchar(3)
+smallmoney > free: varchar(4)
+money > guard: varchar(7)
+money > free: varchar(8)
+real > guard: varchar(3)
+real > free: varchar(4)
+float > guard: varchar(7)
+float > free: varchar(8)
+date > guard: varchar(2)
+date > free: varchar(3)
+datetime > guard: varchar(7)
+datetime > free: varchar(8)
+smalldatetime > guard: varchar(3)
+smalldatetime > free: varchar(4)
+decimal(5,0) > guard: varchar(16)
+decimal(5,0) > free: varchar(17)
+decimal(38,10) > guard: varchar(16)
+decimal(38,10) > free: varchar(17)
+datetime2(0) > guard: varchar(7)
+datetime2(0) > free: varchar(8)
+datetime2(7) > guard: varchar(7)
+datetime2(7) > free: varchar(8)
+datetimeoffset(0) > guard: varchar(9)
+datetimeoffset(0) > free: varchar(10)
+datetimeoffset(7) > guard: varchar(9)
+datetimeoffset(7) > free: varchar(10)
+time(0) > guard: varchar(4)
+time(0) > free: varchar(5)
+time(7) > guard: varchar(4)
+time(7) > free: varchar(5)
+uniqueidentifier > guard: varchar(15)
+uniqueidentifier > free: varchar(16)
+varchar(10) > guard: varchar(9)
+varchar(10) > free: varchar(10)
+nvarchar(10) > guard: nvarchar(9)
+nvarchar(10) > free: nvarchar(10)

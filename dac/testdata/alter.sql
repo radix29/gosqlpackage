@@ -83,11 +83,15 @@ CREATE TABLE $.t (id int NOT NULL, a AS id + 1, z int NULL); CREATE INDEX ix ON 
 -- @to
 CREATE TABLE $.t (id bigint NOT NULL, a AS id + 1, z int NULL); CREATE INDEX ix ON $.t (a);
 -- @case stored column becomes computed
+-- @anew back
 CREATE TABLE $.t (id int NOT NULL, a int NULL);
 -- @to
 CREATE TABLE $.t (id int NOT NULL, a AS id + 1);
--- @case computed becomes stored
+-- @case computed becomes stored, and keeps its values
+-- @anew
+-- @check SELECT CONCAT(id, ' ', a) FROM $.t ORDER BY 1
 CREATE TABLE $.t (id int NOT NULL, a AS id + 1);
+INSERT $.t VALUES (1), (2);
 -- @to
 CREATE TABLE $.t (id int NOT NULL, a int NULL);
 -- @case identity added

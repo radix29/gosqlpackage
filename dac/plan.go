@@ -42,6 +42,12 @@ type PublishOptions struct {
 	// and so is one whose rows a security policy filters, unless AllowUnsafeRowLevelSecurityDataMovement: it is off as long as that takes.
 	AllowTableRecreation, AllowUnsafeRowLevelSecurityDataMovement bool
 
+	// BlockOnPossibleDataLoss has the plan begin with a guard for each table whose rows can lose something: an error if there is any, before
+	// anything is changed. Plan.Alerts has them in any case.
+	BlockOnPossibleDataLoss bool
+	// GenerateSmartDefaults gives the rows that are there a 0, an empty text or the like in a column that is to take no NULL and has no default.
+	GenerateSmartDefaults bool
+
 	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
 	// as that would go with it.
 	LeftOut []ddl.Refused
@@ -51,7 +57,7 @@ type PublishOptions struct {
 func DefaultPublishOptions() PublishOptions {
 	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
 		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true,
-		ScriptRefreshModule: true, ScriptDatabaseOptions: true, AllowTableRecreation: true}
+		ScriptRefreshModule: true, ScriptDatabaseOptions: true, AllowTableRecreation: true, BlockOnPossibleDataLoss: true}
 }
 
 // Plan is what makes a database like a source.
@@ -60,7 +66,10 @@ type Plan struct {
 	// dropped, in that of the target. An index, permission or other part that goes with what is
 	// dropped is not among them, unless it has a statement of its own.
 	Changes    []compare.Change
-	Statements []ddl.Statement // in the order in which [ddl.Run] runs them
+	Statements []ddl.Statement // in the order in which [ddl.Run] runs them, the guards first
+	// Alerts is what to know before it is run: what the rows can lose, tables and clustered indexes that are made anew, and the parts of
+	// tables that are dropped without having been asked for by name.
+	Alerts []ddl.Alert
 	// Restored is what does not differ, but is in the way of a change or goes along with it: it is
 	// dropped and created again. What only the target has comes back as it was. Of a table it is
 	// only computed columns or the types of others, unless it is in Rebuilt too.
@@ -129,7 +138,12 @@ func (w *work) plan(o PublishOptions) (*Plan, error) {
 		if err != nil {
 			return nil, err
 		}
+		alerts := w.Alerts(changes)
+		if o.BlockOnPossibleDataLoss {
+			statements = append(w.Guards(alerts), statements...)
+		}
 		p := w.planOf(around, statements)
+		p.Alerts = alerts
 		for _, c := range changes {
 			if c.Rebuild {
 				p.Rebuilt = append(p.Rebuilt, c.Target)
@@ -239,7 +253,7 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 	if err != nil {
 		return nil, err
 	}
-	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder,
+	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder, SmartDefaults: o.GenerateSmartDefaults,
 		Wanted: func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }}}
 	for _, c := range diff.Changes {
 		if c = o.scripted(c); c.Kind == 0 {

@@ -20,18 +20,19 @@ import (
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
-// alterCase is a pair of schemas of testdata/alter.sql.
+// alterCase is a pair of schemas of testdata/alter.sql or guards.sql.
 type alterCase struct {
 	name, schema string
 	batches      [2][]string
-	check        string  // a query whose rows are not to change
-	refused      bool    // both ways
-	anew         [2]bool // a table has to be made anew: to get to the second, and back
+	check        string   // a query whose rows are not to change
+	ours         []string // of guards.sql: what check gives afterwards, where sqlpackage fails
+	refused      bool     // both ways
+	anew         [2]bool  // a table has to be made anew: to get to the second, and back
 }
 
-func alterCases(t *testing.T, major int, fullText bool) (out []alterCase) {
+func alterCases(t *testing.T, file string, major int, fullText bool) (out []alterCase) {
 	t.Helper()
-	text, err := os.ReadFile("testdata/alter.sql")
+	text, err := os.ReadFile("testdata/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +59,8 @@ func alterCases(t *testing.T, major int, fullText bool) (out []alterCase) {
 				c.refused = true
 			case "check":
 				c.check = rest
+			case "ours":
+				c.ours = strings.Split(rest, ";")
 			default:
 				t.Fatalf("%s: %s", c.name, line)
 			}
@@ -169,6 +172,26 @@ func checkOf(t *testing.T, c *sql.Conn, query string) (out []string) {
 	return out
 }
 
+// make is a new database with the first or the second schemas of cases.
+func (s *liveServer) make(t *testing.T, name string, cases []alterCase, j int) *sql.Conn {
+	t.Helper()
+	c := s.session(t, name, "")
+	for _, q := range []string{"ALTER DATABASE CURRENT SET CHANGE_TRACKING = ON", "ALTER DATABASE CURRENT ADD FILEGROUP m CONTAINS MEMORY_OPTIMIZED_DATA",
+		"ALTER DATABASE CURRENT ADD FILEGROUP one", "ALTER DATABASE CURRENT ADD FILEGROUP two", addFile("m"), addFile("one"), addFile("two")} {
+		if _, err := c.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, x := range cases {
+		for _, b := range x.batches[j] {
+			if _, err := c.ExecContext(t.Context(), b); err != nil {
+				t.Fatalf("%s: %v\n%s", x.name, err, b)
+			}
+		}
+	}
+	return c
+}
+
 // TestLiveAlter takes each pair of testdata/alter.sql from the first schema to the second and back. Each statement has to
 // do at once, the rows have to be there still, and nothing may differ afterwards.
 func TestLiveAlter(t *testing.T) {
@@ -178,29 +201,16 @@ func TestLiveAlter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cases := alterCases(t, s.major, info.Installed)
+	cases := alterCases(t, "alter.sql", s.major, info.Installed)
 	const database = "gosmo_alter"
 	o := DefaultPublishOptions()
 	o.Compare = compare.Options{IgnoreFillFactor: false, Normalize: s.db}
 	dropAll(&o)
-	o.AllowUnsafeRowLevelSecurityDataMovement = true
+	o.AllowUnsafeRowLevelSecurityDataMovement, o.BlockOnPossibleDataLoss = true, false // TestLiveGuards has the guards
 	var models [2]*model.Model
 	for j := range 2 {
 		name := database + strings.Repeat("_to", j)
-		c := s.session(t, name, "")
-		for _, q := range []string{"ALTER DATABASE CURRENT SET CHANGE_TRACKING = ON", "ALTER DATABASE CURRENT ADD FILEGROUP m CONTAINS MEMORY_OPTIMIZED_DATA",
-			"ALTER DATABASE CURRENT ADD FILEGROUP one", "ALTER DATABASE CURRENT ADD FILEGROUP two", addFile("m"), addFile("one"), addFile("two")} {
-			if _, err := c.ExecContext(t.Context(), q); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for _, x := range cases {
-			for _, b := range x.batches[j] {
-				if _, err := c.ExecContext(t.Context(), b); err != nil {
-					t.Fatalf("%s: %v\n%s", x.name, err, b)
-				}
-			}
-		}
+		s.make(t, name, cases, j)
 		models[j] = s.model(t, name)
 	}
 	file := filepath.Join(t.TempDir(), "to.dacpac")
@@ -309,7 +319,9 @@ func TestLiveRebuildLarge(t *testing.T) {
 	make(database+"_to", "id int IDENTITY NOT NULL CONSTRAINT pk PRIMARY KEY, n int NULL, a int NULL, b varchar(50) NULL")
 	const sum = "SELECT CONCAT(COUNT_BIG(*), ' ', SUM(CONVERT(bigint, a)), ' ', CHECKSUM_AGG(CHECKSUM(id, a, b)), ' ', IDENT_CURRENT('dbo.t')) FROM dbo.t"
 	was := checkOf(t, c, sum)
-	p, err := NewPlan(t.Context(), s.model(t, database+"_to"), s.model(t, database), DefaultPublishOptions())
+	o := DefaultPublishOptions()
+	o.BlockOnPossibleDataLoss = false // a column that is added in the middle has none, but the rest of the plan is the same
+	p, err := NewPlan(t.Context(), s.model(t, database+"_to"), s.model(t, database), o)
 	if err != nil || len(p.Rebuilt) != 1 {
 		t.Fatalf("%v, %v", err, p)
 	}

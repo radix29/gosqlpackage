@@ -48,3 +48,9 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **On 2016 a new column `NOT NULL` whose default calls a function bound to its schema is refused**: the server ends the session over it.
 - **Something new in the place of what stays is refused** before anything runs (`ddl.ErrInTheWay`). Microsoft's Script writes the `CREATE`, which fails.
 - **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.
+- **What Microsoft's has no guard for gets an alert only** (`Alert.Blocks`), also where values change without a word, such as a `datetime` that becomes a `date`: a command line that works has to go on
+  working, as in S11. What it does guard is guarded also where nothing can be lost.
+- **A guard asks for the number of rows too if a security policy is on the table**, which Microsoft's does not: a filter hides them from the guard, not from the `ALTER`.
+- **The columns of a new period get their values from us**, so they have no guard; Microsoft's Publish stops if there are rows.
+- **A smart default is a value of the new type**: an `int` that becomes a `varchar` gets an empty text, where Microsoft's gives `0`.
+- **A computed column that becomes a stored one keeps its values**, as with Microsoft's: the table is made anew for it.

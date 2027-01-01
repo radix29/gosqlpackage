@@ -30,6 +30,8 @@ type Work struct {
 	Refused map[*model.Element]error
 	// AnyOrder is that the order of the columns of a table does not count.
 	AnyOrder bool
+	// SmartDefaults is to put a value of its type in place of NULL in the rows of a column that is to take none.
+	SmartDefaults bool
 }
 
 // Around is what [Work.Around] gives.

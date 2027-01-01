@@ -61,7 +61,7 @@ func runStage(ctx context.Context, statements []Statement, exec func(context.Con
 				continue
 			}
 			err = fmt.Errorf("ddl: %s %s: %w", s.Action, label(s.Element), err)
-			if e, ok := errors.AsType[serverError](err); !again || !ok || e.SQLErrorClass() > 16 || ctx.Err() != nil {
+			if e, ok := errors.AsType[serverError](err); !again || s.Guard || !ok || e.SQLErrorClass() > 16 || ctx.Err() != nil {
 				return err
 			}
 			waiting[s.Element] = true

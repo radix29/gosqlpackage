@@ -241,6 +241,9 @@ func isGraph(table *model.Element) bool { return isTrue(table, "IsNode") || isTr
 // touched is what becomes of a column that both have. What cannot be done is among the problems of a.
 func (a *alteration) touched(p columnPair, name string, inMemory bool) Touch {
 	if p.source.Type != p.target.Type {
+		if p.source.Type == "SqlSimpleColumn" && p.target.Type == "SqlComputedColumn" {
+			a.problems = append(a.problems, "the values of the computed column "+name+", which are to be stored")
+		}
 		return Gone
 	}
 	out := Touch(0)
@@ -434,7 +437,8 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 		part(&out.release)
 	})
 
-	b.alterColumns(alter, a, samePeriod)
+	b.smart = c.smart
+	b.alterColumns(table, a, samePeriod)
 	b.addColumns(alter, a, defaults)
 	for _, sql := range rebind {
 		b.add(sql)
@@ -548,7 +552,8 @@ func (b *builder) dropColumns(alter string, t model.Table, a *alteration, done f
 }
 
 // alterColumns alters those that stay.
-func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
+func (b *builder) alterColumns(table string, a *alteration, samePeriod bool) {
+	alter := "ALTER TABLE " + table + " "
 	on := func(e *model.Element) string { return alter + "ALTER COLUMN " + b.quotedLast(e.Name) + " " }
 	for _, p := range a.pairs {
 		if !p.again && !p.free && isTrue(p.target, "IsRowGuidColumn") && (p.differs["IsRowGuidColumn"] || p.isRewritten()) { // it cannot be altered as one, and a table has one
@@ -574,7 +579,7 @@ func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
 			// What it does not say is lost: the collation, SPARSE and the mask, but not IDENTITY.
 			x := c
 			x.IsIdentity, x.IsRowGuidColumn, x.IsHidden = false, false, false
-			b.add(alter + "ALTER COLUMN " + b.column(x) + ";")
+			b.rewrite(table, x, p, inMemory(b.element))
 		case p.differs["MaskingFunction"] && c.MaskingFunction == "":
 			b.add(on(p.target) + "DROP MASKED;")
 		case p.differs["MaskingFunction"]:
@@ -590,6 +595,39 @@ func (b *builder) alterColumns(alter string, a *alteration, samePeriod bool) {
 			b.add(on(p.target) + "ADD ROWGUIDCOL;")
 		}
 	}
+}
+
+// rewrite writes a column as a whole once more. If it is to take no NULL from now on, the rows that have one can get a value before.
+func (b *builder) rewrite(table string, x model.Column, p columnPair, inMemory bool) {
+	alter := "ALTER TABLE " + table + " ALTER COLUMN "
+	value := b.fill(p)
+	if value == "" {
+		b.add(alter + b.column(x) + ";")
+		return
+	}
+	var all []string
+	if p.free || p.differs["TypeSpecifier"] { // the value is of the new type
+		nullable := x
+		nullable.IsNullable = true
+		all = append(all, alter+b.column(nullable)+";")
+	}
+	name := b.quotedLast(x.Name)
+	all = append(all, "UPDATE "+table+" SET "+name+" = "+value+" WHERE "+name+" IS NULL;", alter+b.column(x)+";")
+	if inMemory { // whose ALTER cannot be in a transaction
+		for _, sql := range all {
+			b.add(sql)
+		}
+		return
+	}
+	b.add(beginAll + strings.Join(all, "\n") + "\n" + commitAll)
+}
+
+// fill is the value that the rows get that have a NULL in a column that is to take none, if they are to get one.
+func (b *builder) fill(p columnPair) string {
+	if !b.smart || !isNotNull(p.source) || isNotNull(p.target) {
+		return ""
+	}
+	return b.smartDefault(p.source)
 }
 
 // endsSession reports whether the server cannot add a column with its default: seen on 2016, where the function
@@ -632,6 +670,10 @@ func (b *builder) addColumns(alter string, a *alteration, defaults map[string]*m
 			case c.GeneratedAlwaysType == model.RowEnd:
 				s += " CONSTRAINT [gosqlpackage_row_end] DEFAULT CONVERT(" + b.dataType(c.TypeSpecifier) + ", '9999-12-31T23:59:59.9999999')"
 				temporary = append(temporary, "[gosqlpackage_row_end]")
+			case b.smart && !c.IsNullable && b.smartDefault(e) != "":
+				name := fmt.Sprintf("[gosqlpackage_smart_%d]", len(temporary)+1)
+				s += " CONSTRAINT " + name + " DEFAULT " + b.smartDefault(e)
+				temporary = append(temporary, name)
 			}
 			cols = append(cols, s)
 		case "SqlComputedColumn":

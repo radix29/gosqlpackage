@@ -212,6 +212,7 @@ func TestLivePlan(t *testing.T) {
 				}
 			}
 			o := DefaultPublishOptions()
+			o.BlockOnPossibleDataLoss = false
 			// These are disabled, since one that is there refuses what the others do.
 			o.Compare = compare.Options{Normalize: s.db, IgnoreDdlTriggerState: true}
 			o.AllowUnsafeRowLevelSecurityDataMovement = true

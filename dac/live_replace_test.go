@@ -38,6 +38,7 @@ func (s *liveServer) between(t *testing.T, source, target *model.Model) *work {
 	t.Helper()
 	platform := model.Platform{Major: s.major}
 	o := DefaultPublishOptions()
+	o.BlockOnPossibleDataLoss = false
 	o.Compare = compare.Options{}
 	w, err := o.work(t.Context(), source, target, ddl.New(source, platform), ddl.New(target, platform))
 	if err != nil {
@@ -288,6 +289,7 @@ CREATE VIEW dbo.v WITH SCHEMABINDING AS SELECT id, n FROM dbo.x;`)+`ALTER TABLE 
 
 	source, target := s.model(t, database+"_to"), s.model(t, database)
 	o := DefaultPublishOptions()
+	o.BlockOnPossibleDataLoss = false
 	o.DropObjectsNotInSource, o.DropConstraintsNotInSource, o.DropExtendedPropertiesNotInSource = true, false, false
 	if _, err := NewPlan(t.Context(), source, target, o); !errors.Is(err, ddl.ErrInTheWay) || !strings.Contains(err.Error(), "pk_old") {
 		t.Fatalf("the old key stays: %v", err)

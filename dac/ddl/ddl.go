@@ -60,6 +60,9 @@ type Statement struct {
 	// has its logins there.
 	Master bool
 
+	// Guard marks a batch of [Work.Guards], which changes nothing. Its error is the answer: nothing else may run after it.
+	Guard bool
+
 	disables bool  // an index
 	stage    stage // set by CreateAll and Migrate
 }
@@ -265,6 +268,7 @@ type builder struct {
 	dropExisting      bool                      // an index takes the place of the one with its name
 	spells, spellsXML bool                      // the compression in full: see spell
 	defaults          map[string]*model.Element // those that come with the columns of a table, by column
+	smart             bool                      // Work.SmartDefaults
 	only              map[string]bool           // the options of the database that differ; nil to write all
 }
 

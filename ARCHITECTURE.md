@@ -142,6 +142,7 @@ has and to what is in the way, `Work.Settle` add what tables have to do for thes
 An alteration of a table has up to four parts with places of their own in the order: versioning off, columns dropped, the rest, versioning on.
 What the server cannot alter makes the table anew (`Change.Rebuild`, `dac/ddl/rebuild.go`): one batch makes another, copies the rows, counts them and gives it the name. What is on the old one goes with that, and so has no drop of its own,
 but where the table has to let go of something first (`Change.free`, `freeScheme`): a type, a function or a partition scheme that is replaced.
+`Work.Alerts` tells from the same changes what the rows can lose, and `Work.Guards` makes of it the batches that come first and end the plan if there are rows.
 When `Migrate` answers with a `CycleError`, an alteration of the cycle becomes a drop and a creation, and it starts again.
 `Plan.Restored` is what does not differ but is dropped and created again, `Plan.Kept` what the options would drop but stays, and why. No action uses it yet.
 

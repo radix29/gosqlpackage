@@ -659,14 +659,19 @@ From scripts and reports generated against drifted databases. [O] unless noted.
 
 - The script is SQLCMD-mode: `:setvar`, `:on error exit`, a mode check, `USE`,
   then steps separated by `GO`, each preceded by a `PRINT`.
-- Data-loss guard: before the change, `IF EXISTS (select top 1 1 from T)
-  RAISERROR(…, 16, 127)`, for a dropped column, a dropped table, a narrowing
-  type change, and a NOT NULL column with no default. **It tests for any row,
-  not for rows that would lose data.**
+- Data-loss guard: `IF EXISTS (select top 1 1 from T) RAISERROR(…, 16, 127)`, one for each table, **all of them before the first
+  change**, for a dropped column, a dropped table, some changes of a type, a column that is to take no `NULL`, also if it has a default, and a new
+  `NOT NULL` column with no default. **It tests for any row, not for rows that would lose data.**
+- **Which change of a type has a guard** (`dac/ddl/testdata/types.txt`, 2,600 pairs): not what is plainly lossy. `int` to any `decimal` has one; `datetime` to `date`, `datetime2(7)` to `(0)`, `money` to
+  `decimal(5,0)`, `float` to `varchar(50)`, `varchar(max)` to `varchar(5)` and another code page have none and no alert. A text or binary counts as long enough from the bytes of
+  the value: 4 for an `int`, 17 for a `decimal`. Nor has one what an alias type stands for.
+- `ALTER COLUMN` **changes values without an error** there: the time of day, digits after the point, all but 6 digits of a `float`, and a character that the code page lacks. Too long a text is an error.
 - Reordered or mid-table columns cause a **table rebuild**: `tmp_ms_xx_T`,
   copy with `IDENTITY_INSERT`, drop, `sp_rename` of table and constraints,
   serializable transaction. `IgnoreColumnOrder=True` gives `ALTER TABLE`.
-- `GenerateSmartDefaults` adds a temporary default, then drops it.
+- `GenerateSmartDefaults` adds a temporary default to a new column, then drops it, and updates the `NULL`s of one that is to take none: 0, `''`, 1900-01-01, the zero GUID, also if the column has a
+  default of its own. Nothing for `sql_variant`, `json`, `hierarchyid`, `geometry` and `geography`: these keep the guard. The value is put in before the type changes, so that an
+  `int` that becomes a `varchar` gets `0`. It fails on a memory-optimized table (41333), and on a computed column with a `NULL` that becomes a stored one (515).
 - `IncludeTransactionalScripts` wraps each step in `@@ERROR`/`@@TRANCOUNT`
   bookkeeping through `#tmpErrors`.
 - New constraints go in `WITH NOCHECK` and are checked in a final cursor loop.
@@ -680,7 +685,7 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   re-enabled.
 - `refactor.xml` becomes `sp_rename`, recorded in `dbo.__RefactorLog`.
 - **DeployReport**: `DeploymentReport` (`…/dac/DeployReport/2012/02`) with
-  `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DataIssue`) and `Operations`
+  `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`
   (`Drop`, `Create`, `Alter`, `TableRebuild`; others exist [I]).
 - **DriftReport**: `DriftReport` (`…/dac/DriftReport/2012/02`) with
   `Additions`, `Removals`, `Modifications` of `Object Name Parent Type`. It

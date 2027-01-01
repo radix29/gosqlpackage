@@ -139,9 +139,9 @@ func constant(typ, text string) (string, error) {
 	const day, clock, fraction, zone = "01/02/2006", " 15:04:05", ".999999999", "Z07:00"
 	switch typ {
 	case "float":
-		return float(text, 64)
+		return Float(text, 64)
 	case "real":
-		return float(text, 32)
+		return Float(text, 32)
 	case "char", "varchar", "nchar", "nvarchar":
 		return literal(text, typ[0] == 'n'), nil
 	case "date", "smalldatetime", "datetime", "datetime2", "datetimeoffset":
@@ -178,10 +178,10 @@ func literal(s string, unicode bool) string {
 	return s
 }
 
-// float writes a number as .NET does, for which Script compares the texts: the shortest
+// Float writes a number as .NET does, for which Script compares the texts: the shortest
 // digits that give it back, with an exponent when there would be more than 17 of them, 9
 // for a real, or four zeros behind the point.
-func float(text string, bits int) (string, error) {
+func Float(text string, bits int) (string, error) {
 	v, err := strconv.ParseFloat(text, bits)
 	if err != nil {
 		return "", fmt.Errorf("the number %q: %w", text, err)

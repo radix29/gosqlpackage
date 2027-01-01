@@ -460,7 +460,7 @@ And whatever `VerifyExtraction` is, for Azure SQL Database does not have it: [O]
   (`eventsNotInBacpac` in `dac/verify.go`).
 
 Filegroups, application roles, selective XML indexes, rules and defaults are taken. An index that includes a graph pseudocolumn
-ends Export with "Object reference not set to an instance of an object". A disabled clustered index fails it at the rows. [O]
+ends Export with "Object reference not set to an instance of an object". A disabled clustered index of a table fails it at the rows, also when there are none. [O]
 
 ## Row data (`.BCP`)
 
@@ -487,7 +487,7 @@ Length 0 = empty.
 | `nchar(n)` `varchar(n)` `nvarchar(n)` `sysname` | 2 | 2 | **UTF-16LE, `varchar` too** |
 | `binary(n)` `varbinary(n)` `rowversion` | 2 | 2 | bytes |
 | `text` `ntext` / `image` | 4 | 4 | UTF-16LE / bytes |
-| `varchar(max)` `nvarchar(max)` `xml` `json` `vector` | 8 | 8 | UTF-16LE text; `xml` with no BOM; `vector` as `[1,2,3]` |
+| `varchar(max)` `nvarchar(max)` `xml` `json` `vector` | 8 | 8 | UTF-16LE text; `xml` with no BOM; `vector` as `[1,2,3]`, each the shortest text of the `float32`, but of `float16` the server's own (`1.0000000e+000`) |
 | `varbinary(max)` `geometry` `geography` `hierarchyid` | 8 | 8 | bytes, the CLR serialization |
 | `sql_variant` | 4, **NULL is length 0** | 4 | type byte, property-length byte, properties, value |
 | alias type | as its base type | | the alias's own nullability applies |
@@ -524,7 +524,7 @@ the corpus and writes the same bytes again.
   - Collations with and without `_SC` or `_VSS` have the same five bytes. [O]
   - Export fails when a value has an `_SC` or version 140 collation: "The given key … was
     not present in the dictionary". [O] `_UTF8` was not tried.
-  - Half a surrogate pair in an `nvarchar` becomes U+FFFD. [O]
+  - Half a surrogate pair in an `nvarchar` becomes U+FFFD, in a column of any Unicode text type too. Ours keeps it. [O]
 
 ### Which columns are present
 
@@ -710,9 +710,22 @@ Probed live on 2025. [O]
 | rows that an index with `IGNORE_DUP_KEY` drops | no error; the count of rows is lower |
 | 200,000 rows of 1 KB | 1.2 s, 3 MB heap: it streams |
 
-The driver decodes `nvarchar` through Go strings, so an unpaired surrogate
-would be lost on read; `CAST(… AS varbinary(max))` returns the exact bytes the
-BCP file wants. [I]
+### Reading rows with go-mssqldb
+
+The driver decodes `nvarchar` through Go strings, so an unpaired surrogate is lost on read; `CONVERT(varbinary, …)` returns the
+exact bytes that the file wants. Seen with v1.12.0 while building `dac/export_rows.go`, on 2016, 2017 and 2025, the times on 2025: [O]
+
+- Four columns of one type, 200,000 rows, through `database/sql`, the driver's value against the cast to binary: `int` 170 and 167 ms, `bit` 134 and 166,
+  `float` 220 and 186, `decimal` 362 and 189, `money` 244 and 176, `datetime2` 239 and 181, `uniqueidentifier` 197 and 209, `nvarchar(100)` 267 and
+  283. Without `database/sql`, on the driver's own rows, the casts take 5 to 20 % less.
+- **A cast to `varbinary(max)` takes almost four times as long as one to `varbinary(n)`** for short values: 1028 ms against 283. `hierarchyid`, which the
+  driver reads as such a value, 873 ms against 163.
+- The bytes of numbers, `money`, `datetime` and `smalldatetime` have the high byte first. `decimal` is precision, scale, 0, sign and 4 to 16 bytes of digits;
+  `time`, `datetime2` and `datetimeoffset` begin with the scale and count in its units.
+- A `sql_variant` comes without its type, and `SQL_VARIANT_PROPERTY` has it. `COLLATIONPROPERTY(name, 'TDSCollation')`, not
+  documented, gives the five bytes of a collation. 200,000 rows of two: 3.4 s.
+- **A `vector` can be converted to text only**, with 8 digits, or through `json` with 10 places behind the point; a `float32` can need 9 digits. Both together are
+  exact but for numbers under 0.001, where the neighbour can come out. `json` fails from 1E28 on, with `TRY_CONVERT` too. 3,000 rows of 1536 dimensions: 7.7 s.
 
 A temporary table takes the bytes of its `varchar` in the code page of tempdb, not of the
 session's database. [O]

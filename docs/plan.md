@@ -7,8 +7,8 @@ and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cl
 W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same day, and with them
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
-`dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`) the same day.
-Next: W20. Facts it rests on: `docs/format.md`.
+`dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`) and W20 (`dac/export_rows.go`) the same
+day. Next: W21. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -232,9 +232,9 @@ Publishing to an older version than the package's platform is refused unless
   a part of about 4 MiB in memory; one writer appends finished parts to the zip
   (`zip.CreateRaw`). **No temporary copy of the data**, where Microsoft needs up
   to the size of the database.
-- Text, `xml`, `json`: cast on the server to UTF-16 bytes, so the reader copies.
-  Other types: driver value, exact by type, or a cast to binary; W20 decides by
-  measurement.
+- Every column is cast on the server to binary: text, `xml` and `json` to UTF-16 bytes, so the
+  reader copies; the rest to the server's own bytes, which are exact and hardly ever slower than
+  the driver's values (`docs/format.md` § Reading rows with go-mssqldb).
 - Import: parts are independent, so each is one bulk load and one commit; N at a
   time. The zip is read through its index; parts stream.
 - Limit: `N × (part + the largest single value)`, because the driver holds a
@@ -455,11 +455,12 @@ between our dacpac and its source, and MS publishes it to an empty database.
   server's binder finds them), cross-database names, what a bacpac cannot hold; `VerifyExtraction` of Extract. Export calls
   `checkExport`, which finds what Microsoft's refuses, with its `VerifyExtraction` and without
   (`docs/format.md` § What Export refuses); `TestLiveExportCheck` compares the two.
-- **W20 (S)** Row SELECT per table, in model column order, with casts, measured. A table whose clustered index is disabled
-  cannot be read, and Microsoft's Export fails at its rows: say so before the file is begun.
+- **W20 (S)** Done. Row SELECT per table (`tableReader` in `dac/export_rows.go`), in model column order, with casts, measured. A table whose
+  clustered index is disabled cannot be read, and Microsoft's Export fails at its rows: `checkExport` says so before the file is
+  begun. `TestLiveReadRows` compares the values with Microsoft's Export, byte for byte. 500,000 rows of 8 columns (58 MB), on 2025, one reader: 1.2 s.
 - **W21 (L)** Parallel readers, part cutting, compression, single writer; memory
   measured.
-- **W22 (S)** `Export`, with `checkExport` and a set of its problems, which `AllowUnsupportedObjects` has to take a stand on;
+- **W22 (S)** `Export`, with a warning for the values that lost characters (`tableReader.read` counts them), with `checkExport` and a set of its problems, which `AllowUnsupportedObjects` has to take a stand on;
   `ExtractAllTableData` and `TableData` for Extract.
 
 *Usable:* `/Action:Export`; a full move between servers. *Done when* MS imports

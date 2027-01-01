@@ -108,43 +108,58 @@ func putVariant(c *column, x any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := slices.IndexFunc(variantTypes, func(t variantType) bool { return t.name == v.Type })
-	if i < 0 {
-		return nil, fmt.Errorf("a sql_variant of type %q", v.Type)
-	}
-	t := variantTypes[i]
-	if v.Precision < 0 || v.Precision > maxPrecision || v.Scale < 0 || v.Scale > maxPrecision || v.MaxLength < 0 || v.MaxLength > maxInRow {
-		return nil, fmt.Errorf("a sql_variant of type %s, precision %d, scale %d, length %d", v.Type, v.Precision, v.Scale, v.MaxLength)
-	}
-	b := []byte{t.code, byte(t.props)}
 	in := &column{Column: Column{Type: v.Type}}
 	var data []byte
-	switch t.props {
-	case 1:
-		b = append(b, byte(v.Scale))
-	case 7:
-		b = append(b, v.Collation[:]...)
-		fallthrough
-	case 2:
-		if v.Type == "decimal" || v.Type == "numeric" {
-			d, err := as[Decimal](in, v.Value)
-			if err != nil {
-				return nil, err
-			}
-			if d.Precision != v.Precision || d.Scale != v.Scale {
-				return nil, fmt.Errorf("a decimal(%d,%d) in a sql_variant of (%d,%d)", d.Precision, d.Scale, v.Precision, v.Scale)
-			}
-			return append(append(b, byte(v.Precision), byte(v.Scale)), d.put()...), nil
+	switch v.Type {
+	case "decimal", "numeric":
+		var d Decimal
+		if d, err = as[Decimal](in, v.Value); err != nil {
+			return nil, err
 		}
-		b = binary.LittleEndian.AppendUint16(b, uint16(v.MaxLength))
-	}
-	if v.Type == "char" || v.Type == "varchar" {
+		if d.Precision != v.Precision || d.Scale != v.Scale {
+			return nil, fmt.Errorf("a decimal(%d,%d) in a sql_variant of (%d,%d)", d.Precision, d.Scale, v.Precision, v.Scale)
+		}
+		data = d.put()
+	case "char", "varchar":
 		data, err = as[[]byte](in, v.Value)
-	} else {
-		data, err = conversions[v.Type].put(in, v.Value)
+	default:
+		conv := conversions[v.Type]
+		if conv == nil {
+			return nil, fmt.Errorf("a sql_variant of type %q", v.Type)
+		}
+		data, err = conv.put(in, v.Value)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return append(b, data...), nil // checked as a whole by Encode
+	return v.AppendData(nil, data) // checked as a whole by Encode
+}
+
+// AppendData appends to dst a sql_variant of the type of v, whose Value it passes over: data
+// is the value as a column of the type has it, a decimal without its precision and scale.
+// Only the head is checked; [Layout.AppendRow] checks it all.
+func (v Variant) AppendData(dst, data []byte) ([]byte, error) {
+	i := slices.IndexFunc(variantTypes, func(t variantType) bool { return t.name == v.Type })
+	if i < 0 {
+		return dst, fmt.Errorf("a sql_variant of type %q", v.Type)
+	}
+	t := variantTypes[i]
+	if v.Precision < 0 || v.Precision > maxPrecision || v.Scale < 0 || v.Scale > maxPrecision || v.MaxLength < 0 || v.MaxLength > maxInRow {
+		return dst, fmt.Errorf("a sql_variant of type %s, precision %d, scale %d, length %d", v.Type, v.Precision, v.Scale, v.MaxLength)
+	}
+	dst = append(dst, t.code, byte(t.props))
+	switch t.props {
+	case 1:
+		dst = append(dst, byte(v.Scale))
+	case 7:
+		dst = append(dst, v.Collation[:]...)
+		fallthrough
+	case 2:
+		if v.Type == "decimal" || v.Type == "numeric" {
+			dst = append(dst, byte(v.Precision), byte(v.Scale))
+			break
+		}
+		dst = binary.LittleEndian.AppendUint16(dst, uint16(v.MaxLength))
+	}
+	return append(dst, data...), nil
 }

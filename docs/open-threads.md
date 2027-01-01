@@ -10,6 +10,8 @@ planned features are in `docs/plan.md`, its open questions there too.
   upstream PR. `dac/stage.go` takes such tables another way meanwhile.
 - CLR user-defined type columns other than hierarchyid/geometry/geography panic
   in `ColumnTypeLength` (microsoft/go-mssqldb#364).
+- It does not read a `vector` as binary, so Export takes it as text (`appendVector` in `dac/export_rows.go`): slow, and a number under 0.001, or any in
+  a vector with one of 1E28 or more, can come out as the `float32` next to it. Microsoft's Export is exact.
 
 ## Model
 
@@ -46,6 +48,11 @@ planned features are in `docs/plan.md`, its open questions there too.
   with `VIEW DEFINITION`. Without it, Read could take the names from the texts, or say which permission is missing.
 
 - `PERSIST_SAMPLE_PERCENT` is seen from 2019 on. Before, only `sys.dm_db_stats_properties` has it, one statistic at a time.
+
+## Export
+
+- A login without `UNMASK` reads masked values, and one under a row-level security filter only its rows; `tableReader` takes both
+  for the data. What Microsoft's Export does was not tried. W22 has to refuse or to warn.
 
 ## Import
 

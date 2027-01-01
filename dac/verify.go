@@ -32,7 +32,11 @@ func (e *NotExportableError) Error() string {
 // checkExport refuses, with a [NotExportableError], the model m of db when it cannot be in a BACPAC.
 // Without verify it leaves out what Microsoft's VerifyExtraction=False does: what the names in it stand for.
 func checkExport(ctx context.Context, db *gosmo.Database, m *model.Model, verify bool, limit time.Duration) error {
-	problems := notInBacpac(m)
+	disabled, err := catalog.UnreadableTables(ctx, db, limit)
+	if err != nil {
+		return err
+	}
+	problems := append(notInBacpac(m), unreadable(m, disabled)...)
 	if verify {
 		columns, err := catalog.MissingColumns(ctx, db, limit)
 		if err != nil {
@@ -44,6 +48,19 @@ func checkExport(ctx context.Context, db *gosmo.Database, m *model.Model, verify
 		return &NotExportableError{problems}
 	}
 	return nil
+}
+
+// unreadable finds the tables that the server refuses to read, as their clustered index is disabled.
+// Microsoft's Export fails only when it comes to their rows, also when there are none. disabled is
+// of [catalog.UnreadableTables].
+func unreadable(m *model.Model, disabled map[string]string) []model.Problem {
+	var out []model.Problem
+	for _, e := range m.Elements {
+		if index, ok := disabled[e.Name]; ok && e.Type == "SqlTable" {
+			out = append(out, model.Problem{Element: e, Text: "its rows cannot be read, as its clustered index " + gosmo.QuoteName(index) + " is disabled"})
+		}
+	}
+	return out
 }
 
 // isBoundEarly tells of a view and an inline function. The server binds what any other module names only when it runs.

@@ -90,7 +90,7 @@ func TestNotInBacpac(t *testing.T) {
 	}
 }
 
-// Without verify the server is not asked, and only what no BACPAC can hold is refused.
+// Without verify the server is asked for tables that cannot be read only, and what the names stand for is no matter.
 func TestCheckExport(t *testing.T) {
 	windows := &model.Element{Type: "SqlLogin", Name: `[d\u]`, Properties: []model.Property{{Name: "IsMappedToWindowsLogin", Value: "True"}}}
 	view := element("SqlView", "[dbo].[v]", "QueryDependencies", model.Entry{Unresolved: []*model.Annotation{{Name: "[dbo].[x]"}}})
@@ -101,12 +101,17 @@ func TestCheckExport(t *testing.T) {
 		}
 		return nil, err
 	}
-	bound := func(r gosmotest.Responder) *gosmotest.Fake {
-		return gosmotest.New(t).On("sys.dm_sql_referenced_entities", r)
+	asked := func(disabled ...[]any) *gosmotest.Fake {
+		return gosmotest.New(t).On("i.is_disabled = 1", gosmotest.Rows(disabled...))
 	}
+	bound := func(r gosmotest.Responder) *gosmotest.Fake { return asked().On("sys.dm_sql_referenced_entities", r) }
 	none := gosmotest.Rows([]any{int64(0)})
-	if got, err := check(gosmotest.New(t), false, windows, view); err != nil || !slices.Equal(got, []string{`[d\u] it is a Windows login`}) {
+	if got, err := check(asked(), false, windows, view); err != nil || !slices.Equal(got, []string{`[d\u] it is a Windows login`}) {
 		t.Errorf("not verified: %q, %v", got, err)
+	}
+	table := &model.Element{Type: "SqlTable", Name: "[dbo].[t]"}
+	if got, err := check(asked([]any{"dbo", "t", "PK"}), false, table); err != nil || !slices.Equal(got, []string{"[dbo].[t] its rows cannot be read, as its clustered index [PK] is disabled"}) {
+		t.Errorf("a disabled index: %q, %v", got, err)
 	}
 	want := []string{`[d\u] it is a Windows login`, "[dbo].[v] it names [dbo].[x], which is not in the database"}
 	if got, err := check(bound(none), true, windows, view); err != nil || !slices.Equal(got, want) {

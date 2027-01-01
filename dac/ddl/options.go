@@ -2,6 +2,7 @@ package ddl
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/radix29/gosqlpackage/dac/internal/permission"
@@ -60,6 +61,10 @@ func (b *builder) databaseOptions(o model.DatabaseOptions) {
 			b.since(15, "2019", "accelerated database recovery")
 			b.add("ALTER DATABASE CURRENT SET ACCELERATED_DATABASE_RECOVERY = " + onOff(*adr) + alone)
 		}
+		if o.IsOptimizedLockingOn {
+			b.since(17, "2025", "optimized locking")
+			b.add("ALTER DATABASE CURRENT SET OPTIMIZED_LOCKING = ON" + alone)
+		}
 	}
 	if o.IsChangeTrackingOn {
 		set(fmt.Sprintf("CHANGE_TRACKING = ON (AUTO_CLEANUP = %s, CHANGE_RETENTION = %d DAYS)", onOff(o.IsChangeTrackingAutoCleanupOn), o.ChangeTrackingRetentionPeriod))
@@ -71,6 +76,10 @@ func (b *builder) databaseOptions(o model.DatabaseOptions) {
 
 	b.afterRows = true
 	first := len(b.out)
+	autoCreate := "OFF"
+	if o.IsAutoCreateStatisticsOn {
+		autoCreate = "ON (INCREMENTAL = " + onOff(o.IsAutoCreateStatisticsIncrementalOn) + ")"
+	}
 	set(strings.Join([]string{
 		"ANSI_NULL_DEFAULT " + onOff(o.IsAnsiNullDefaultOn), "ANSI_NULLS " + onOff(o.IsAnsiNullsOn), "ANSI_PADDING " + onOff(o.IsAnsiPaddingOn),
 		"ANSI_WARNINGS " + onOff(o.IsAnsiWarningsOn), "ARITHABORT " + onOff(o.IsArithAbortOn), "CONCAT_NULL_YIELDS_NULL " + onOff(o.IsConcatNullYieldsNullOn),
@@ -79,7 +88,7 @@ func (b *builder) databaseOptions(o model.DatabaseOptions) {
 		"CURSOR_DEFAULT " + map[bool]string{true: "GLOBAL", false: "LOCAL"}[o.IsCursorDefaultScopeGlobal],
 		"PARAMETERIZATION " + keyword(b, "parameterization", o.ParameterizationOption,
 			map[model.Parameterization]string{model.ParameterizationSimple: "SIMPLE", model.ParameterizationForced: "FORCED"}),
-		"AUTO_CREATE_STATISTICS " + onOff(o.IsAutoCreateStatisticsOn), "AUTO_UPDATE_STATISTICS " + onOff(o.IsAutoUpdateStatisticsOn),
+		"AUTO_CREATE_STATISTICS " + autoCreate, "AUTO_UPDATE_STATISTICS " + onOff(o.IsAutoUpdateStatisticsOn),
 		"AUTO_UPDATE_STATISTICS_ASYNC " + onOff(o.IsAutoUpdateStatisticsAsyncOn),
 		"MEMORY_OPTIMIZED_ELEVATE_TO_SNAPSHOT = " + onOff(o.IsMemoryOptimizedElevatedToSnapshot),
 		"DELAYED_DURABILITY = " + keyword(b, "delayed durability", o.DelayedDurabilityMode,
@@ -138,6 +147,61 @@ func (b *builder) scopedConfiguration(o model.DatabaseOptions) {
 	addSwitch("PARAMETER_SNIFFING", o.ParameterSniffing, o.ParameterSniffingForSecondary)
 	addSwitch("QUERY_OPTIMIZER_HOTFIXES", o.QueryOptimizerHotfixes, o.QueryOptimizerHotfixesForSecondary)
 	b.add(strings.Join(sql, "\n"))
+}
+
+// configurations is the version that each scoped configuration came with. Of one that is
+// not here the server has to say.
+var configurations = map[string]int{
+	"IDENTITY_CACHE": 14,
+
+	"ACCELERATED_PLAN_FORCING": 15, "BATCH_MODE_ADAPTIVE_JOINS": 15, "BATCH_MODE_MEMORY_GRANT_FEEDBACK": 15, "BATCH_MODE_ON_ROWSTORE": 15, "DEFERRED_COMPILATION_TV": 15,
+	"ELEVATE_ONLINE": 15, "ELEVATE_RESUMABLE": 15, "GLOBAL_TEMPORARY_TABLE_AUTO_DROP": 15, "INTERLEAVED_EXECUTION_TVF": 15, "ISOLATE_SECURITY_POLICY_CARDINALITY": 15,
+	"LAST_QUERY_PLAN_STATS": 15, "LIGHTWEIGHT_QUERY_PROFILING": 15, "OPTIMIZE_FOR_AD_HOC_WORKLOADS": 15, "ROW_MODE_MEMORY_GRANT_FEEDBACK": 15, "TSQL_SCALAR_UDF_INLINING": 15,
+	"VERBOSE_TRUNCATION_WARNINGS": 15, "XTP_PROCEDURE_EXECUTION_STATISTICS": 15, "XTP_QUERY_EXECUTION_STATISTICS": 15,
+
+	"ASYNC_STATS_UPDATE_WAIT_AT_LOW_PRIORITY": 16, "CE_FEEDBACK": 16, "DOP_FEEDBACK": 16, "EXEC_QUERY_STATS_FOR_SCALAR_FUNCTIONS": 16, "FORCE_SHOWPLAN_RUNTIME_PARAMETER_COLLECTION": 16,
+	"LEDGER_DIGEST_STORAGE_ENDPOINT": 16, "MEMORY_GRANT_FEEDBACK_PERCENTILE_GRANT": 16, "MEMORY_GRANT_FEEDBACK_PERSISTENCE": 16, "OPTIMIZED_PLAN_FORCING": 16,
+	"PARAMETER_SENSITIVE_PLAN_OPTIMIZATION": 16, "PAUSED_RESUMABLE_INDEX_ABORT_DURATION_MINUTES": 16,
+
+	"CE_FEEDBACK_FOR_EXPRESSIONS": 17, "FULLTEXT_INDEX_VERSION": 17, "OPTIMIZED_SP_EXECUTESQL": 17, "OPTIONAL_PARAMETER_OPTIMIZATION": 17, "PREVIEW_FEATURES": 17,
+	"READABLE_SECONDARY_TEMPORARY_STATS_AUTO_CREATE": 17, "READABLE_SECONDARY_TEMPORARY_STATS_AUTO_UPDATE": 17,
+}
+
+var (
+	configurationName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	configurationWord = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	wholeNumber       = regexp.MustCompile(`^[0-9]+$`)
+)
+
+// genericConfiguration takes the name and the value as they are, so they must be no more
+// than a word. One that is text in quotes was not seen in a package.
+func (b *builder) genericConfiguration(c model.ScopedConfiguration) {
+	name := b.lastName(c.Name)
+	if !configurationName.MatchString(name) {
+		b.invalid("the scoped configuration %q", name)
+		return
+	}
+	if major := configurations[strings.ToUpper(name)]; major != 0 {
+		b.since(major, map[int]string{14: "2017", 15: "2019", 16: "2022", 17: "2025"}[major], "the scoped configuration "+name)
+	}
+	form := keyword(b, "value of a scoped configuration of type", c.GenericValueType, map[model.ScopedValue]string{model.ScopedNumber: "number", model.ScopedWord: "word"})
+	var sql []string
+	for _, v := range []struct{ of, value string }{{"", c.GenericValue}, {"FOR SECONDARY ", c.GenericSecondaryValue}} {
+		switch {
+		case v.value == "":
+			continue
+		case form == "number" && !wholeNumber.MatchString(v.value), !configurationWord.MatchString(v.value):
+			b.unsupported("the value %q of a scoped configuration", v.value)
+		}
+		sql = append(sql, "ALTER DATABASE SCOPED CONFIGURATION "+v.of+"SET "+name+" = "+v.value+";")
+	}
+	if len(sql) == 0 {
+		b.invalid("a scoped configuration without a value")
+	}
+	// These change how an index is made, or make the server refuse it.
+	late := strings.HasPrefix(strings.ToUpper(name), "ELEVATE_")
+	s := b.add(strings.Join(sql, "\n"))
+	s.AfterRows, s.Last = late, late
 }
 
 // queryStore fills in what the package leaves out. For the state that is the default of

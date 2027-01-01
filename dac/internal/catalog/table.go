@@ -17,15 +17,15 @@ func (r *reader) tables() error {
 	err := r.query("tables", `
 SELECT t.object_id, t.schema_id, t.name, t.uses_ansi_nulls, t.lock_escalation, t.lob_data_space_id, t.is_memory_optimized, ISNULL(t.durability, 0),
 	t.temporal_type, ISNULL(t.history_table_id, 0), `+r.since(14, "ISNULL(t.history_retention_period, 0), ISNULL(t.history_retention_period_unit, 0), t.is_node, t.is_edge", "0, 0, CONVERT(bit, 0), CONVERT(bit, 0)")+`,
-	CONVERT(bit, IIF(ct.object_id IS NULL, 0, 1)), ISNULL(ct.is_track_columns_updated_on, 0)
+	CONVERT(bit, IIF(ct.object_id IS NULL, 0, 1)), ISNULL(ct.is_track_columns_updated_on, 0), ISNULL(t.text_in_row_limit, 0), ISNULL(t.large_value_types_out_of_row, 0), t.lock_on_bulk_load
 FROM sys.tables t LEFT JOIN sys.change_tracking_tables ct ON ct.object_id = t.object_id
 WHERE t.is_ms_shipped = 0 AND `+strings.ReplaceAll(notOfTools, "o.object_id", "t.object_id")+`
 ORDER BY t.object_id`, func(scan func(...any) error) error {
-		var id, schema, escalation, lobSpace, durability, temporal, historyID, retention, retentionUnit int
+		var id, schema, escalation, lobSpace, durability, temporal, historyID, retention, retentionUnit, textInRow int
 		var name string
-		var ansiNulls, inMemory, node, edge, tracked, tracksColumns bool
+		var ansiNulls, inMemory, node, edge, tracked, tracksColumns, outOfRow, bulkLock bool
 		if err := scan(&id, &schema, &name, &ansiNulls, &escalation, &lobSpace, &inMemory, &durability,
-			&temporal, &historyID, &retention, &retentionUnit, &node, &edge, &tracked, &tracksColumns); err != nil {
+			&temporal, &historyID, &retention, &retentionUnit, &node, &edge, &tracked, &tracksColumns, &textInRow, &outOfRow, &bulkLock); err != nil {
 			return err
 		}
 		t, err := r.object(id, schema, name, table)
@@ -35,6 +35,9 @@ ORDER BY t.object_id`, func(scan func(...any) error) error {
 		t.inMemory, t.node, t.tracked = inMemory, node, tracked
 		setBool(t.Element, "IsAnsiNullsOn", ansiNulls, false)
 		setInt(t.Element, "LockEscalation", escalation, 0)
+		setInt(t.Element, "TextInRowSize", textInRow, 0)
+		setBool(t.Element, "IsLargeValueTypesOutOfRow", outOfRow, false)
+		setBool(t.Element, "IsTableLockOnBulkLoad", bulkLock, false)
 		setBool(t.Element, "IsChangeTrackingOn", tracked, false)
 		setBool(t.Element, "IsTrackColumnsUpdatedOn", tracksColumns, false)
 		setBool(t.Element, "IsMemoryOptimized", inMemory, false)
@@ -100,7 +103,7 @@ func isPseudo(graphType int) bool { return graphType == 2 || graphType == 5 || g
 func (r *reader) columns() error {
 	parts := map[*object][]*model.Element{}
 	err := r.query("columns", `
-SELECT c.object_id, c.column_id, c.name, c.user_type_id, c.max_length, c.precision, c.scale, `+r.since(17, "ISNULL(c.vector_dimensions, 0)", "0")+`,
+SELECT c.object_id, c.column_id, c.name, c.user_type_id, c.max_length, c.precision, c.scale, `+r.since(17, "ISNULL(c.vector_dimensions, 0), ISNULL(c.vector_base_type, 0)", "0, 0")+`,
 	c.collation_name, c.is_nullable, c.is_rowguidcol, c.is_identity, c.is_computed, c.is_xml_document, c.xml_collection_id, xs.schema_id, x.name,
 	c.is_sparse, c.is_column_set, c.generated_always_type, c.is_hidden, `+r.since(14, "ISNULL(c.graph_type, 0)", "0")+`,
 	cc.definition, ISNULL(cc.is_persisted, 0), m.masking_function,
@@ -122,7 +125,7 @@ ORDER BY c.object_id, c.column_id`, func(scan func(...any) error) error {
 			nullable, rowGUID, identity, computed, sparse, columnSet, hidden, persisted, notForReplication bool
 			xmlCollection, generated, graph                                                                int
 		}
-		if err := scan(&c.object, &c.id, &c.name, &c.typ.id, &c.typ.maxLength, &c.typ.precision, &c.typ.scale, &c.typ.dimensions,
+		if err := scan(&c.object, &c.id, &c.name, &c.typ.id, &c.typ.maxLength, &c.typ.precision, &c.typ.scale, &c.typ.dimensions, &c.typ.vectorBase,
 			&c.collation, &c.nullable, &c.rowGUID, &c.identity, &c.computed, &c.typ.xmlDocument, &c.xmlCollection, &c.xmlSchema, &c.xmlName,
 			&c.sparse, &c.columnSet, &c.generated, &c.hidden, &c.graph,
 			&c.definition, &c.persisted, &c.mask, &c.seed, &c.increment, &c.last, &c.notForReplication); err != nil {
@@ -189,7 +192,9 @@ ORDER BY c.object_id, c.column_id`, func(scan func(...any) error) error {
 		if err != nil {
 			return err
 		}
-		relateParts(e, "TypeSpecifier", []*model.Element{specifier})
+		if o.kind != tableFunction || specifier.Type != "SqlVectorTypeSpecifier" { // Extract says nothing of it there; the text does
+			relateParts(e, "TypeSpecifier", []*model.Element{specifier})
+		}
 		if c.columnSet {
 			return nil
 		}

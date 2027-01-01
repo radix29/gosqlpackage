@@ -108,7 +108,7 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "heads", "extra", "database", "order", "shop", "blind_order", "blind_schema",
+		for _, name := range []string{"schema", "options", "types", "names", "heads", "attributes", "extra", "database", "order", "shop", "blind_order", "blind_schema",
 			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()

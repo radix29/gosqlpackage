@@ -56,6 +56,10 @@ func (b *builder) dataType(t model.DataType) string {
 		return fmt.Sprintf("%s(%d)", name, t.Scale)
 	case "vector":
 		b.since(17, "2025", "the type vector")
+		b.refuse(t.Dimension == 0, "a vector without dimensions, which Extract leaves out in a table type")
+		if t.BaseType != model.VectorFloat32 { // the server takes it with the scoped configuration PREVIEW_FEATURES
+			return fmt.Sprintf("vector(%d, %s)", t.Dimension, keyword(b, "base type of a vector", t.BaseType, map[model.VectorBase]string{model.VectorFloat16: "float16"}))
+		}
 		return fmt.Sprintf("vector(%d)", t.Dimension)
 	case "json":
 		b.since(17, "2025", "the type json")

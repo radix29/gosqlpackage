@@ -27,6 +27,32 @@ WHERE p.data_compression NOT IN (0, 3) ORDER BY 1, 2, 3`, func(scan func(...any)
 	})
 }
 
+// xmlCompression reads the partitions that are compressed so. Those of an XML index are in a
+// table of the server's own, where its index has the same name.
+func (r *reader) xmlCompression() error {
+	r.xmlCompressed = map[indexKey][]*model.Element{}
+	if r.major < 16 {
+		return nil
+	}
+	return r.query("XML compression", `
+SELECT ISNULL(y.object_id, p.object_id), ISNULL(y.index_id, p.index_id), p.partition_number
+FROM sys.partitions p JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id
+LEFT JOIN sys.internal_tables t ON t.object_id = p.object_id AND t.internal_type_desc = N'XML_INDEX_NODES'
+LEFT JOIN sys.indexes y ON y.object_id = t.parent_id AND y.name = i.name
+WHERE p.xml_compression = 1 ORDER BY 1, 2, 3`, func(scan func(...any) error) error {
+		var key indexKey
+		var partition int
+		if err := scan(&key.object, &key.index, &partition); err != nil {
+			return err
+		}
+		e := &model.Element{Type: "SqlXmlCompressionOption"}
+		set(e, "IsCompressed", "True")
+		setInt(e, "PartitionNumber", partition, 0)
+		r.xmlCompressed[key] = append(r.xmlCompressed[key], e)
+		return nil
+	})
+}
+
 // Kinds of indexes, as type in sys.indexes.
 const (
 	heap                 = 0
@@ -43,6 +69,7 @@ const (
 
 type indexColumns struct {
 	keys, included []*column
+	ordered        []*column // of a columnstore index, as in ORDER
 	descending     []bool
 	partition      *column
 }
@@ -50,12 +77,12 @@ type indexColumns struct {
 func (r *reader) indexColumns() (map[indexKey]*indexColumns, error) {
 	all := map[indexKey]*indexColumns{}
 	err := r.query("columns of indexes", `
-SELECT object_id, index_id, column_id, key_ordinal, partition_ordinal, is_descending_key, is_included_column
+SELECT object_id, index_id, column_id, key_ordinal, partition_ordinal, is_descending_key, is_included_column, `+r.since(16, "ISNULL(column_store_order_ordinal, 0)", "0")+`
 FROM sys.index_columns ORDER BY object_id, index_id, key_ordinal, index_column_id`, func(scan func(...any) error) error {
 		var key indexKey
-		var id, ordinal, partition int
+		var id, ordinal, partition, order int
 		var descending, included bool
-		if err := scan(&key.object, &key.index, &id, &ordinal, &partition, &descending, &included); err != nil {
+		if err := scan(&key.object, &key.index, &id, &ordinal, &partition, &descending, &included, &order); err != nil {
 			return err
 		}
 		o := r.objects[key.object]
@@ -70,6 +97,12 @@ FROM sys.index_columns ORDER BY object_id, index_id, key_ordinal, index_column_i
 		if x == nil {
 			x = &indexColumns{}
 			all[key] = x
+		}
+		if order > 0 {
+			for len(x.ordered) < order {
+				x.ordered = append(x.ordered, nil)
+			}
+			x.ordered[order-1] = c
 		}
 		if partition == 1 {
 			x.partition = c
@@ -107,7 +140,7 @@ type index struct {
 	kind, space, fillFactor, delay, buckets                         int
 	name, constraint, kindName                                      string // constraint is PK, UQ or empty
 	unique, ignoreDuplicates, padded, disabled, rowLocks, pageLocks bool
-	noRecompute, sequential, systemNamed                            bool
+	noRecompute, incremental, sequential, systemNamed               bool
 	filter                                                          sql.NullString
 	xmlType, xmlPrimary, xmlUsage                                   int
 	cells                                                           sql.NullInt64
@@ -127,7 +160,7 @@ func (r *reader) indexes() error {
 	err = r.query("indexes", `
 SELECT i.object_id, i.index_id, i.type, i.type_desc, ISNULL(i.name, N''), ISNULL(i.data_space_id, 0), RTRIM(ISNULL(k.type, '')), ISNULL(k.is_system_named, 0),
 	i.is_unique, i.fill_factor, i.ignore_dup_key, i.is_padded, i.is_disabled, i.allow_row_locks, i.allow_page_locks,
-	CONVERT(bit, ISNULL(ISNULL(s.no_recompute, es.no_recompute), 0)), `+r.since(15, "ISNULL(i.optimize_for_sequential_key, 0)", "CONVERT(bit, 0)")+`,
+	CONVERT(bit, ISNULL(ISNULL(s.no_recompute, es.no_recompute), 0)), ISNULL(s.is_incremental, 0), `+r.since(15, "ISNULL(i.optimize_for_sequential_key, 0)", "CONVERT(bit, 0)")+`,
 	i.filter_definition, ISNULL(i.compression_delay, 0), ISNULL(CONVERT(int, h.bucket_count), 0),
 	ISNULL(x.xml_index_type, 0), ISNULL(x.using_xml_index_id, 0), ISNULL(ASCII(x.secondary_type), 0),
 	g.tessellation_scheme, g.bounding_box_xmin, g.bounding_box_ymin, g.bounding_box_xmax, g.bounding_box_ymax,
@@ -145,7 +178,7 @@ WHERE i.is_hypothetical = 0 ORDER BY i.object_id, i.index_id`, func(scan func(..
 		var scheme sql.NullString
 		if err := scan(&x.key.object, &x.key.index, &x.kind, &x.kindName, &x.name, &x.space, &x.constraint, &x.systemNamed,
 			&x.unique, &x.fillFactor, &x.ignoreDuplicates, &x.padded, &x.disabled, &x.rowLocks, &x.pageLocks,
-			&x.noRecompute, &x.sequential, &x.filter, &x.delay, &x.buckets, &x.xmlType, &x.xmlPrimary, &x.xmlUsage,
+			&x.noRecompute, &x.incremental, &x.sequential, &x.filter, &x.delay, &x.buckets, &x.xmlType, &x.xmlPrimary, &x.xmlUsage,
 			&scheme, &x.xMin, &x.yMin, &x.xMax, &x.yMax, &x.level[0], &x.level[1], &x.level[2], &x.level[3], &x.cells); err != nil {
 			return err
 		}
@@ -167,6 +200,7 @@ WHERE i.is_hypothetical = 0 ORDER BY i.object_id, i.index_id`, func(scan func(..
 			if x.kind == heap {
 				if o.kind == table {
 					relateParts(o.Element, "DataCompressionOptions", r.compressed[x.key])
+					relateParts(o.Element, "XmlCompressionOptions", r.xmlCompressed[x.key])
 				}
 				return nil
 			}
@@ -278,8 +312,12 @@ func (x *index) rowstore(r *reader, o *object) error {
 	setBool(e, "DoIgnoreDuplicateKey", x.ignoreDuplicates, false)
 	setBool(e, "DoOptimizeForSequentialKey", x.sequential, false)
 	setBool(e, "IsHash", x.kind == hash, false)
+	if x.constraint != "UQ" { // Extract does not say it of one, which the inventory lists
+		setBool(e, "DoIncrementalStatistics", x.incremental, false)
+	}
 	setInt(e, "BucketCount", x.buckets, 0)
 	relateParts(e, "DataCompressionOptions", r.compressed[x.key])
+	relateParts(e, "XmlCompressionOptions", r.xmlCompressed[x.key])
 	return r.place(e, o, x.space, x.partition)
 }
 
@@ -294,6 +332,7 @@ func (x *index) columnstore(r *reader, o *object) error {
 		r.dependOn(e, "BodyDependencies", dependent{ofIndex, x.key.object, x.key.index})
 	}
 	x.keyColumns(e, "SqlIndexedColumnSpecification", x.included)
+	relateColumns(e, "OrderedColumns", x.ordered) // in the order that counts; Extract has that of the table
 	relateParts(e, "DataCompressionOptions", r.compressed[x.key])
 	return r.place(e, o, x.space, x.partition)
 }
@@ -316,6 +355,7 @@ func (x *index) xml(r *reader, o *object, names map[indexKey]string) error {
 	}
 	setBool(e, "IsDisabled", x.disabled, false)
 	x.options(e)
+	relateParts(e, "XmlCompressionOptions", r.xmlCompressed[x.key])
 	return nil
 }
 
@@ -406,13 +446,13 @@ WHERE `+made+` ORDER BY c.object_id, c.stats_id, c.stats_column_id`, func(scan f
 		return err
 	}
 	return r.query("statistics", `
-SELECT s.object_id, s.stats_id, s.name, s.no_recompute, s.filter_definition FROM sys.stats s WHERE `+made+` ORDER BY s.object_id, s.stats_id`,
+SELECT s.object_id, s.stats_id, s.name, s.no_recompute, s.is_incremental, `+r.since(16, "ISNULL(s.auto_drop, 0)", "CONVERT(bit, 0)")+`, s.filter_definition FROM sys.stats s WHERE `+made+` ORDER BY s.object_id, s.stats_id`,
 		func(scan func(...any) error) error {
 			var key indexKey
 			var name string
-			var noRecompute bool
+			var noRecompute, incremental, autoDrop bool
 			var filter sql.NullString
-			if err := scan(&key.object, &key.index, &name, &noRecompute, &filter); err != nil {
+			if err := scan(&key.object, &key.index, &name, &noRecompute, &incremental, &autoDrop, &filter); err != nil {
 				return err
 			}
 			o := r.objects[key.object]
@@ -421,6 +461,8 @@ SELECT s.object_id, s.stats_id, s.name, s.no_recompute, s.filter_definition FROM
 			}
 			e := r.add("SqlStatistic", o.path(name))
 			setBool(e, "NoRecompute", noRecompute, false)
+			setBool(e, "Incremental", incremental, false)
+			setBool(e, "AutoDrop", autoDrop, false)
 			if filter.Valid {
 				setScript(e, "FilterPredicate", filter.String)
 				r.dependOn(e, "ExpressionDependencies", dependent{ofStatistic, key.object, key.index})

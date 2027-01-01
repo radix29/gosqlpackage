@@ -8,63 +8,75 @@ package model
 // that of the primary.
 type DatabaseOptions struct {
 	*Element
-	Collation                               string `dac:"required"`
-	CompatibilityMode                       int    // 0: that of the platform
-	DefaultFilegroup                        *Reference
-	DefaultLanguage                         string
-	DefaultFullTextLanguage                 string
-	Containment                             Containment
-	RecoveryMode                            RecoveryModel       `dac:"default=3"`
-	PageVerifyMode                          PageVerify          `dac:"default=1"`
-	ParameterizationOption                  Parameterization    `dac:"default=1"`
-	ServiceBrokerOption                     ServiceBrokerOption `dac:"default=2"`
-	DelayedDurabilityMode                   DelayedDurability
-	TargetRecoveryTimePeriod                int // in seconds
-	IsAnsiNullDefaultOn                     bool
-	IsAnsiNullsOn                           bool
-	IsAnsiPaddingOn                         bool `dac:"default=True"`
-	IsAnsiWarningsOn                        bool
-	IsArithAbortOn                          bool
-	IsConcatNullYieldsNullOn                bool
-	IsNumericRoundAbortOn                   bool
-	IsQuotedIdentifierOn                    bool `dac:"default=True"`
-	IsRecursiveTriggersOn                   bool
-	IsCursorCloseOnCommitOn                 bool
-	IsCursorDefaultScopeGlobal              bool
-	IsAutoCloseOn                           bool
-	IsAutoShrinkOn                          bool
-	IsAutoCreateStatisticsOn                bool `dac:"default=True"`
-	IsAutoUpdateStatisticsOn                bool `dac:"default=True"`
-	IsAutoUpdateStatisticsAsyncOn           bool
-	IsDateCorrelationOptimizationOn         bool
-	IsTornPageProtectionOn                  bool `dac:"default=True"` // PageVerifyMode says it better
-	IsFullTextEnabled                       bool
-	IsDBChainingOn                          bool
-	IsTrustworthyOn                         bool
-	IsBrokerPriorityHonored                 bool
-	IsMemoryOptimizedElevatedToSnapshot     bool
-	IsAllowSnapshotIsolation                bool
-	IsReadCommittedSnapshot                 bool
-	IsAcceleratedDatabaseRecoveryOn         *bool
-	TemporalHistoryRetentionEnabled         bool `dac:"default=True"`
-	IsChangeTrackingOn                      bool
-	IsChangeTrackingAutoCleanupOn           bool `dac:"default=True"`
-	ChangeTrackingRetentionPeriod           int  `dac:"default=2"`
-	QueryStoreDesiredState                  *QueryStoreState
-	QueryStoreCaptureMode                   *QueryStoreCapture
-	QueryStoreMaxStorageSize                *int // in MB
-	QueryStoreFlushInterval                 *int // in seconds
-	QueryStoreIntervalLength                *int // in minutes
-	QueryStoreMaxPlansPerQuery              *int
-	QueryStoreStaleQueryThreshold           *int // in days; 367 in the packages of projects
-	MaxDop                                  int
-	MaxDopForSecondary                      *int
-	LegacyCardinalityEstimation             bool
-	LegacyCardinalityEstimationForSecondary *bool
-	ParameterSniffing                       bool `dac:"default=True"`
-	ParameterSniffingForSecondary           *bool
-	QueryOptimizerHotfixes                  bool
-	QueryOptimizerHotfixesForSecondary      *bool
+	Collation                                 string `dac:"required"`
+	CompatibilityMode                         int    // 0: that of the platform
+	DefaultFilegroup                          *Reference
+	DefaultLanguage                           string
+	DefaultFullTextLanguage                   string
+	Containment                               Containment
+	RecoveryMode                              RecoveryModel       `dac:"default=3"`
+	PageVerifyMode                            PageVerify          `dac:"default=1"`
+	ParameterizationOption                    Parameterization    `dac:"default=1"`
+	ServiceBrokerOption                       ServiceBrokerOption `dac:"default=2"`
+	DelayedDurabilityMode                     DelayedDurability
+	TargetRecoveryTimePeriod                  int // in seconds
+	IsAnsiNullDefaultOn                       bool
+	IsAnsiNullsOn                             bool
+	IsAnsiPaddingOn                           bool `dac:"default=True"`
+	IsAnsiWarningsOn                          bool
+	IsArithAbortOn                            bool
+	IsConcatNullYieldsNullOn                  bool
+	IsNumericRoundAbortOn                     bool
+	IsQuotedIdentifierOn                      bool `dac:"default=True"`
+	IsRecursiveTriggersOn                     bool
+	IsCursorCloseOnCommitOn                   bool
+	IsCursorDefaultScopeGlobal                bool
+	IsAutoCloseOn                             bool
+	IsAutoShrinkOn                            bool
+	IsAutoCreateStatisticsOn                  bool `dac:"default=True"`
+	IsAutoCreateStatisticsIncrementalOn       bool
+	IsAutoUpdateStatisticsOn                  bool `dac:"default=True"`
+	IsAutoUpdateStatisticsAsyncOn             bool
+	IsDateCorrelationOptimizationOn           bool
+	IsTornPageProtectionOn                    bool `dac:"default=True"` // PageVerifyMode says it better
+	IsFullTextEnabled                         bool
+	IsDBChainingOn                            bool
+	IsTrustworthyOn                           bool
+	IsBrokerPriorityHonored                   bool
+	IsMemoryOptimizedElevatedToSnapshot       bool
+	IsAllowSnapshotIsolation                  bool
+	IsReadCommittedSnapshot                   bool
+	IsAcceleratedDatabaseRecoveryOn           *bool
+	IsOptimizedLockingOn                      bool // it needs the one above
+	TemporalHistoryRetentionEnabled           bool `dac:"default=True"`
+	IsChangeTrackingOn                        bool
+	IsChangeTrackingAutoCleanupOn             bool `dac:"default=True"`
+	ChangeTrackingRetentionPeriod             int  `dac:"default=2"`
+	QueryStoreDesiredState                    *QueryStoreState
+	QueryStoreCaptureMode                     *QueryStoreCapture
+	QueryStoreMaxStorageSize                  *int // in MB
+	QueryStoreFlushInterval                   *int // in seconds
+	QueryStoreIntervalLength                  *int // in minutes
+	QueryStoreMaxPlansPerQuery                *int
+	QueryStoreStaleQueryThreshold             *int // in days; 367 in the packages of projects
+	MaxDop                                    int
+	MaxDopForSecondary                        *int
+	LegacyCardinalityEstimation               bool
+	LegacyCardinalityEstimationForSecondary   *bool
+	ParameterSniffing                         bool `dac:"default=True"`
+	ParameterSniffingForSecondary             *bool
+	QueryOptimizerHotfixes                    bool
+	QueryOptimizerHotfixesForSecondary        *bool
+	GenericDatabaseScopedConfigurationOptions []Reference // to each ScopedConfiguration
+}
+
+// ScopedConfiguration is an element of type SqlGenericDatabaseScopedConfigurationOptions: a
+// scoped configuration that [DatabaseOptions] has no field for. Its name is that of T-SQL.
+type ScopedConfiguration struct {
+	*Element
+	GenericValueType      ScopedValue
+	GenericValue          string // empty when it is the server's default, and only the secondaries have another
+	GenericSecondaryValue string
 }
 
 // Schema is an element of type SqlSchema.

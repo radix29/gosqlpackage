@@ -26,6 +26,7 @@ var elementViews = map[string]reflect.Type{
 	"SqlSpatialIndex":                  reflect.TypeFor[SpatialIndex](),
 	"SqlIndexedColumnSpecification":    reflect.TypeFor[IndexedColumn](),
 	"SqlDataCompressionOption":         reflect.TypeFor[DataCompression](),
+	"SqlXmlCompressionOption":          reflect.TypeFor[XMLCompression](),
 	"SqlStatistic":                     reflect.TypeFor[Statistic](),
 	"SqlPartitionFunction":             reflect.TypeFor[PartitionFunction](),
 	"SqlPartitionScheme":               reflect.TypeFor[PartitionScheme](),
@@ -78,13 +79,14 @@ var elementViews = map[string]reflect.Type{
 	"SqlSecurityPolicy":                    reflect.TypeFor[SecurityPolicy](),
 	"SqlSecurityPredicate":                 reflect.TypeFor[SecurityPredicate](),
 	"SqlDatabaseOptions":                   reflect.TypeFor[DatabaseOptions](),
-	"SqlMessageType":                       reflect.TypeFor[MessageType](),
-	"SqlContract":                          reflect.TypeFor[Contract](),
-	"SqlContractMessageSpecifier":          reflect.TypeFor[ContractMessage](),
-	"SqlQueue":                             reflect.TypeFor[Queue](),
-	"SqlService":                           reflect.TypeFor[Service](),
-	"SqlBrokerPriority":                    reflect.TypeFor[BrokerPriority](),
-	"SqlRemoteServiceBinding":              reflect.TypeFor[RemoteServiceBinding](),
+	"SqlGenericDatabaseScopedConfigurationOptions": reflect.TypeFor[ScopedConfiguration](),
+	"SqlMessageType":              reflect.TypeFor[MessageType](),
+	"SqlContract":                 reflect.TypeFor[Contract](),
+	"SqlContractMessageSpecifier": reflect.TypeFor[ContractMessage](),
+	"SqlQueue":                    reflect.TypeFor[Queue](),
+	"SqlService":                  reflect.TypeFor[Service](),
+	"SqlBrokerPriority":           reflect.TypeFor[BrokerPriority](),
+	"SqlRemoteServiceBinding":     reflect.TypeFor[RemoteServiceBinding](),
 }
 
 var annotationProperties = map[string][]string{
@@ -107,6 +109,9 @@ type Table struct {
 	Columns                              []*Element // Column, ComputedColumn or ColumnSet
 	IsAnsiNullsOn                        bool
 	LockEscalation                       LockEscalation
+	TextInRowSize                        int // in bytes; 256 when the option is just ON
+	IsLargeValueTypesOutOfRow            bool
+	IsTableLockOnBulkLoad                bool
 	IsChangeTrackingOn                   bool
 	IsTrackColumnsUpdatedOn              bool
 	DynamicObjectForChangeTable          []DynamicColumnSource // CHANGETABLE's columns, with change tracking on
@@ -120,6 +125,7 @@ type Table struct {
 	Filegroup, FilegroupForTextImage     *Reference // nil: the database's default one
 	PartitionScheme, PartitionColumn     *Reference
 	DataCompressionOptions               []DataCompression
+	XmlCompressionOptions                []XMLCompression
 }
 
 // Column is an element of type SqlSimpleColumn.
@@ -174,6 +180,7 @@ type DataType struct {
 	XmlStyle            XMLStyle // of xml; 0 when left out, which is CONTENT
 	XmlSchemaCollection *Reference
 	Dimension           int // of a vector
+	BaseType            VectorBase
 }
 
 // DynamicColumnSource is an element of type SqlDynamicColumnSource: the columns
@@ -196,12 +203,14 @@ type PrimaryKey struct {
 	DoAllowRowLocks                  bool `dac:"default=True"`
 	DoAllowPageLocks                 bool `dac:"default=True"`
 	DoRecomputeStatistics            bool `dac:"default=True"`
+	DoIncrementalStatistics          bool
 	DoOptimizeForSequentialKey       bool
 	IsHash                           bool
 	BucketCount                      int
 	Filegroup                        *Reference
 	PartitionScheme, PartitionColumn *Reference
 	DataCompressionOptions           []DataCompression
+	XmlCompressionOptions            []XMLCompression
 }
 
 // UniqueConstraint is an element of type SqlUniqueConstraint.
@@ -220,6 +229,7 @@ type UniqueConstraint struct {
 	Filegroup                        *Reference
 	PartitionScheme, PartitionColumn *Reference
 	DataCompressionOptions           []DataCompression
+	XmlCompressionOptions            []XMLCompression
 }
 
 // ForeignKey is an element of type SqlForeignKeyConstraint.
@@ -283,6 +293,7 @@ type TableIndex struct {
 	DoAllowRowLocks                  bool `dac:"default=True"`
 	DoAllowPageLocks                 bool `dac:"default=True"`
 	DoRecomputeStatistics            bool `dac:"default=True"`
+	DoIncrementalStatistics          bool
 	DoOptimizeForSequentialKey       bool
 	IsDisabled                       bool
 	IsHash                           bool
@@ -290,6 +301,7 @@ type TableIndex struct {
 	Filegroup                        *Reference
 	PartitionScheme, PartitionColumn *Reference
 	DataCompressionOptions           []DataCompression
+	XmlCompressionOptions            []XMLCompression
 }
 
 // IndexedColumn is a key column of an index or a constraint, an element of type
@@ -309,6 +321,7 @@ type ColumnStoreIndex struct {
 	IsClustered                      bool
 	FilterPredicate                  Script
 	BodyDependencies                 []Entry
+	OrderedColumns                   []Reference // from Extract in the order of the table, not in that of ORDER
 	CompressionDelay                 int
 	IsDisabled                       bool
 	Filegroup                        *Reference
@@ -319,11 +332,12 @@ type ColumnStoreIndex struct {
 // XMLIndex is an element of type SqlXmlIndex.
 type XMLIndex struct {
 	*Element
-	IndexedObject        Reference `dac:"required"`
-	Column               Reference `dac:"required"`
-	IsPrimary            bool
-	UsingPrimaryXmlIndex *Reference
-	PrimaryXmlIndexUsage SecondaryXMLIndex
+	IndexedObject         Reference `dac:"required"`
+	Column                Reference `dac:"required"`
+	IsPrimary             bool
+	UsingPrimaryXmlIndex  *Reference
+	PrimaryXmlIndexUsage  SecondaryXMLIndex
+	XmlCompressionOptions []XMLCompression
 }
 
 // SelectiveXMLIndex is an element of type SqlSelectiveXmlIndex.
@@ -374,6 +388,13 @@ type DataCompression struct {
 	CompressionLevel CompressionLevel
 }
 
+// XMLCompression is an element of type SqlXmlCompressionOption.
+type XMLCompression struct {
+	*Element
+	PartitionNumber int `dac:"required"`
+	IsCompressed    bool
+}
+
 // Statistic is an element of type SqlStatistic.
 type Statistic struct {
 	*Element
@@ -382,6 +403,8 @@ type Statistic struct {
 	FilterPredicate        Script
 	ExpressionDependencies []Entry
 	NoRecompute            bool
+	Incremental            bool
+	AutoDrop               bool
 }
 
 // PartitionFunction is an element of type SqlPartitionFunction.
@@ -415,6 +438,7 @@ type FilegroupSpecifier struct {
 type Filegroup struct {
 	*Element
 	ContainsMemoryOptimizedData bool
+	IsReadOnly                  bool
 }
 
 // FullTextCatalog is an element of type SqlFullTextCatalog.

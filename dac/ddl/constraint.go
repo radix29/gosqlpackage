@@ -28,6 +28,7 @@ func (b *builder) primaryKey(k model.PrimaryKey) {
 		with(b.indexOptions(indexOptions{
 			fillFactor: k.FillFactor, padded: k.IsPadded, ignoreDuplicates: k.DoIgnoreDuplicateKey, rowLocks: k.DoAllowRowLocks, pageLocks: k.DoAllowPageLocks,
 			recompute: k.DoRecomputeStatistics, sequential: k.DoOptimizeForSequentialKey, compression: k.DataCompressionOptions, partitioned: k.PartitionScheme != nil,
+			incremental: k.DoIncrementalStatistics, xmlCompression: k.XmlCompressionOptions,
 		})), b.on(placement{k.Filegroup, k.PartitionScheme, k.PartitionColumn})))
 }
 
@@ -40,6 +41,7 @@ func (b *builder) uniqueConstraint(k model.UniqueConstraint) {
 		with(b.indexOptions(indexOptions{
 			fillFactor: k.FillFactor, padded: k.IsPadded, ignoreDuplicates: k.DoIgnoreDuplicateKey, rowLocks: k.DoAllowRowLocks, pageLocks: k.DoAllowPageLocks,
 			recompute: k.DoRecomputeStatistics, sequential: k.DoOptimizeForSequentialKey, compression: k.DataCompressionOptions, partitioned: k.PartitionScheme != nil,
+			xmlCompression: k.XmlCompressionOptions,
 		})), b.on(placement{k.Filegroup, k.PartitionScheme, k.PartitionColumn})))
 }
 

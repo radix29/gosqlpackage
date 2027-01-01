@@ -43,7 +43,7 @@ var written = []string{
 	"SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault", "SqlSecurityPolicy",
-	"SqlDatabaseOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlPermissionStatement", "SqlExtendedProperty",
+	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlPermissionStatement", "SqlExtendedProperty",
 }
 
 func text(out []Statement) string {
@@ -131,6 +131,27 @@ func TestCreate(t *testing.T) {
 			[n] [dbo].[Note] NULL, [nr] [dbo].[Note] NOT NULL, [pr] [dbo].[Price] NOT NULL, [prn] [dbo].[Price] NULL );`},
 		{"17/types", "[dbo].[Sparse]", `CREATE TABLE [dbo].[Sparse] ( [id] int NOT NULL, [a] int SPARSE NULL, [b] nvarchar(20) SPARSE NULL,
 			[every] xml COLUMN_SET FOR ALL_SPARSE_COLUMNS );`},
+		{"17/attributes", "[dbo].[InRow]", `CREATE TABLE [dbo].[InRow] ( [id] int NOT NULL, [t] text NULL );
+			EXEC sys.sp_tableoption N'[dbo].[InRow]', N'text in row', 500;`},
+		{"17/attributes", "[dbo].[It's ]]odd]", `CREATE TABLE [dbo].[It's ]]odd] ( [id] int NOT NULL );
+			after rows: EXEC sys.sp_tableoption N'[dbo].[It''s ]]odd]', N'table lock on bulk load', 1;`},
+		{"17/attributes", "[dbo].[XmlParted]", `CREATE TABLE [dbo].[XmlParted] ( [id] int NOT NULL, [x] xml NULL ) ON [ps] ([id])
+			WITH (DATA_COMPRESSION = PAGE ON PARTITIONS (2 TO 3), XML_COMPRESSION = ON ON PARTITIONS (1, 3 TO 4));`},
+		{"17/attributes", "[dbo].[PK_XmlBoth]", `ALTER TABLE [dbo].[XmlBoth] ADD CONSTRAINT [PK_XmlBoth] PRIMARY KEY CLUSTERED ([id]) WITH (DATA_COMPRESSION = PAGE, XML_COMPRESSION = ON);`},
+		{"17/attributes", "[dbo].[UQ_XmlBoth]", `ALTER TABLE [dbo].[XmlBoth] ADD CONSTRAINT [UQ_XmlBoth] UNIQUE NONCLUSTERED ([u]) WITH (XML_COMPRESSION = ON);`},
+		{"17/attributes", "[dbo].[XmlIndexParted].[px]", `CREATE PRIMARY XML INDEX [px] ON [dbo].[XmlIndexParted] ([x]) WITH (XML_COMPRESSION = ON ON PARTITIONS (2 TO 3));`},
+		{"17/attributes", "[dbo].[XmlBoth].[sx]", `CREATE XML INDEX [sx] ON [dbo].[XmlBoth] ([x]) USING XML INDEX [px] FOR PATH WITH (XML_COMPRESSION = ON);`},
+		{"17/attributes", "[dbo].[Parted].[ix_incremental]", `CREATE NONCLUSTERED INDEX [ix_incremental] ON [dbo].[Parted] ([a])
+			WITH (FILLFACTOR = 70, STATISTICS_NORECOMPUTE = ON, STATISTICS_INCREMENTAL = ON) ON [ps] ([id]);`},
+		{"17/attributes", "[dbo].[PK_PartedKey]", `ALTER TABLE [dbo].[PartedKey] ADD CONSTRAINT [PK_PartedKey] PRIMARY KEY CLUSTERED ([id]) WITH (STATISTICS_INCREMENTAL = ON) ON [ps] ([id]);`},
+		{"17/attributes", "[dbo].[Parted].[st_all]", `CREATE STATISTICS [st_all] ON [dbo].[Parted] ([id], [b]) WITH NORECOMPUTE, INCREMENTAL = ON, AUTO_DROP = ON;`},
+		{"17/attributes", "[dbo].[OrderedNonclustered].[ncci]", `CREATE NONCLUSTERED COLUMNSTORE INDEX [ncci] ON [dbo].[OrderedNonclustered] ([a], [b], [c]) ORDER ([a], [c]) WHERE ([a]>(1))
+			WITH (DATA_COMPRESSION = COLUMNSTORE_ARCHIVE);`},
+		{"17/attributes", "[dbo].[Halves]", `CREATE TABLE [dbo].[Halves] ( [id] int NOT NULL, [h] vector(3, float16) NULL, [v] vector(4) NULL );`},
+		{"17/attributes", "[CE_FEEDBACK]", `ALTER DATABASE SCOPED CONFIGURATION SET CE_FEEDBACK = OFF; ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET CE_FEEDBACK = ON;`},
+		{"17/attributes", "[DOP_FEEDBACK]", `ALTER DATABASE SCOPED CONFIGURATION FOR SECONDARY SET DOP_FEEDBACK = OFF;`},
+		{"17/attributes", "[PAUSED_RESUMABLE_INDEX_ABORT_DURATION_MINUTES]", `ALTER DATABASE SCOPED CONFIGURATION SET PAUSED_RESUMABLE_INDEX_ABORT_DURATION_MINUTES = 60;`},
+		{"17/attributes", "[ELEVATE_ONLINE]", `last: ALTER DATABASE SCOPED CONFIGURATION SET ELEVATE_ONLINE = WHEN_SUPPORTED;`},
 		{"17/types", "[dbo].[Vectors]", `CREATE TABLE [dbo].[Vectors] ( [id] int NOT NULL, [v] vector(3) NOT NULL, [vn] vector(3) NULL );`},
 		{"17/schema", "[sales].[Order]", `CREATE TABLE [sales].[Order] ( [id] bigint NOT NULL, [customer] int NOT NULL, [placed] datetime2(0) NOT NULL,
 			[state] tinyint NOT NULL, [note] nvarchar(max) NULL, [parent] bigint NULL ) ON [ps_year] ([placed]);
@@ -790,7 +811,7 @@ func TestAdvance(t *testing.T) {
 }
 
 func TestTargetVersion(t *testing.T) {
-	m, opt, types := corpusModel(t, "17/schema"), corpusModel(t, "17/options"), corpusModel(t, "17/types")
+	m, opt, types, attributes := corpusModel(t, "17/schema"), corpusModel(t, "17/options"), corpusModel(t, "17/types"), corpusModel(t, "17/attributes")
 	for _, c := range []struct {
 		m       *model.Model
 		element string
@@ -800,7 +821,9 @@ func TestTargetVersion(t *testing.T) {
 		{m, "[dbo].[Resumable].[ix_seq]", 15, true}, {opt, "[dbo].[PK_Seq]", 15, true},
 		{types, "[dbo].[Jsons]", 17, true}, {types, "[dbo].[Vectors]", 17, true}, {types, "[dbo].[Utf8]", 15, true},
 		{m, "[dbo].[Retained]", 14, true}, {m, "[dbo].[Likes]", 14, true}, {m, "[dbo].[EC_Knows]", 15, true}, {m, "[dbo].[Temporal]", 13, true},
-		{opt, "[fg2]", 13, false}, {opt, "[dbo].[UQ_e]", 13, false}, {opt, "[ps]", 13, true},
+		{attributes, "[dbo].[XmlHeap]", 16, true}, {attributes, "[dbo].[OrderedClustered].[cci]", 16, true}, {attributes, "[dbo].[OrderedNonclustered].[ncci]", 17, true},
+		{attributes, "[dbo].[Parted].[st_drop]", 16, true}, {attributes, "[dbo].[Parted].[st_both]", 13, true}, {attributes, "[IDENTITY_CACHE]", 14, true},
+		{attributes, "[PREVIEW_FEATURES]", 17, true}, {opt, "[fg2]", 13, false}, {opt, "[dbo].[UQ_e]", 13, false}, {opt, "[ps]", 13, true},
 	} {
 		e := c.m.Index().Named(c.element)[0]
 		for _, p := range []model.Platform{{}, {Major: 13}, {Major: 14}, {Major: 15}, {Major: 16}, {Major: 17}, {Azure: true}} {
@@ -812,6 +835,55 @@ func TestTargetVersion(t *testing.T) {
 			if err == nil != want || err != nil && !errors.Is(err, ErrUnsupported) {
 				t.Errorf("%s on %+v: %v", c.element, p, err)
 			}
+		}
+	}
+}
+
+// The name and the value of a scoped configuration go into the text as they are.
+func TestScopedConfiguration(t *testing.T) {
+	m := corpusModel(t, "17/attributes")
+	e := optionsOf(t, m)
+	got := created(t, m, model.Platform{Major: 17}, e)
+	for _, want := range []string{"AUTO_CREATE_STATISTICS ON (INCREMENTAL = ON),", "SET OPTIMIZED_LOCKING = ON WITH ROLLBACK IMMEDIATE;"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in\n%s", want, got)
+		}
+	}
+	if _, err := New(m, model.Platform{Major: 16}).Create(e); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("optimized locking on 2022: %v", err)
+	}
+	for _, c := range []struct{ name, typ, value string }{
+		{"[X; DROP TABLE t]", "2", "ON"}, {"[MAXDOP2]", "2", "ON; DROP TABLE t"}, {"[MAXDOP2]", "0", "ON"}, {"[MAXDOP2]", "1", "5"}, {"[MAXDOP2]", "2", "'text'"}, {"[MAXDOP2]", "2", ""},
+	} {
+		e := &model.Element{Type: "SqlGenericDatabaseScopedConfigurationOptions", Name: c.name,
+			Properties: []model.Property{{Name: "GenericValueType", Value: c.typ}, {Name: "GenericValue", Value: c.value}}}
+		if out, err := New(m, model.Platform{}).Create(e); err == nil {
+			t.Errorf("%+v: %s", c, text(out))
+		}
+	}
+}
+
+// A filegroup is read-only, and an index made online, only when all is there; the preview
+// features come before what needs them.
+func TestOrderOfAttributes(t *testing.T) {
+	m := corpusModel(t, "17/attributes")
+	all, err := New(m, model.Platform{Major: 17}).CreateAll(slices.DeleteFunc(slices.Clone(m.Elements), func(e *model.Element) bool { return !slices.Contains(written, e.Type) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(part string) int {
+		i := slices.IndexFunc(all, func(s Statement) bool { return strings.Contains(s.SQL, part) })
+		if i < 0 {
+			t.Fatalf("no %s", part)
+		}
+		return i
+	}
+	if preview := at("PREVIEW_FEATURES"); preview > at("CREATE TABLE [dbo].[Halves]") || preview > at("TakesHalf") {
+		t.Error("PREVIEW_FEATURES is late")
+	}
+	for _, part := range []string{"READ_ONLY", "ELEVATE_ONLINE", "ELEVATE_RESUMABLE"} {
+		if s := all[at(part)]; !s.Last || !s.AfterRows {
+			t.Errorf("%s is not last", part)
 		}
 	}
 }
@@ -882,5 +954,14 @@ func TestFileName(t *testing.T) {
 		if got := fileName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Extract leaves out the dimensions of a vector in a table type.
+func TestVectorWithoutDimensions(t *testing.T) {
+	b := &builder{Generator: &Generator{}}
+	vector := model.DataType{Type: model.Reference{Name: "[vector]", External: "BuiltIns"}}
+	if got := b.dataType(vector); len(b.problems) != 1 || !errors.Is(b.problems[0], ErrUnsupported) {
+		t.Errorf("%s, %v", got, b.problems)
 	}
 }

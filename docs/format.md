@@ -222,15 +222,20 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   its compression then; that an index inside a table type is clustered, its filter, `IGNORE_DUP_KEY`, and that a column is
   only included (it becomes the first of the key); `ANSI_PADDING OFF` of a column; the collation of a partition
   function's parameter; `SUPPRESS_MESSAGES`, `PERSIST_SAMPLE_PERCENT`, `AUTOGROW_ALL_FILES`, `MIXED_PAGE_ALLOCATION`,
-  `AUTOMATIC_TUNING`, `ALLOW_ENCRYPTED_VALUE_MODIFICATIONS`; the order of the columns of an ordered columnstore index;
+  `AUTOMATIC_TUNING`, incremental statistics of a unique constraint (not of a primary key), `ALLOW_ENCRYPTED_VALUE_MODIFICATIONS`; the order of the columns of an ordered columnstore index;
   `SIZE_BASED_CLEANUP_MODE`, `WAIT_STATS_CAPTURE_MODE` and the capture policy of the Query Store; plan guides, database
   scoped credentials, that change data capture is on, the database's master key; and that a column of an alias type kept its collation when that of the database was changed. [O]
-- **Extract writes these, and we refuse them for now**: `TextInRowSize`, `IsLargeValueTypesOutOfRow`, `IsTableLockOnBulkLoad`,
-  `XmlCompressionOptions` of a table or an index, `DoIncrementalStatistics` of an index, `Incremental` and `AutoDrop` of a
-  statistic, `OrderedColumns`, `BaseType` of a vector (1 is `float16`), `IsAutoCreateStatisticsIncrementalOn`, `IsOptimizedLockingOn`, `IsReadOnly` of a
-  filegroup, `IsReplicated` of a table or a procedure, `NonTransactedFileStreamAccess`,
-  `FileStreamDirectoryName`, `IsFileStream`; and any scoped configuration but the usual four, as a
-  `SqlGenericDatabaseScopedConfigurationOptions` (`GenericValueType`, `GenericValue`) that the options refer to. [O]
+- **A scoped configuration but the usual four** is an element `SqlGenericDatabaseScopedConfigurationOptions`, when its value is not the
+  default or the secondaries have one of their own, and the options refer to it. `GenericValueType` is 2, a word (`ON`, `WHEN_SUPPORTED`, also the
+  `1` of `FULLTEXT_INDEX_VERSION`), or absent for an `int`. Without `GenericValue` there is only a `GenericSecondaryValue`. [O]
+- `TextInRowSize` is in bytes, 256 for `ON`. `XmlCompressionOptions` has a partition each, as `DataCompressionOptions`, also of an XML
+  index, which takes its partitions from its table without a word of them. [O]
+- **`OrderedColumns` is in the order of the table**, not of `ORDER (b, a)`: Microsoft's Publish makes another index of it. We write the order
+  that counts; its `Script` sees no difference. [O]
+- A vector in a table type has neither `Dimension` nor `BaseType`, and we refuse to create `vector(0)`. In a function's returned table
+  the column has no type at all. `BaseType` 1 is `float16`. [O]
+- Extract writes these, and we refuse them: `NonTransactedFileStreamAccess`, `FileStreamDirectoryName`, `IsFileStream`. `IsReplicated` of a table or a
+  procedure is left out with a warning: the package has no publication. [O]
 - With `QUERY_CAPTURE_MODE = CUSTOM` Extract writes `QueryStoreCaptureMode="4"`, which its own Publish refuses. [O]
 - **A boundary value of a date type is written `'02/03/2024 04:05:06'`, month
   first**, so a session in German or `DATEFORMAT dmy` creates another partition

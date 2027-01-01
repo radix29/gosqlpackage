@@ -15,7 +15,6 @@
 17 SqlView [dbo].[Append_Ledger]: not supported: a view of the ledger
 17 SqlView [dbo].[Updated_Ledger]: not supported: a view of the ledger
 13 SqlTable [dbo].[Hidden]: not supported: the column [s] is encrypted
-17 SqlProcedure [dbo].[TakesHalf]: not supported: the parameter @h is a vector of float16
 17 SqlFilegroup [streams]: not supported: a filegroup of FILESTREAM data
 13 SqlPartitionFunction [pf_collated]: not supported: the collation Greek_BIN of its parameter
 13 SqlMessageType [//g/req]: not supported
@@ -42,29 +41,19 @@
 17 SqlExternalModel [em]: not supported
 13 SqlDatabaseAuditSpecification [audited]: not supported
 13 SqlPlanGuide [guide]: not supported
-13 SqlTable [dbo].[Options]: not supported: the option large value types out of row
-13 SqlTable [dbo].[Options]: not supported: the option table lock on bulk load
-13 SqlTable [dbo].[Options]: not supported: the option text in row
 13 lost SqlTable [dbo].[Recollated].[a]: not supported: another collation than that of its type
 17 SqlTable [dbo].[Streamed].[f]: not supported: FILESTREAM
 13 lost SqlTable [dbo].[Unpadded].[c]: not supported: ANSI_PADDING OFF
 13 lost SqlTable [dbo].[Unpadded].[v]: not supported: ANSI_PADDING OFF
-17 SqlTable [dbo].[Vectors].[half]: not supported: a vector of float16
-17 SqlTableType [dbo].[Halves].[h]: not supported: a vector of float16
 17 SqlTable [dbo].[Keys].[b]: not supported: a sensitivity classification
 13 lost SqlUniqueConstraint [dbo].[UQ_Keys]: not supported: it is disabled
 13 lost SqlPrimaryKeyConstraint [dbo].[PK_Keys]: not supported: the extended property [on key] of its index
 14 lost SqlIndex [dbo].[Quiet].[ix_quiet]: not supported: SUPPRESS_MESSAGES
-17 SqlColumnStoreIndex [dbo].[Ordered].[cci]: not supported: the order of its rows
-17 SqlTable [dbo].[Compressed]: not supported: XML_COMPRESSION
-17 SqlIndex [dbo].[Compressed].[ix_compressed]: not supported: XML_COMPRESSION
 13 lost SqlTableType [dbo].[Filtered].[ix]: not supported: the filter of the index
 17 lost SqlTableType [dbo].[Including].[ix]: not supported: the included columns of the index
 13 lost SqlTableType [dbo].[InOrder].[cx]: not supported: the index is clustered
-13 SqlIndex [dbo].[Parted].[ix_incremental]: not supported: incremental statistics
-13 SqlStatistic [dbo].[Parted].[st_incremental]: not supported: incremental statistics
-17 lost SqlStatistic [dbo].[Ordered].[st_sampled]: not supported: PERSIST_SAMPLE_PERCENT
-17 SqlStatistic [dbo].[Ordered].[st_auto_drop]: not supported: AUTO_DROP
+13 lost SqlUniqueConstraint [dbo].[UQ_Parted]: not supported: incremental statistics
+17 lost SqlStatistic [dbo].[Sampled].[st_sampled]: not supported: PERSIST_SAMPLE_PERCENT
 13 lost SqlTable [dbo].[Owned]: not supported: its owner [keeper]
 13 lost SqlUserDefinedDataType [dbo].[OwnedType]: not supported: its owner [keeper]
 13 lost SqlXmlSchemaCollection [dbo].[OwnedXml]: not supported: its owner [keeper]
@@ -73,16 +62,12 @@
 13 lost SqlPermissionStatement [keeper]: not supported: GRANT SELECT on [sys].[objects]
 13 lost SqlPermissionStatement [public]: not supported: DENY SELECT on [sys].[tables]
 13 lost SqlFilegroup [grown]: not supported: AUTOGROW_ALL_FILES
-13 SqlDatabaseOptions: not supported: AUTO_CREATE_STATISTICS with INCREMENTAL
 13 lost SqlDatabaseOptions: not supported: MIXED_PAGE_ALLOCATION
 17 SqlDatabaseOptions: not supported: FILESTREAM
 13 lost SqlDatabaseOptions: not supported: SIZE_BASED_CLEANUP_MODE of the Query Store
 14 lost SqlDatabaseOptions: not supported: WAIT_STATS_CAPTURE_MODE of the Query Store
 17 SqlDatabaseOptions: not supported: QUERY_CAPTURE_MODE = CUSTOM of the Query Store
 14 lost SqlDatabaseOptions: not supported: AUTOMATIC_TUNING of FORCE_LAST_GOOD_PLAN
-14 SqlDatabaseOptions: not supported: the scoped configuration IDENTITY_CACHE
-17 SqlDatabaseOptions: not supported: the scoped configuration OPTIMIZE_FOR_AD_HOC_WORKLOADS
-17 SqlDatabaseOptions: not supported: the scoped configuration PREVIEW_FEATURES
 13 SqlProcedure [dbo].[Secret]: the module is encrypted
 13 SqlView [dbo].[SecretView]: the module is encrypted
 13 SqlSelectiveXmlIndex [dbo].[Keys].[sxi]: not supported: an index of the type XML

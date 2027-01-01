@@ -13,7 +13,9 @@ type indexOptions struct {
 	padded, ignoreDuplicates bool
 	rowLocks, pageLocks      bool
 	recompute, sequential    bool
+	incremental              bool
 	compression              []model.DataCompression
+	xmlCompression           []model.XMLCompression
 	partitioned              bool
 }
 
@@ -31,6 +33,9 @@ func (b *builder) indexOptions(o indexOptions) []string {
 	if !o.recompute {
 		out = append(out, "STATISTICS_NORECOMPUTE = ON")
 	}
+	if o.incremental {
+		out = append(out, "STATISTICS_INCREMENTAL = ON")
+	}
 	if !o.rowLocks {
 		out = append(out, "ALLOW_ROW_LOCKS = OFF")
 	}
@@ -41,7 +46,7 @@ func (b *builder) indexOptions(o indexOptions) []string {
 		b.since(15, "2019", "OPTIMIZE_FOR_SEQUENTIAL_KEY")
 		out = append(out, "OPTIMIZE_FOR_SEQUENTIAL_KEY = ON")
 	}
-	return append(out, b.compression(o.compression, o.partitioned)...)
+	return append(out, b.compression(o.compression, o.xmlCompression, o.partitioned)...)
 }
 
 func (b *builder) where(s model.Script) string {
@@ -75,6 +80,7 @@ func (b *builder) tableIndex(x model.TableIndex) {
 		include, b.where(x.FilterPredicate), with(b.indexOptions(indexOptions{
 			fillFactor: x.FillFactor, padded: x.IsPadded, ignoreDuplicates: x.DoIgnoreDuplicateKey, rowLocks: x.DoAllowRowLocks, pageLocks: x.DoAllowPageLocks,
 			recompute: x.DoRecomputeStatistics, sequential: x.DoOptimizeForSequentialKey, compression: b.historyCompression(x), partitioned: x.PartitionScheme != nil,
+			incremental: x.DoIncrementalStatistics, xmlCompression: x.XmlCompressionOptions,
 		})), b.on(placement{x.Filegroup, x.PartitionScheme, x.PartitionColumn})), x.FilterPredicate)
 	b.replaceGraphIndex(x, table)
 	b.disable(table, x.Name, x.IsDisabled)
@@ -99,12 +105,21 @@ func (b *builder) columnStoreIndex(x model.ColumnStoreIndex) {
 		}
 		columns = " (" + b.keyColumns(x.ColumnSpecifications) + ")"
 	}
+	order := ""
+	if len(x.OrderedColumns) > 0 {
+		if x.IsClustered {
+			b.since(16, "2022", "an ordered columnstore index")
+		} else {
+			b.since(17, "2025", "an ordered nonclustered columnstore index")
+		}
+		order = " ORDER (" + b.columns(x.OrderedColumns) + ")"
+	}
 	var options []string
 	if x.CompressionDelay != 0 {
 		options = append(options, fmt.Sprintf("COMPRESSION_DELAY = %d", x.CompressionDelay))
 	}
-	options = append(options, b.compression(x.DataCompressionOptions, x.PartitionScheme != nil)...)
-	b.add(fmt.Sprintf("CREATE %s COLUMNSTORE INDEX %s ON %s%s%s%s%s;", clustered(x.IsClustered), b.quotedLast(x.Name), table, columns,
+	options = append(options, b.compression(x.DataCompressionOptions, nil, x.PartitionScheme != nil)...)
+	b.add(fmt.Sprintf("CREATE %s COLUMNSTORE INDEX %s ON %s%s%s%s%s%s;", clustered(x.IsClustered), b.quotedLast(x.Name), table, columns, order,
 		b.where(x.FilterPredicate), with(options), b.on(placement{x.Filegroup, x.PartitionScheme, x.PartitionColumn})), x.FilterPredicate)
 	b.disable(table, x.Name, x.IsDisabled)
 }
@@ -115,15 +130,18 @@ func (b *builder) xmlIndex(x model.XMLIndex) {
 		return
 	}
 	on := b.quotedLast(x.Name) + " ON " + table + " (" + b.quotedLast(x.Column.Name) + ")"
+	// It has the partitions of its table, and does not say so.
+	e := b.find(x.IndexedObject, "SqlTable")
+	options := with(b.compression(nil, x.XmlCompressionOptions, e != nil && len(e.Relationship("PartitionScheme")) > 0))
 	switch {
 	case x.IsPrimary:
-		b.add("CREATE PRIMARY XML INDEX " + on + ";")
+		b.add("CREATE PRIMARY XML INDEX " + on + options + ";")
 	case x.UsingPrimaryXmlIndex == nil:
 		b.invalid("a secondary XML index without its primary one")
 	default:
 		b.add("CREATE XML INDEX " + on + " USING XML INDEX " + b.quotedLast(x.UsingPrimaryXmlIndex.Name) + " FOR " +
 			keyword(b, "secondary XML index", x.PrimaryXmlIndexUsage, map[model.SecondaryXMLIndex]string{
-				model.XMLForPath: "PATH", model.XMLForProperty: "PROPERTY", model.XMLForValue: "VALUE"}) + ";")
+				model.XMLForPath: "PATH", model.XMLForProperty: "PROPERTY", model.XMLForValue: "VALUE"}) + options + ";")
 	}
 }
 
@@ -178,8 +196,19 @@ func (b *builder) statistic(s model.Statistic) {
 		return
 	}
 	sql := "CREATE STATISTICS " + b.quotedLast(s.Name) + " ON " + table + " (" + b.columns(s.Columns) + ")" + b.where(s.FilterPredicate)
+	var options []string
 	if s.NoRecompute {
-		sql += " WITH NORECOMPUTE"
+		options = append(options, "NORECOMPUTE")
+	}
+	if s.Incremental {
+		options = append(options, "INCREMENTAL = ON")
+	}
+	if s.AutoDrop {
+		b.since(16, "2022", "AUTO_DROP of a statistic")
+		options = append(options, "AUTO_DROP = ON")
+	}
+	if len(options) > 0 {
+		sql += " WITH " + strings.Join(options, ", ")
 	}
 	b.add(sql+";", s.FilterPredicate)
 }

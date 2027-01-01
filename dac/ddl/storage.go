@@ -29,6 +29,10 @@ func (b *builder) filegroup(f model.Filegroup) {
 		tsql.QuoteLiteral("_fg_"+inLiteral(name)+"', FILENAME = N'") + " + REPLACE(@folder + @db, N'''', N'''''') + " +
 		tsql.QuoteLiteral("_fg_"+inLiteral(fileName(name))+".ndf') TO FILEGROUP "+tsql.QuoteName(name)+";") + ";\n" +
 		"EXEC (@sql);")
+	if f.IsReadOnly {
+		s := b.add("ALTER DATABASE CURRENT MODIFY FILEGROUP " + tsql.QuoteName(name) + " READ_ONLY;")
+		s.AfterRows, s.Last = true, true
+	}
 }
 
 // fileName makes a name fit for a file on every system. Two names stay two.
@@ -118,30 +122,49 @@ var compressionWords = map[model.CompressionLevel]string{
 	model.CompressColumnStore: "COLUMNSTORE", model.CompressColumnStoreArchive: "COLUMNSTORE_ARCHIVE",
 }
 
-// compression is the DATA_COMPRESSION options, one for each level in use.
-func (b *builder) compression(options []model.DataCompression, partitioned bool) []string {
+// partitionOption is an option of one partition: DATA_COMPRESSION = PAGE.
+type partitionOption struct {
+	sql       string
+	partition int
+}
+
+// compression is the DATA_COMPRESSION and XML_COMPRESSION options, one for each value in use.
+func (b *builder) compression(data []model.DataCompression, xml []model.XMLCompression, partitioned bool) []string {
+	var d, x []partitionOption
+	for _, o := range data {
+		d = append(d, partitionOption{"DATA_COMPRESSION = " + keyword(b, "compression", o.CompressionLevel, compressionWords), o.PartitionNumber})
+	}
+	for _, o := range xml {
+		x = append(x, partitionOption{"XML_COMPRESSION = " + onOff(o.IsCompressed), o.PartitionNumber})
+	}
+	if len(x) > 0 {
+		b.since(16, "2022", "XML_COMPRESSION")
+	}
+	return append(b.byPartition(d, partitioned), b.byPartition(x, partitioned)...)
+}
+
+func (b *builder) byPartition(options []partitionOption, partitioned bool) []string {
 	if len(options) == 0 {
 		return nil
 	}
 	if !partitioned {
-		if len(options) > 1 || options[0].PartitionNumber != 1 {
+		if len(options) > 1 || options[0].partition != 1 {
 			b.invalid("compression by partition without a partition scheme")
 		}
-		return []string{"DATA_COMPRESSION = " + keyword(b, "compression", options[0].CompressionLevel, compressionWords)}
+		return []string{options[0].sql}
 	}
-	partitions := map[model.CompressionLevel][]int{}
-	var levels []model.CompressionLevel
+	partitions := map[string][]int{}
+	var all []string
 	for _, o := range options {
-		if partitions[o.CompressionLevel] == nil {
-			levels = append(levels, o.CompressionLevel)
+		if partitions[o.sql] == nil {
+			all = append(all, o.sql)
 		}
-		partitions[o.CompressionLevel] = append(partitions[o.CompressionLevel], o.PartitionNumber)
+		partitions[o.sql] = append(partitions[o.sql], o.partition)
 	}
-	var out []string
-	for _, l := range levels {
-		out = append(out, fmt.Sprintf("DATA_COMPRESSION = %s ON PARTITIONS (%s)", keyword(b, "compression", l, compressionWords), ranges(partitions[l])))
+	for i, sql := range all {
+		all[i] = sql + " ON PARTITIONS (" + ranges(partitions[sql]) + ")"
 	}
-	return out
+	return all
 }
 
 // ranges writes 1, 2, 3, 7 as "1 TO 3, 7".

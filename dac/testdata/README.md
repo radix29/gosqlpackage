@@ -5,6 +5,7 @@
 | `corpus/*.sql` | sources of the test databases; `-- @since N` limits a batch to major version N and later |
 | `packages/<13, 14, 17>/` | what Microsoft's sqlpackage made of them on that version |
 | `corpus/options.sql` | the options and attributes the others leave at their defaults |
+| `corpus/attributes.sql` | storage options of tables, indexes and statistics, scoped configurations, a read-only filegroup |
 | `corpus/heads.sql` | heads of modules in every way the server takes them |
 | `projects/` | SQL projects, and `build.sh` that builds them on a host with the .NET SDK |
 | `projects/rust-sqlpackage/` | projects of another author, MIT; its README has the source and what was changed |

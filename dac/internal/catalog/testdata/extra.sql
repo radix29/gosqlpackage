@@ -146,3 +146,12 @@ CREATE TABLE dbo.Closed (CONNECTION (dbo.Stated TO dbo.Stated)) AS EDGE;
 DECLARE @s nvarchar(max) = (SELECT N'ALTER TABLE dbo.Closed NOCHECK CONSTRAINT ' + QUOTENAME(name) FROM sys.edge_constraints WHERE parent_object_id = OBJECT_ID('dbo.Closed'));
 EXEC (@s);
 GO
+-- @since 17
+ALTER DATABASE SCOPED CONFIGURATION SET PREVIEW_FEATURES = ON;
+GO
+-- @since 17
+CREATE TYPE dbo.VectorType AS TABLE (v vector(5) NOT NULL, h vector(3, float16) NULL);
+GO
+-- @since 17
+CREATE FUNCTION dbo.VectorTable () RETURNS @r TABLE (v vector(5), h vector(3, float16)) AS BEGIN RETURN END
+GO

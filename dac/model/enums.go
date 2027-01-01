@@ -23,6 +23,22 @@ const (
 	CompressColumnStoreArchive
 )
 
+// VectorBase is what the numbers of a vector are.
+type VectorBase int
+
+const (
+	VectorFloat32 VectorBase = iota
+	VectorFloat16
+)
+
+// ScopedValue tells how the value of a scoped configuration is written in T-SQL.
+type ScopedValue int
+
+const (
+	ScopedNumber ScopedValue = 0
+	ScopedWord   ScopedValue = 2 // ON, OFF and the like; the number of FULLTEXT_INDEX_VERSION too
+)
+
 // LockEscalation is a table's LOCK_ESCALATION.
 type LockEscalation int
 

@@ -6,8 +6,8 @@ questions). W01 (`dac/testdata/README.md`), W02 (`dac/dacpac`), W03
 and with them phase 1; W06, W07, W43, W08 and W09 (`dac/ddl`), W42 (`internal/cli`),
 W10 and W11 (`dac/load.go`, `dac/stage.go`) and W12 (`dac/import.go`) the same day, and with them
 phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/module`), W14 and
-W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too) 2027-01-01.
-Next: W44, then W18. Facts it rests on: `docs/format.md`.
+W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too) and W44 2027-01-01.
+Next: W18. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -435,9 +435,11 @@ equal those of the source, on all three versions, for the corpus's `empty`, `nam
   some 100 of them, and Microsoft's Publish creates the rest; `TestLiveColumns` is the test of the columns. For
   W18: give the list as Import does, and `UNSUPPORTED` (11). What Extract was seen to lose is `Refused.Lost` and stops nothing (S11):
   W18 gives a warning for each, also when nothing is refused.
-- **W44 (M)** The attributes that Extract writes and we refuse (`docs/format.md` § Details that will bite), through the corpus,
+- **W44 (M)** Done. The attributes that Extract writes and we refuse (`docs/format.md` § Details that will bite), through the corpus,
   the views, reading and DDL: scoped configurations, the table options, incremental statistics and `AUTO_DROP`, `XML_COMPRESSION`, ordered
-  columnstore indexes, `OPTIMIZED_LOCKING`, read-only filegroups. Not FILESTREAM (later); `IsReplicated` needs a decision.
+  columnstore indexes, `OPTIMIZED_LOCKING`, read-only filegroups. Not FILESTREAM (later).
+  Also `float16` vectors, which need the scoped configuration `PREVIEW_FEATURES`; replication is a warning. Corpus: `attributes.sql`. Read-only filegroups and
+  `ELEVATE_ONLINE` come last, after the rows.
 - **W18 (M)** `Extract` and its properties, `VerifyExtraction` and `OverwriteFiles`
   included, table data excepted. With `/SourceFile:` it unpacks a DACPAC into the
   folder `/TargetFile:` names: `DacMetadata.xml`, `Origin.xml`, `model.xml`,
@@ -598,7 +600,7 @@ Decided by the author on 2026-12-31.
 - **S11. What Extract loses** (2027-01-01). An attribute that Microsoft's Extract loses without a word is left out with a
   warning, so that a sqlpackage command line goes on working; the extended property on the index of a named key is one. An object that we
   cannot have, or an attribute that Extract writes, is refused still. (W17, W18)
-- **S12. What Extract writes and we do not** comes before `Extract` is there. (W44)
+- **S12. What Extract writes and we do not** comes before `Extract` is there; but that a table is replicated is a warning. (W44)
 
 ## Open questions
 

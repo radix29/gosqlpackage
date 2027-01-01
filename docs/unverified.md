@@ -15,3 +15,6 @@ Checks that could not be run.
 - The program has not been run on Windows or macOS.
 - Signing in with Windows authentication, Kerberos or Microsoft Entra: only the refusals
   were seen, there being no domain or tenant to test with.
+- What Extract writes of `OPTIMIZED_LOCKING` in Azure, where it is always on: `catalog.Read` leaves it out there.
+- The scoped configuration `LEDGER_DIGEST_STORAGE_ENDPOINT`, which the server takes only with an Azure storage account: refused. The versions in which the
+  others came (`configurations` in `dac/ddl/options.go`) are from Microsoft's documentation, but for what 2017 and 2025 have.

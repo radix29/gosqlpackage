@@ -90,7 +90,7 @@ func (s *liveServer) same(t *testing.T, dac, bac, database string) {
 func TestLiveImport(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "unimportable"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "unimportable", "attributes"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			file := fmt.Sprintf("testdata/packages/%d/%s", s.major, name)

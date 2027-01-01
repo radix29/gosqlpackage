@@ -98,6 +98,8 @@ func (g *Generator) build(e *model.Element) *builder {
 		create(b, b.schema)
 	case "SqlDatabaseOptions":
 		create(b, b.databaseOptions)
+	case "SqlGenericDatabaseScopedConfigurationOptions":
+		create(b, b.genericConfiguration)
 	case "SqlLogin":
 		create(b, b.login)
 	case "SqlUser":

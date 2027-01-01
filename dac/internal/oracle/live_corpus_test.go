@@ -42,7 +42,7 @@ var corpus = []struct {
 }{
 	{"empty", 13, true}, {"types", 13, true}, {"names", 13, true}, {"schema", 13, true},
 	{"server", 13, false}, {"fulltext", 14, true}, {"search", 14, false},
-	{"memory", 13, true}, {"unimportable", 13, true}, {"options", 13, false}, {"heads", 13, false},
+	{"memory", 13, true}, {"unimportable", 13, true}, {"options", 13, false}, {"heads", 13, false}, {"attributes", 13, true},
 }
 
 type liveServer struct {

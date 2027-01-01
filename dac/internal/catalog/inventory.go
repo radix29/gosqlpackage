@@ -47,11 +47,6 @@ var searches = []search{
 	{"views.ledger_view_type", whole, `SELECT 'SqlView', v.schema_id, v.name, NULL, 'a view of the ledger' FROM sys.views v WHERE v.ledger_view_type <> 0`},
 	{"", whole, `SELECT 'SqlTable', t.schema_id, t.name, NULL, 'the column ' + QUOTENAME(MIN(c.name)) + ' is encrypted' FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
 	WHERE c.encryption_type IS NOT NULL GROUP BY t.schema_id, t.name`},
-	// The text of a module has it, but not the scoped configuration that lets the server take it.
-	{"parameters.vector_base_type", whole, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'the parameter ' + MIN(p.name) + ' is a vector of ' + LOWER(MIN(p.vector_base_type_desc)) FROM sys.parameters p JOIN sys.objects o ON o.object_id = p.object_id
-	WHERE p.vector_base_type <> 0 AND o.is_ms_shipped = 0 GROUP BY o.type, o.schema_id, o.name`},
-	{"columns.vector_base_type", whole, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'the column ' + QUOTENAME(MIN(c.name)) + ' is a vector of ' + LOWER(MIN(c.vector_base_type_desc)) FROM sys.columns c JOIN sys.objects o ON o.object_id = c.object_id
-	WHERE c.vector_base_type <> 0 AND o.type IN ('V', 'IF', 'TF') AND o.is_ms_shipped = 0 GROUP BY o.type, o.schema_id, o.name`},
 	{"", whole, `SELECT 'SqlFilegroup', 0, g.name, NULL, 'a filegroup of FILESTREAM data' FROM sys.filegroups g WHERE g.type = 'FD'`},
 	{"", whole, `SELECT 'SqlPartitionFunction', 0, f.name, NULL, 'the collation ' + p.collation_name + ' of its parameter' FROM sys.partition_functions f JOIN sys.partition_parameters p ON p.function_id = f.function_id
 	WHERE p.collation_name <> CONVERT(sysname, DATABASEPROPERTYEX(DB_NAME(), 'Collation'))`},
@@ -89,10 +84,11 @@ var searches = []search{
 
 	// Attributes of tables and columns.
 	{"", held, `SELECT 'SqlTable', t.schema_id, t.name, NULL, a.problem FROM sys.tables t CROSS APPLY (VALUES
-	(t.text_in_row_limit, 'the option text in row'), (CONVERT(int, t.large_value_types_out_of_row), 'the option large value types out of row'), (CONVERT(int, t.lock_on_bulk_load), 'the option table lock on bulk load'),
-	(CONVERT(int, t.is_tracked_by_cdc), 'change data capture'), (CONVERT(int, t.is_remote_data_archive_enabled), 'Stretch Database'),
-	(IIF(t.is_published = 1 OR t.is_schema_published = 1 OR t.is_replicated = 1 OR t.is_merge_published = 1 OR t.is_sync_tran_subscribed = 1 OR t.has_replication_filter = 1, 1, 0), 'replication')) a (is_on, problem) WHERE t.is_ms_shipped = 0 AND a.is_on <> 0`},
-	{"", held, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'replication' FROM sys.objects o LEFT JOIN sys.views v ON v.object_id = o.object_id
+	(CONVERT(int, t.is_tracked_by_cdc), 'change data capture'), (CONVERT(int, t.is_remote_data_archive_enabled), 'Stretch Database')) a (is_on, problem) WHERE t.is_ms_shipped = 0 AND a.is_on <> 0`},
+	// Extract says IsReplicated of it, but the package has no publication: without that the schema is complete.
+	{"", lost, `SELECT 'SqlTable', t.schema_id, t.name, NULL, 'replication' FROM sys.tables t WHERE t.is_ms_shipped = 0
+	AND (t.is_published = 1 OR t.is_schema_published = 1 OR t.is_replicated = 1 OR t.is_merge_published = 1 OR t.is_sync_tran_subscribed = 1 OR t.has_replication_filter = 1)`},
+	{"", lost, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'replication' FROM sys.objects o LEFT JOIN sys.views v ON v.object_id = o.object_id
 	WHERE o.is_ms_shipped = 0 AND o.type <> 'U' AND o.parent_object_id = 0 AND (o.is_published = 1 OR o.is_schema_published = 1 OR v.is_replicated = 1 OR v.has_replication_filter = 1)`},
 	{"tables.data_retention_period", held, `SELECT 'SqlTable', t.schema_id, t.name, NULL, 'a data retention period' FROM sys.tables t WHERE t.data_retention_period <> -1`},
 	{"", held, `SELECT 'SqlTable', t.schema_id, t.name, c.name, 'FILESTREAM' FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE c.is_filestream = 1`},
@@ -101,9 +97,6 @@ var searches = []search{
 	(IIF(o.type = 'U' AND c.is_ansi_padded = 0 AND c.system_type_id IN (165, 167, 173, 175), 1, 0), 'ANSI_PADDING OFF'),
 	(IIF(y.is_user_defined = 1 AND c.collation_name <> y.collation_name, 1, 0), 'another collation than that of its type')) a (is_on, problem)
 	WHERE o.type IN ('U', 'TT') AND (o.is_ms_shipped = 0 OR tt.name IS NOT NULL) AND a.is_on = 1`},
-	{"columns.vector_base_type", held, `SELECT 'SqlTable', t.schema_id, t.name, c.name, 'a vector of ' + LOWER(c.vector_base_type_desc) FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE c.vector_base_type <> 0`},
-	{"columns.vector_base_type", held, `SELECT 'SqlTableType', t.schema_id, t.name, c.name, 'a vector of ' + LOWER(c.vector_base_type_desc) FROM sys.columns c JOIN sys.table_types t ON t.type_table_object_id = c.object_id
-	WHERE c.vector_base_type <> 0`},
 	{"sensitivity_classifications", held, `SELECT 'SqlTable', o.schema_id, o.name, c.name, 'a sensitivity classification' FROM sys.sensitivity_classifications s JOIN sys.objects o ON o.object_id = s.major_id
 	JOIN sys.columns c ON c.object_id = s.major_id AND c.column_id = s.minor_id WHERE s.class = 1`},
 
@@ -114,20 +107,16 @@ var searches = []search{
 	FROM sys.extended_properties p JOIN sys.indexes i ON i.object_id = p.major_id AND i.index_id = p.minor_id JOIN sys.key_constraints k ON k.parent_object_id = i.object_id AND k.unique_index_id = i.index_id
 	JOIN sys.objects o ON o.object_id = i.object_id WHERE p.class = 7 AND k.is_system_named = 0`},
 	{"indexes.suppress_dup_key_messages", lost, `SELECT 'SqlIndex', o.schema_id, o.name, i.name, 'SUPPRESS_MESSAGES' FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id WHERE i.suppress_dup_key_messages = 1 AND o.is_ms_shipped = 0`},
-	{"index_columns.column_store_order_ordinal", held, `SELECT DISTINCT 'SqlColumnStoreIndex', o.schema_id, o.name, i.name, 'the order of its rows' FROM sys.index_columns c JOIN sys.indexes i ON i.object_id = c.object_id AND i.index_id = c.index_id
-	JOIN sys.objects o ON o.object_id = c.object_id WHERE c.column_store_order_ordinal > 0`},
-	{"partitions.xml_compression", held, `SELECT DISTINCT IIF(p.index_id = 0, 'SqlTable', 'SqlIndex'), o.schema_id, o.name, i.name, 'XML_COMPRESSION' FROM sys.partitions p JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id
-	JOIN sys.objects o ON o.object_id = p.object_id WHERE p.xml_compression = 1 AND o.is_ms_shipped = 0`},
 	{"computed_columns.is_index_column_expression", held, `SELECT 'SqlTable', o.schema_id, o.name, c.name, 'an index on an expression' FROM sys.computed_columns c JOIN sys.objects o ON o.object_id = c.object_id WHERE c.is_index_column_expression = 1`},
 	{"", lost, `SELECT DISTINCT 'SqlTableType', t.schema_id, t.name, i.name, a.problem FROM sys.indexes i JOIN sys.table_types t ON t.type_table_object_id = i.object_id
 	LEFT JOIN sys.index_columns c ON c.object_id = i.object_id AND c.index_id = i.index_id AND c.is_included_column = 1 CROSS APPLY (VALUES
 	(IIF(i.type = 1, 1, 0), 'the index is clustered'), (CONVERT(int, i.has_filter), 'the filter of the index'), (IIF(c.column_id IS NULL, 0, 1), 'the included columns of the index'),
 	(CONVERT(int, i.ignore_dup_key), 'IGNORE_DUP_KEY of the index')) a (is_on, problem)
 	WHERE i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.index_id > 0 AND t.is_memory_optimized = 0 AND a.is_on = 1`},
-	{"", held, `SELECT IIF(s.user_created = 1, 'SqlStatistic', 'SqlIndex'), o.schema_id, o.name, s.name, 'incremental statistics' FROM sys.stats s JOIN sys.objects o ON o.object_id = s.object_id WHERE s.is_incremental = 1 AND s.auto_created = 0 AND o.is_ms_shipped = 0`},
+	{"", lost, `SELECT 'SqlUniqueConstraint', o.schema_id, i.name, NULL, 'incremental statistics' FROM sys.stats s JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.stats_id JOIN sys.objects o ON o.object_id = i.object_id
+	WHERE s.is_incremental = 1 AND i.is_unique_constraint = 1 AND o.is_ms_shipped = 0`},
 	{"stats.has_persisted_sample", lost, `SELECT IIF(s.user_created = 1, 'SqlStatistic', 'SqlIndex'), o.schema_id, o.name, s.name, 'PERSIST_SAMPLE_PERCENT' FROM sys.stats s JOIN sys.objects o ON o.object_id = s.object_id
 	WHERE s.has_persisted_sample = 1 AND s.auto_created = 0 AND o.is_ms_shipped = 0`},
-	{"stats.auto_drop", held, `SELECT 'SqlStatistic', o.schema_id, o.name, s.name, 'AUTO_DROP' FROM sys.stats s JOIN sys.objects o ON o.object_id = s.object_id WHERE s.auto_drop = 1 AND s.user_created = 1 AND o.is_ms_shipped = 0`},
 
 	// Owners and permissions.
 	{"", lost, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, 'its owner ' + QUOTENAME(u.name) FROM sys.objects o JOIN sys.database_principals u ON u.principal_id = o.principal_id WHERE o.is_ms_shipped = 0 AND o.type <> 'TT'`},
@@ -144,20 +133,17 @@ var searches = []search{
 	WHERE p.class = 1 AND p.major_id < 0 AND NOT (p.grantee_principal_id = 0 AND p.state = 'G' AND p.permission_name = 'SELECT')`},
 
 	// Of the database.
-	{"", held, `SELECT 'SqlFilegroup', 0, g.name, NULL, 'it is read-only' FROM sys.filegroups g WHERE g.is_read_only = 1`},
 	{"", lost, `SELECT 'SqlFilegroup', 0, g.name, NULL, 'AUTOGROW_ALL_FILES' FROM sys.filegroups g WHERE g.is_autogrow_all_files = 1`},
 	{"", lost, `SELECT 'SqlDatabaseOptions', 0, '', NULL, a.problem FROM sys.databases d CROSS APPLY (VALUES
 	(IIF(d.is_mixed_page_allocation_on = 1, 1, 0), 'MIXED_PAGE_ALLOCATION'), (IIF(d.is_cdc_enabled = 1, 1, 0), 'change data capture')) a (is_on, problem)
 	WHERE d.database_id = DB_ID() AND a.is_on = 1`},
 	{"", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, a.problem FROM sys.databases d CROSS APPLY (VALUES
-	(IIF(d.is_auto_create_stats_incremental_on = 1, 1, 0), 'AUTO_CREATE_STATISTICS with INCREMENTAL'),
 	(IIF(d.is_remote_data_archive_enabled = 1, 1, 0), 'REMOTE_DATA_ARCHIVE'), (IIF(d.is_encrypted = 1, 1, 0), 'ENCRYPTION'),
 	(IIF(d.is_nested_triggers_on = 0, 1, 0), 'NESTED_TRIGGERS'), (IIF(d.is_transform_noise_words_on = 1, 1, 0), 'TRANSFORM_NOISE_WORDS'), (IIF(d.two_digit_year_cutoff <> 2049, 1, 0), 'TWO_DIGIT_YEAR_CUTOFF')) a (is_on, problem)
 	WHERE d.database_id = DB_ID() AND a.is_on = 1`},
 	{"databases.is_ledger_on", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'LEDGER' FROM sys.databases d WHERE d.database_id = DB_ID() AND d.is_ledger_on = 1`},
 	{"databases.is_change_feed_enabled", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'the change feed' FROM sys.databases d WHERE d.database_id = DB_ID() AND d.is_change_feed_enabled = 1`},
 	{"databases.is_event_stream_enabled", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'event streaming' FROM sys.databases d WHERE d.database_id = DB_ID() AND d.is_event_stream_enabled = 1`},
-	{"databases.is_optimized_locking_on", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'OPTIMIZED_LOCKING' FROM sys.databases d WHERE d.database_id = DB_ID() AND d.is_optimized_locking_on = 1 AND CONVERT(int, SERVERPROPERTY('EngineEdition')) NOT IN (5, 8)`},
 	{"databases.catalog_collation_type", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'CATALOG_COLLATION' FROM sys.databases d WHERE d.database_id = DB_ID() AND d.catalog_collation_type = 2 AND CONVERT(int, SERVERPROPERTY('EngineEdition')) <> 5`},
 	{"", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'FILESTREAM' FROM sys.database_filestream_options f WHERE f.database_id = DB_ID() AND (f.non_transacted_access <> 0 OR f.directory_name IS NOT NULL)`},
 	{"", lost, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'SIZE_BASED_CLEANUP_MODE of the Query Store' FROM sys.database_query_store_options q WHERE q.size_based_cleanup_mode <> 1`},
@@ -166,7 +152,7 @@ var searches = []search{
 	{"database_automatic_tuning_options", lost, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'AUTOMATIC_TUNING of ' + t.name FROM sys.database_automatic_tuning_options t
 	WHERE t.desired_state_desc = 'ON' OR t.desired_state_desc = 'OFF' AND CONVERT(int, SERVERPROPERTY('EngineEdition')) = 5`},
 	{"database_scoped_configurations.is_value_default", held, `SELECT 'SqlDatabaseOptions', 0, '', NULL, 'the scoped configuration ' + c.name FROM sys.database_scoped_configurations c
-	WHERE c.name NOT IN (N'MAXDOP', N'LEGACY_CARDINALITY_ESTIMATION', N'PARAMETER_SNIFFING', N'QUERY_OPTIMIZER_HOTFIXES') AND (c.is_value_default = 0 OR c.value_for_secondary IS NOT NULL)`},
+	WHERE c.name = N'LEDGER_DIGEST_STORAGE_ENDPOINT' AND (c.is_value_default = 0 OR c.value_for_secondary IS NOT NULL)`},
 }
 
 // inventory looks for all that the other queries pass over, and refuses it. The live test of the

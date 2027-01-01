@@ -86,16 +86,16 @@ func catalog(t *testing.T, replace map[string]gosmotest.Responder) *gosmotest.Fa
 	f.On("FROM sys.database_principals p", gosmotest.Rows(principalRow(0, "public", "R", 1, 0), principalRow(1, "dbo", "S", 0, 1), principalRow(5, "u", "S", 0, 0)))
 	f.On("FROM sys.databases d", gosmotest.Rows(databaseRow()))
 	rows("FROM sys.database_query_store_options", int64(0), int64(1), int64(100), int64(900), int64(60), int64(30), int64(200))
-	rows("FROM sys.data_spaces", int64(1), "PRIMARY", "FG", true)
+	rows("FROM sys.data_spaces", int64(1), "PRIMARY", "FG", true, false)
 	rows("FROM sys.types", int64(56), int64(4), "int", false, false, "int", int64(4), int64(10), int64(0), true)
-	rows("FROM sys.tables t", int64(7), int64(1), "T", true, int64(0), int64(0), false, int64(0), int64(0), int64(0), int64(0), int64(0), false, false, false, false)
+	rows("FROM sys.tables t", int64(7), int64(1), "T", true, int64(0), int64(0), false, int64(0), int64(0), int64(0), int64(0), int64(0), false, false, false, false, int64(0), false, false)
 	column := func(id int, name string, computed bool, definition any) []any {
-		return []any{int64(7), int64(id), name, int64(56), int64(4), int64(10), int64(0), int64(0), nil, true, false, false, computed, false, int64(0), nil, nil,
+		return []any{int64(7), int64(id), name, int64(56), int64(4), int64(10), int64(0), int64(0), int64(0), nil, true, false, false, computed, false, int64(0), nil, nil,
 			false, false, int64(0), false, int64(0), definition, false, nil, nil, nil, nil, false}
 	}
 	f.On("FROM sys.columns c", gosmotest.Rows(column(1, "a", false, nil), column(2, "b", true, "([a]+(1))")))
 	rows("FROM sys.indexes i\n", int64(7), int64(0), int64(0), "HEAP", "", int64(1), "", false, false, int64(0), false, false, false, true, true,
-		false, false, nil, int64(0), int64(0), int64(0), int64(0), int64(0), nil, nil, nil, nil, nil, int64(0), int64(0), int64(0), int64(0), nil)
+		false, false, false, nil, int64(0), int64(0), int64(0), int64(0), int64(0), nil, nil, nil, nil, nil, int64(0), int64(0), int64(0), int64(0), nil)
 	f.On("FROM sys.", gosmotest.Rows())
 	return f
 }
@@ -110,7 +110,7 @@ func databaseRow() []any {
 	for range 25 { // up to is_parameterization_forced
 		row = append(row, false)
 	}
-	return append(row, int64(3), int64(3), int64(0), int64(0), int64(1033), "", int64(1033), "", int64(0), int64(0), true, false, true, true, int64(2), int64(3))
+	return append(row, int64(3), int64(3), int64(0), int64(0), int64(1033), "", int64(1033), "", int64(0), int64(0), true, false, false, false, true, true, int64(2), int64(3))
 }
 
 // permissionRow is one on the table dbo.T, or on a column of it.
@@ -238,8 +238,8 @@ func TestReadModule(t *testing.T) {
 	f := catalog(t, map[string]gosmotest.Responder{
 		modulesQuery: gosmotest.Rows(moduleRow(20, "New", text, false)),
 		"FROM sys.parameters p": gosmotest.Rows(
-			[]any{int64(20), int64(0), int64(1), "@A", int64(56), int64(4), int64(10), int64(0), int64(0), false, nil, nil, false, false},
-			[]any{int64(20), int64(0), int64(2), "@b", int64(56), int64(4), int64(10), int64(0), int64(0), false, nil, nil, false, false}),
+			[]any{int64(20), int64(0), int64(1), "@A", int64(56), int64(4), int64(10), int64(0), int64(0), int64(0), false, nil, nil, false, false},
+			[]any{int64(20), int64(0), int64(2), "@b", int64(56), int64(4), int64(10), int64(0), int64(0), int64(0), false, nil, nil, false, false}),
 		"sql_expression_dependencies": gosmotest.Rows(needRow(1, 7, 2, "dbo", "T", 7, 1, 1, "T"), needRow(1, 20, 0, "", "T", 7, 0, 1, "T"),
 			needRow(1, 20, 0, "", "Gone", 0, 0, 0, ""), needRow(1, 20, 0, "dbo", "Lost", 0, 0, 0, "")),
 	})

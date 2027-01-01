@@ -295,11 +295,11 @@ func (r *reader) parameters() error {
 	}
 	parts := map[*sqlModule][]*model.Element{}
 	err := r.query("parameters", `
-SELECT p.object_id, 0, p.parameter_id, p.name, p.user_type_id, p.max_length, p.precision, p.scale, `+r.since(17, "ISNULL(p.vector_dimensions, 0)", "0")+`,
+SELECT p.object_id, 0, p.parameter_id, p.name, p.user_type_id, p.max_length, p.precision, p.scale, `+r.since(17, "ISNULL(p.vector_dimensions, 0), ISNULL(p.vector_base_type, 0)", "0, 0")+`,
 	p.is_xml_document, xs.name, x.name, p.is_cursor_ref, p.is_output
 FROM sys.parameters p LEFT JOIN sys.xml_schema_collections x ON x.xml_collection_id = p.xml_collection_id AND p.xml_collection_id <> 0
 LEFT JOIN sys.schemas xs ON xs.schema_id = x.schema_id
-UNION ALL SELECT object_id, procedure_number, parameter_id, name, user_type_id, max_length, precision, scale, 0, 0, NULL, NULL, is_cursor_ref, is_output
+UNION ALL SELECT object_id, procedure_number, parameter_id, name, user_type_id, max_length, precision, scale, 0, 0, 0, NULL, NULL, is_cursor_ref, is_output
 FROM sys.numbered_procedure_parameters ORDER BY 1, 2, 3`, func(scan func(...any) error) error {
 		var key [2]int
 		var id int
@@ -307,7 +307,7 @@ FROM sys.numbered_procedure_parameters ORDER BY 1, 2, 3`, func(scan func(...any)
 		var u typeUse
 		var xmlSchema, xmlName sql.NullString
 		var cursor, output bool
-		if err := scan(&key[0], &key[1], &id, &name, &u.id, &u.maxLength, &u.precision, &u.scale, &u.dimensions, &u.xmlDocument, &xmlSchema, &xmlName, &cursor, &output); err != nil {
+		if err := scan(&key[0], &key[1], &id, &name, &u.id, &u.maxLength, &u.precision, &u.scale, &u.dimensions, &u.vectorBase, &u.xmlDocument, &xmlSchema, &xmlName, &cursor, &output); err != nil {
 			return err
 		}
 		m := numbered[key]

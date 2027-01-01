@@ -45,9 +45,9 @@ ORDER BY t.user_type_id`, func(scan func(...any) error) error {
 
 // typeUse is a type as a column has it.
 type typeUse struct {
-	id, maxLength, precision, scale, dimensions int
-	xmlDocument                                 bool
-	xmlCollection                               string // its full name
+	id, maxLength, precision, scale, dimensions, vectorBase int
+	xmlDocument                                             bool
+	xmlCollection                                           string // its full name
 }
 
 func (r *reader) typeSpecifier(u typeUse) (*model.Element, error) {
@@ -104,6 +104,7 @@ func facets(e *model.Element, base string, u typeUse) {
 		setInt(e, "Scale", u.scale, 0)
 	case "vector":
 		setInt(e, "Dimension", u.dimensions, 0)
+		setInt(e, "BaseType", u.vectorBase, int(model.VectorFloat32))
 	}
 }
 

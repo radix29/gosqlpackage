@@ -42,7 +42,7 @@ func (s Statement) stageOf() stage {
 	switch s.Element.Type {
 	case "SqlFilegroup":
 		return stageFilegroups
-	case "SqlDatabaseOptions":
+	case "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions":
 		return stageOptions
 	case "SqlPermissionStatement":
 		return stagePermissions
@@ -68,7 +68,7 @@ func (s Statement) stageOf() stage {
 var ranks = func() map[string]int {
 	out := map[string]int{}
 	for i, t := range []string{
-		"SqlFilegroup", "SqlDatabaseOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlSchema", "SqlPartitionFunction", "SqlPartitionScheme",
+		"SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlSchema", "SqlPartitionFunction", "SqlPartitionScheme",
 		"SqlXmlSchemaCollection", "SqlUserDefinedDataType", "SqlRule", "SqlDefault", "SqlSequence", "SqlTable", "SqlPrimaryKeyConstraint", "SqlIndex",
 		"SqlColumnStoreIndex", "SqlUniqueConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlDefaultConstraint", "SqlCheckConstraint",
 		"SqlForeignKeyConstraint", "SqlEdgeConstraint", "SqlTableType", "SqlSynonym", "SqlScalarFunction", "SqlInlineTableValuedFunction",
@@ -284,7 +284,8 @@ var targetTypes = map[string][]string{
 	"Authorizer": principals, "User": principals, "Member": principals, "Role": principals, "WithUser": principals,
 	"Login": {"SqlLogin"}, "Schema": {"SqlSchema"}, "DefaultSchema": {"SqlSchema"},
 	"Filegroup": {"SqlFilegroup"}, "FilegroupForTextImage": {"SqlFilegroup"}, "DefaultFilegroup": {"SqlFilegroup"},
-	"PartitionFunction": {"SqlPartitionFunction"}, "PartitionScheme": {"SqlPartitionScheme"},
+	"GenericDatabaseScopedConfigurationOptions": {"SqlGenericDatabaseScopedConfigurationOptions"},
+	"PartitionFunction":                         {"SqlPartitionFunction"}, "PartitionScheme": {"SqlPartitionScheme"},
 	"Type": {"SqlUserDefinedDataType", "SqlTableType"}, "XmlSchemaCollection": {"SqlXmlSchemaCollection"},
 }
 
@@ -342,6 +343,8 @@ func isBound(e *model.Element, relationship string, to *model.Element) bool {
 	switch {
 	case relationship == "DefaultSchema" || relationship == "ForObject":
 		return false // a user, or a synonym, of what is not there is allowed
+	case relationship == "GenericDatabaseScopedConfigurationOptions":
+		return false // each has a statement of its own
 	case !isDependency(relationship):
 		return true
 	}

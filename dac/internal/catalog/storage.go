@@ -20,12 +20,14 @@ type space struct {
 
 func (r *reader) dataSpaces() error {
 	r.spaces = map[int]space{}
-	return r.query("filegroups", "SELECT data_space_id, name, RTRIM(type), is_default FROM sys.data_spaces ORDER BY data_space_id",
+	return r.query("filegroups", `
+SELECT s.data_space_id, s.name, RTRIM(s.type), s.is_default, ISNULL(f.is_read_only, 0)
+FROM sys.data_spaces s LEFT JOIN sys.filegroups f ON f.data_space_id = s.data_space_id ORDER BY s.data_space_id`,
 		func(scan func(...any) error) error {
 			var id int
 			var name, typ string
-			var isDefault bool
-			if err := scan(&id, &name, &typ, &isDefault); err != nil {
+			var isDefault, readOnly bool
+			if err := scan(&id, &name, &typ, &isDefault, &readOnly); err != nil {
 				return err
 			}
 			r.spaces[id] = space{name, typ == "PS"}
@@ -35,6 +37,7 @@ func (r *reader) dataSpaces() error {
 			if typ == "FG" && id != primaryFilegroup || typ == "FX" {
 				e := r.add("SqlFilegroup", model.JoinName(name))
 				setBool(e, "ContainsMemoryOptimizedData", typ == "FX", false)
+				setBool(e, "IsReadOnly", readOnly, false)
 			}
 			return nil
 		})

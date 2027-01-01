@@ -59,8 +59,20 @@ func (b *builder) table(t model.Table) {
 		// would put them with the table.
 		sql += " TEXTIMAGE_ON [default]"
 	}
-	b.add(sql+with(b.compression(t.DataCompressionOptions, t.PartitionScheme != nil))+";", scripts...).Settings.AnsiNulls = t.IsAnsiNullsOn
+	b.add(sql+with(b.compression(t.DataCompressionOptions, t.XmlCompressionOptions, t.PartitionScheme != nil))+";", scripts...).Settings.AnsiNulls = t.IsAnsiNullsOn
 
+	option := func(option string, value int) *Statement {
+		return b.add(fmt.Sprintf("EXEC sys.sp_tableoption %s, N'%s', %d;", tsql.QuoteLiteral(name), option, value))
+	}
+	if t.TextInRowSize != 0 {
+		option("text in row", t.TextInRowSize)
+	}
+	if t.IsLargeValueTypesOutOfRow {
+		option("large value types out of row", 1)
+	}
+	if t.IsTableLockOnBulkLoad { // our own load is not to wait for itself
+		option("table lock on bulk load", 1).AfterRows = true
+	}
 	if t.LockEscalation != model.EscalateToTable {
 		b.add("ALTER TABLE " + name + " SET (LOCK_ESCALATION = " +
 			keyword(b, "lock escalation", t.LockEscalation, map[model.LockEscalation]string{model.EscalateNever: "DISABLE", model.EscalateAuto: "AUTO"}) + ");")

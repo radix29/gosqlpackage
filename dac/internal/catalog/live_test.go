@@ -39,7 +39,7 @@ var typesRead = []string{
 	"SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlPartitionFunction", "SqlPartitionScheme", "SqlFilegroup",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlRule", "SqlDefault",
-	"SqlDatabaseOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlApplicationRole", "SqlRoleMembership", "SqlSchema", "SqlPermissionStatement", "SqlExtendedProperty",
+	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlApplicationRole", "SqlRoleMembership", "SqlSchema", "SqlPermissionStatement", "SqlExtendedProperty",
 	"SqlSequence", "SqlSynonym", "SqlSecurityPolicy",
 }
 
@@ -69,7 +69,8 @@ var guessed = map[string]string{
 }
 
 // corrected changes what Extract has wrong: the hidden columns of a temporal table are not in
-// SELECT *, and DOUBLE PRECISION(5) is a real.
+// SELECT *, DOUBLE PRECISION(5) is a real, an ordered columnstore index has the order of ORDER, and
+// the vectors of a table type have dimensions.
 func corrected(m *model.Model) {
 	for _, e := range m.Elements {
 		switch e.Name {
@@ -80,6 +81,13 @@ func corrected(m *model.Model) {
 						return strings.HasSuffix(n.Element.Name, ".[f]") || strings.HasSuffix(n.Element.Name, ".[t]")
 					})
 				}
+			}
+		case "[dbo].[OrderedClustered].[cci]", "[dbo].[OrderedNonclustered].[ncci]":
+			slices.Reverse(e.Relationship("OrderedColumns"))
+		case "[dbo].[VectorType]":
+			for i, n := range e.Relationship("Columns") {
+				typ := n.Element.Relationship("TypeSpecifier")[0].Element
+				typ.Properties = [][]model.Property{{{Name: "Dimension", Value: "5"}}, {{Name: "Dimension", Value: "3"}, {Name: "BaseType", Value: "1"}}}[i]
 			}
 		case "[dbo].[Types]":
 			for _, n := range e.Relationship("Parameters") {
@@ -184,7 +192,7 @@ func TestLive(t *testing.T) {
 	t.Run("all", func(t *testing.T) {
 		const corpus = "../../testdata/corpus/"
 		for i, source := range []string{corpus + "empty.sql", corpus + "names.sql", corpus + "schema.sql", corpus + "types.sql", corpus + "options.sql",
-			corpus + "server.sql", corpus + "memory.sql", corpus + "unimportable.sql", corpus + "heads.sql", "../../ddl/testdata/extra.sql", "../../ddl/testdata/order.sql", "../../ddl/testdata/database.sql", "testdata/extra.sql", "testdata/modules.sql", "testdata/principals.sql"} {
+			corpus + "server.sql", corpus + "memory.sql", corpus + "unimportable.sql", corpus + "heads.sql", corpus + "attributes.sql", "../../ddl/testdata/extra.sql", "../../ddl/testdata/order.sql", "../../ddl/testdata/database.sql", "testdata/extra.sql", "testdata/modules.sql", "testdata/principals.sql"} {
 			t.Run(source, func(t *testing.T) {
 				t.Parallel()
 				name := "gosmo_catalog_" + strconv.Itoa(i)
@@ -271,7 +279,10 @@ func acceptedByScript(t *testing.T, tool *oracle.Tool, file string, want, got *m
 	if err != nil {
 		t.Fatal(err)
 	}
-	diff = slices.DeleteFunc(diff, func(s string) bool { return strings.Contains(s, "SENSITIVITY") || s == "Alter SqlTable [dbo].[Placed]" }) // W36 reads them
+	diff = slices.DeleteFunc(diff, func(s string) bool {
+		return strings.Contains(s, "SENSITIVITY") || s == "Alter SqlTable [dbo].[Placed]" || // W36 reads them
+			strings.Contains(s, "[dbo].[VectorType]") // without dimensions in Extract's
+	})
 	if !slices.Equal(diff, self) {
 		t.Errorf("Script finds\n%.3000s\nand in the package itself\n%.1000s", strings.Join(diff, "\n"), strings.Join(self, "\n"))
 	}

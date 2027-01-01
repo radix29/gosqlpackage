@@ -20,7 +20,7 @@ SELECT d.compatibility_level, d.is_ansi_null_default_on, d.is_ansi_nulls_on, d.i
 	d.is_memory_optimized_elevate_to_snapshot_on, d.is_read_committed_snapshot_on, d.is_broker_enabled, d.is_parameterization_forced, d.snapshot_isolation_state, d.recovery_model,
 	d.page_verify_option, d.containment, ISNULL(d.default_language_lcid, 1033), ISNULL(d.default_language_name, N''), ISNULL(d.default_fulltext_language_lcid, 1033), ISNULL(d.default_fulltext_language_name, N''),
 	ISNULL(d.target_recovery_time_in_seconds, 0), ISNULL(d.delayed_durability, 0), `+r.since(14, "ISNULL(d.is_temporal_history_retention_enabled, 1)", "CONVERT(bit, 1)")+`, `+
-		r.since(15, "ISNULL(d.is_accelerated_database_recovery_on, 0)", "CONVERT(bit, 0)")+`,
+		r.since(15, "ISNULL(d.is_accelerated_database_recovery_on, 0)", "CONVERT(bit, 0)")+`, ISNULL(d.is_auto_create_stats_incremental_on, 0), `+r.since(17, "CONVERT(bit, IIF(d.is_optimized_locking_on = 1 AND CONVERT(int, SERVERPROPERTY('EngineEdition')) NOT IN (5, 8), 1, 0))", "CONVERT(bit, 0)")+`,
 	CONVERT(bit, IIF(t.database_id IS NULL, 0, 1)), ISNULL(t.is_auto_cleanup_on, 1), ISNULL(t.retention_period, 2), ISNULL(t.retention_period_units, 3)
 FROM sys.databases d LEFT JOIN sys.change_tracking_databases t ON t.database_id = d.database_id WHERE d.database_id = DB_ID()`, func(scan func(...any) error) error {
 		found = true
@@ -39,13 +39,13 @@ FROM sys.databases d LEFT JOIN sys.change_tracking_databases t ON t.database_id 
 		}
 		var level, snapshot, recovery, verify, containment, language, textLanguage, recoveryTime, durability, retention, retentionUnit int
 		var languageName, textLanguageName string
-		var broker, forced, temporalRetention, accelerated, tracked, cleanup bool
+		var broker, forced, temporalRetention, accelerated, incremental, optimizedLocking, tracked, cleanup bool
 		to := []any{&level}
 		for i := range options {
 			to = append(to, &options[i].on)
 		}
 		to = append(to, &broker, &forced, &snapshot, &recovery, &verify, &containment, &language, &languageName, &textLanguage, &textLanguageName,
-			&recoveryTime, &durability, &temporalRetention, &accelerated, &tracked, &cleanup, &retention, &retentionUnit)
+			&recoveryTime, &durability, &temporalRetention, &accelerated, &incremental, &optimizedLocking, &tracked, &cleanup, &retention, &retentionUnit)
 		if err := scan(to...); err != nil {
 			return err
 		}
@@ -86,6 +86,8 @@ FROM sys.databases d LEFT JOIN sys.change_tracking_databases t ON t.database_id 
 		setInt(e, "DelayedDurabilityMode", durability, 0)
 		setBool(e, "TemporalHistoryRetentionEnabled", temporalRetention, true)
 		setBool(e, "IsAcceleratedDatabaseRecoveryOn", accelerated, false)
+		setBool(e, "IsAutoCreateStatisticsIncrementalOn", incremental, false)
+		setBool(e, "IsOptimizedLockingOn", optimizedLocking, false) // always on in Azure, where it is no setting
 		if tracked {
 			const days = 3
 			set(e, "IsChangeTrackingOn", "True")
@@ -140,12 +142,14 @@ SELECT desired_state, query_capture_mode, CONVERT(int, max_storage_size_mb), CON
 	return err
 }
 
-// scopedConfigurations reads the four that a package has. Those of the secondaries are there
-// only if they were set.
+const usualConfigurations = "N'MAXDOP', N'LEGACY_CARDINALITY_ESTIMATION', N'PARAMETER_SNIFFING', N'QUERY_OPTIMIZER_HOTFIXES'"
+
+// scopedConfigurations reads the four that are options of the package, and the others, each an
+// element, where they are not the default. Those of the secondaries are there only if they were set.
 func (r *reader) scopedConfigurations() error {
-	return r.query("scoped configurations", `
+	err := r.query("scoped configurations", `
 SELECT name, CONVERT(int, value), CONVERT(int, value_for_secondary) FROM sys.database_scoped_configurations
-WHERE name IN (N'MAXDOP', N'LEGACY_CARDINALITY_ESTIMATION', N'PARAMETER_SNIFFING', N'QUERY_OPTIMIZER_HOTFIXES') ORDER BY configuration_id`, func(scan func(...any) error) error {
+WHERE name IN (`+usualConfigurations+`) ORDER BY configuration_id`, func(scan func(...any) error) error {
 		var name string
 		var value int
 		var secondary sql.NullInt64
@@ -168,4 +172,37 @@ WHERE name IN (N'MAXDOP', N'LEGACY_CARDINALITY_ESTIMATION', N'PARAMETER_SNIFFING
 		}
 		return nil
 	})
+	if err != nil || r.major < 14 { // 2016 has no others
+		return err
+	}
+	var all []model.Entry
+	err = r.query("other scoped configurations", `
+SELECT c.name, IIF(c.is_value_default = 1, NULL, CONVERT(nvarchar(4000), c.value)), CONVERT(nvarchar(4000), c.value_for_secondary), CONVERT(sysname, SQL_VARIANT_PROPERTY(c.value, 'BaseType'))
+FROM sys.database_scoped_configurations c WHERE c.name NOT IN (`+usualConfigurations+`, N'LEDGER_DIGEST_STORAGE_ENDPOINT')
+	AND (c.is_value_default = 0 OR c.value_for_secondary IS NOT NULL) ORDER BY c.configuration_id`, func(scan func(...any) error) error {
+		var name, typ string
+		var value, secondary sql.NullString
+		if err := scan(&name, &value, &secondary, &typ); err != nil {
+			return err
+		}
+		e := r.add("SqlGenericDatabaseScopedConfigurationOptions", model.JoinName(name))
+		if typ != "int" { // the smallint of FULLTEXT_INDEX_VERSION is a word too
+			setInt(e, "GenericValueType", int(model.ScopedWord), int(model.ScopedNumber))
+		}
+		for _, v := range []struct {
+			property string
+			sql.NullString
+		}{{"GenericValue", value}, {"GenericSecondaryValue", secondary}} {
+			if typ == "bit" {
+				v.String = map[string]string{"0": "OFF", "1": "ON"}[v.String]
+			}
+			if v.Valid {
+				set(e, v.property, v.String)
+			}
+		}
+		all = append(all, refer(e.Name))
+		return nil
+	})
+	relate(r.options, "GenericDatabaseScopedConfigurationOptions", all...)
+	return err
 }

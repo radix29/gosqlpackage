@@ -33,6 +33,8 @@ type PublishOptions struct {
 	DoNotDropObjectTypes []string // only with DropObjectsNotInSource
 	ExcludeObjectTypes   []string // neither created, altered nor dropped, nor what is on them
 
+	ScriptRefreshModule bool // has the server read the modules again that read what changes
+
 	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
 	// as that would go with it.
 	LeftOut []ddl.Refused
@@ -41,7 +43,8 @@ type PublishOptions struct {
 // DefaultPublishOptions are the defaults of Microsoft's Publish and Script.
 func DefaultPublishOptions() PublishOptions {
 	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
-		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true}
+		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true,
+		ScriptRefreshModule: true}
 }
 
 // Plan is what makes a database like a source.
@@ -51,6 +54,9 @@ type Plan struct {
 	// dropped is not among them, unless it has a statement of its own.
 	Changes    []compare.Change
 	Statements []ddl.Statement // in the order in which [ddl.Run] runs them
+	// Restored is what does not differ, but is in the way of a change or goes along with it: it is
+	// dropped and created again. What only the target has comes back as it was.
+	Restored []*model.Element
 	// Kept is what the options would drop, and why it stays: something that stays needs it, or
 	// it has something that is not known here.
 	Kept []ddl.Refused
@@ -61,7 +67,7 @@ type Plan struct {
 //
 // What cannot be done is an error, before anything is planned: to create what
 // [ddl.Generator.Create] refuses, or what has the name of something that stays. To alter
-// something is not supported yet.
+// something is not supported yet, unless it has to be dropped and created again for another change.
 func NewPlan(ctx context.Context, source, target *model.Model, o PublishOptions) (*Plan, error) {
 	p, err := newPlan(ctx, source, target, o)
 	if err != nil {
@@ -76,63 +82,141 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 		return nil, err
 	}
 	from, to := ddl.New(source, platform), ddl.New(target, platform)
-	p := &Plan{}
-	if p.Changes, p.Kept, err = o.changes(ctx, source, target, from, to); err != nil {
+	w, err := o.work(ctx, source, target, from, to)
+	if err != nil {
 		return nil, err
 	}
-	if err := o.taken(p.Changes); err != nil {
+	if err := o.taken(w.Changes); err != nil {
 		return nil, err
 	}
-	var changes []ddl.Change
-	for _, c := range p.Changes {
-		changes = append(changes, ddl.Change{Source: c.Source, Target: c.Target})
-	}
-	if p.Statements, err = ddl.Migrate(from, to, changes); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return w.plan(o.ScriptRefreshModule)
 }
 
-// changes is what o makes of the differences. The generators are of the two models.
-func (o *PublishOptions) changes(ctx context.Context, source, target *model.Model, from, to *ddl.Generator) (changes []compare.Change, stays []ddl.Refused, err error) {
+// plan settles what makes way for the changes, and in which order all is done.
+func (w *work) plan(refresh bool) (*Plan, error) {
+	for {
+		around := w.Around()
+		if err := impossible(w, around.Kept); err != nil {
+			return nil, err
+		}
+		changes := merge(w, around)
+		if refresh {
+			changes = append(changes, w.Refreshes(changes)...)
+		}
+		statements, err := ddl.Migrate(w.Source, w.Target, changes)
+		if cycle, ok := errors.AsType[*ddl.CycleError](err); ok && replaceIn(w, cycle) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return w.planOf(around, statements), nil
+	}
+}
+
+// work is the differences of two models, as far as the options are for them.
+type work struct {
+	ddl.Work
+	differences []compare.Change // of Work.Changes, in the same order
+}
+
+// planOf is what it comes to.
+func (w *work) planOf(around ddl.Around, statements []ddl.Statement) *Plan {
+	p := &Plan{Changes: w.differences, Kept: around.Kept, Statements: statements}
+	for _, e := range around.Drop {
+		p.Changes = append(p.Changes, compare.Change{Kind: compare.Drop, Target: e})
+	}
+	for _, r := range around.Replace {
+		if !slices.ContainsFunc(w.Changes, func(c ddl.Change) bool { return c.Target == r.Target }) {
+			p.Restored = append(p.Restored, r.Target)
+		}
+	}
+	return p
+}
+
+// merge is all that is to be done.
+func merge(w *work, around ddl.Around) []ddl.Change {
+	replaced := map[*model.Element]bool{}
+	for _, r := range around.Replace {
+		replaced[r.Target] = true
+	}
+	var out []ddl.Change
+	for _, c := range w.Changes {
+		if c.Target == nil || !replaced[c.Target] {
+			out = append(out, c)
+		}
+	}
+	out = append(out, around.Replace...)
+	for _, e := range around.Drop {
+		out = append(out, ddl.Change{Target: e})
+	}
+	return out
+}
+
+// impossible is an error if an alteration is among what cannot be done.
+func impossible(w *work, kept []ddl.Refused) error {
+	var problems []error
+	for _, k := range kept {
+		if slices.ContainsFunc(w.Changes, func(c ddl.Change) bool { return c.Target == k.Element }) {
+			problems = append(problems, fmt.Errorf("alter %s: %w", k, ddl.ErrUnsupported))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+// replaceIn has the alterations of a cycle done by dropping first what is there. It reports
+// whether there was one that was not yet.
+func replaceIn(w *work, cycle *ddl.CycleError) (found bool) {
+	for _, x := range cycle.Changes {
+		for i, c := range w.Changes {
+			if !x.Refresh && x.Source != nil && x.Target != nil && c.Target == x.Target && !c.Replace {
+				w.Changes[i].Replace, found = true, true
+			}
+		}
+	}
+	return found
+}
+
+// work is what o makes of the differences. The generators are of the two models.
+func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, from, to *ddl.Generator) (*work, error) {
 	kept, excluded, err := o.types()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	unknown, whole := unknownOf(target)
 	if len(whole) > 0 {
-		return nil, nil, &UnsupportedError{Refused: whole, ofDatabase: true}
+		return nil, &UnsupportedError{Refused: whole, ofDatabase: true}
 	}
 	diff, err := compare.Compare(ctx, source, target, o.Compare)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var gone, altered []*model.Element
+	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown,
+		Wanted: func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }}}
 	for _, c := range diff.Changes {
 		switch {
 		case c.Kind == compare.Drop:
 			if !isIn(to, c.Target, excluded) {
-				gone = append(gone, c.Target)
+				w.Gone = append(w.Gone, c.Target)
 			}
-			continue
-		case isIn(from, c.Source, excluded):
-			continue
-		case c.Kind == compare.Alter:
-			altered = append(altered, c.Target)
+		case !isIn(from, c.Source, excluded):
+			w.differences = append(w.differences, c)
+		case c.Kind == compare.Create:
+			w.Absent[c.Source] = true
+		default:
+			delete(w.Pairs, c.Target) // should it have to come back, then as it is
 		}
-		changes = append(changes, c)
 	}
-	changes = append(changes, graphIndexes(source, from, changes)...)
+	w.differences = append(w.differences, graphIndexes(source, from, w.differences)...)
+	for _, c := range w.differences {
+		w.Changes = append(w.Changes, ddl.Change{Source: c.Source, Target: c.Target})
+	}
 	for e, on := range leftOutOn(target, o.LeftOut) {
 		for _, r := range on {
 			unknown[e] = errors.Join(unknown[e], fmt.Errorf("%s, which would go with it", r))
 		}
 	}
-	drop, stays := to.Drops(gone, func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }, altered, unknown)
-	for _, e := range drop {
-		changes = append(changes, compare.Change{Kind: compare.Drop, Target: e})
-	}
-	return changes, stays, nil
+	return w, nil
 }
 
 // graphIndexes is the indexes that the server made for the graph tables among those created. It makes
@@ -154,11 +238,11 @@ func graphIndexes(source *model.Model, g *ddl.Generator, changes []compare.Chang
 }
 
 // taken refuses to create what is there, but was left out of the model of the target.
-func (o *PublishOptions) taken(changes []compare.Change) error {
+func (o *PublishOptions) taken(changes []ddl.Change) error {
 	var problems []error
 	for _, c := range changes {
 		for _, r := range o.LeftOut {
-			if c.Kind == compare.Create && r.Element != nil && r.Element.Name != "" && r.Element.Type == c.Source.Type && strings.EqualFold(r.Element.Name, c.Source.Name) {
+			if c.Target == nil && r.Element != nil && r.Element.Name != "" && r.Element.Type == c.Source.Type && strings.EqualFold(r.Element.Name, c.Source.Name) {
 				problems = append(problems, fmt.Errorf("create %s: %w, and cannot be compared: %s", c.Source.Name, ddl.ErrInTheWay, r))
 			}
 		}

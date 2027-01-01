@@ -21,6 +21,9 @@ type Diff struct {
 	// Changes are in the order of the source, and after those the objects that only the
 	// target has, in its order.
 	Changes []Change
+	// Pairs is the element of the source for each of the target that both have, whether or
+	// not they differ.
+	Pairs map[*model.Element]*model.Element
 }
 
 // ChangeKind is what has to be done to the target to make it like the source.
@@ -81,7 +84,7 @@ func Compare(ctx context.Context, source, target *model.Model, o Options) (*Diff
 		}
 	}
 	pairs, gone := c.match()
-	d := &Diff{}
+	d := &Diff{Pairs: make(map[*model.Element]*model.Element, len(pairs))}
 	for i, p := range pairs {
 		if i%256 == 0 && ctx.Err() != nil {
 			return nil, context.Cause(ctx)
@@ -90,6 +93,7 @@ func Compare(ctx context.Context, source, target *model.Model, o Options) (*Diff
 			d.Changes = append(d.Changes, Change{Kind: Create, Source: p.source})
 			continue
 		}
+		d.Pairs[p.target] = p.source
 		ps := c.element("", p.source, p.target)
 		if len(ps) == 0 {
 			continue

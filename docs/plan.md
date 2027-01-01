@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) the same day. Next: W30. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) the same day. Next: W31. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -507,14 +507,17 @@ seeded changes are all found, and nothing else.
 ### Phase 7: Script and DeployReport
 
 - **W29 (M)** Done. `dac.NewPlan` of two models: what the `Drop…NotInSource`, `DoNotDropObjectTypes` and `ExcludeObjectTypes` options choose (`dac/plan.go`),
-  what goes along or cannot go (`ddl.Generator.Drops`), its statements (`Drop`), and one order of drops, alterations and creations (`ddl.Migrate`). An
+  what goes along or cannot go (`ddl.Work.Around`), its statements (`Drop`), and one order of drops, alterations and creations (`ddl.Migrate`). An
   alteration has its place in the order, and is refused until W31 and W32. What the server would undo without a word is done again: permissions on a table
   and its columns, and disabled indexes. `TestLiveDropOptions` compares the choice with Microsoft's Script; `TestLivePlan` takes databases from one random part
   of their objects to another, where no statement may fail at first and nothing may differ. The data-loss guards of a drop come with W34.
-- **W30 (M)** Planner: dependents dropped and restored around a change; module
-  refresh. Until then `Drops` keeps what something that stays needs, such as the key of a foreign key, and `Migrate` refuses changes that wait for each other.
-- **W31 (M)** `ALTER` for tables, columns, constraints, indexes. Also what `Drops` keeps until then: the primary key of a table with versioning or change
-  tracking. A table that loses its clustered index keeps the compression of that.
+- **W30 (M)** Done. Planner: what is in the way of a change is dropped and created again (`ddl.Work.Around`), with all that goes along, such as the permissions
+  on a view; what only the target has comes back from its own model. Never a table, nor what could not be created again: then the change stays undone (`Plan.Kept`) or is refused.
+  Changes that wait for each other are done by dropping first what would be altered. Modules that read what changes are refreshed (`Work.Refreshes`, `ScriptRefreshModule`).
+  `TestLiveReplace` replaces random objects, after which nothing may differ, and takes off what is on a column, which the server has to drop then; `TestLivePlanAround` goes through `NewPlan`.
+- **W31 (M)** `ALTER` for tables, columns, constraints, indexes, which says by `Change.Replace` and `Change.Columns` what has to make way. Left to it, as parts of a table that
+  stays: a computed column on a changed column or on a function that is replaced, a default or rule that is bound to a column, the period and partitioning. Also what `Around` keeps
+  until then: the primary key of a table with versioning or change tracking. A table that loses its clustered index keeps the compression of that.
 - **W32 (S)** `ALTER` for modules, principals, permissions, options, the rest.
 - **W33 (M)** Table rebuild, with the refusal of safeguard 3.
 - **W34 (M)** Alerts, guards, smart defaults.

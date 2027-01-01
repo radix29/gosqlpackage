@@ -1,8 +1,6 @@
 package ddl
 
 import (
-	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/radix29/gosmo/tsql"
@@ -17,7 +15,7 @@ import (
 // is taken off the columns and types that have it.
 //
 // Filegroups, logins and the options of the database are not dropped, nor is a type that is
-// not known: these are an [ErrUnsupported]. [Generator.Drops] tells what else has to go, and
+// not known: these are an [ErrUnsupported]. [Work.Around] tells what else has to go, and
 // what cannot, and [Migrate] the order.
 func (g *Generator) Drop(e *model.Element) ([]Statement, error) { return g.buildDrop(e).result("drop") }
 
@@ -303,11 +301,23 @@ func (g *Generator) restsOn(e *model.Element) []*model.Element {
 			}
 		}
 	}
-	if t := g.indexed(e); t != nil && (e.Type == "SqlXmlIndex" || e.Type == "SqlSpatialIndex" || t.Type == "SqlView" && e.Type != "SqlStatistic") {
-		out = append(out, g.clustered[t]...)
+	if p := e.Property("RetentionValue"); p != nil && e.Type == "SqlTable" { // the server deletes old rows by it
+		for _, t := range g.related(e, "TemporalSystemVersioningHistoryTable") {
+			out = append(out, g.clustered[t]...)
+		}
+	}
+	if g.needsClustered(e) {
+		out = append(out, g.clustered[g.indexed(e)]...)
 	}
 	self := g.On(e)
 	return slices.DeleteFunc(out, func(x *model.Element) bool { return x == e || slices.Contains(self, x) })
+}
+
+// needsClustered reports whether e is an index that the server only takes with a clustered one beside it, or a statistic of
+// a view, which goes with that without a word.
+func (g *Generator) needsClustered(e *model.Element) bool {
+	t := g.indexed(e)
+	return t != nil && !isClustered(e) && (e.Type == "SqlXmlIndex" || e.Type == "SqlSpatialIndex" || t.Type == "SqlView")
 }
 
 // lastIndex is an index that the table e cannot be without, when all that would do are taken: one of
@@ -351,121 +361,6 @@ func sameColumns(foreign, key *model.Element) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(a, b)
-}
-
-// Drops tells what is dropped of gone, the elements of the model of g that are to go. Only what
-// is in gone and wanted is asked for. An element on another of gone is dropped only with that.
-//
-// With an element goes what is on it. Of that, drop has only what needs a statement of its own:
-// the foreign keys, checks and defaults of a table, which can be in the way of something else,
-// its full-text index, the members of a role, and what a user or role granted or others have on it.
-//
-// What the server would not let go stays, since something that stays needs it, which is not
-// in gone, not wanted, or in the way itself: kept has each of these, and why. The elements of
-// altered are taken to need nothing of gone when their turn comes. An element in refused
-// stays, for the reason given there, and so does what it is on, which would take it along.
-func (g *Generator) Drops(gone []*model.Element, wanted func(*model.Element) bool, altered []*model.Element, refused map[*model.Element]error) (drop []*model.Element, kept []Refused) {
-	isGone, isAltered := setOf(gone), setOf(altered)
-	why := map[*model.Element]error{}
-	var block func(e *model.Element, err error)
-	block = func(e *model.Element, err error) {
-		if why[e] != nil {
-			return
-		}
-		why[e] = err
-		for _, x := range g.On(e) {
-			block(x, fmt.Errorf("%s is on it, which is not known: %w", label(e), err))
-		}
-	}
-	for _, e := range g.elements {
-		if err := refused[e]; err != nil {
-			block(e, err)
-		}
-	}
-	for _, e := range gone {
-		if why[e] == nil && wanted(e) {
-			if err := errors.Join(g.buildDrop(e).problems...); err != nil {
-				why[e] = err
-			}
-		}
-	}
-
-	var taken map[*model.Element]bool
-	// What takes it along stays too.
-	var keep func(e *model.Element, err error)
-	keep = func(e *model.Element, err error) {
-		if !taken[e] || why[e] != nil {
-			return
-		}
-		why[e] = err
-		for _, x := range g.goesWith(e) {
-			keep(x, fmt.Errorf("%s would go with it: %w", label(e), err))
-		}
-	}
-	for again := true; again; {
-		again = false
-		taken = g.takenWith(gone, func(e *model.Element) bool { return why[e] == nil && wanted(e) }, isGone)
-		for _, e := range g.elements {
-			if taken[e] || isAltered[e] {
-				continue
-			}
-			for _, x := range g.restsOn(e) {
-				if taken[x] && why[x] == nil {
-					keep(x, fmt.Errorf("%s stays, which needs it", label(e)))
-					again = true
-				}
-			}
-			if x := g.lastIndex(e, taken); x != nil {
-				keep(x, fmt.Errorf("%s stays, which needs an index such as this", label(e)))
-				again = true
-			}
-		}
-	}
-	for _, e := range g.elements {
-		switch {
-		case taken[e] && g.ownDrop(e, taken):
-			drop = append(drop, e)
-		case !taken[e] && isGone[e] && why[e] != nil && wanted(e):
-			kept = append(kept, Refused{e, why[e]})
-		}
-	}
-	return drop, kept
-}
-
-func setOf(elements []*model.Element) map[*model.Element]bool {
-	m := make(map[*model.Element]bool, len(elements))
-	for _, e := range elements {
-		m[e] = true
-	}
-	return m
-}
-
-// takenWith is what goes when those of gone that may go do.
-func (g *Generator) takenWith(gone []*model.Element, may func(*model.Element) bool, isGone map[*model.Element]bool) map[*model.Element]bool {
-	taken := map[*model.Element]bool{}
-	for _, e := range gone {
-		if may(e) {
-			taken[e] = true
-		}
-	}
-	for again := true; again; { // on something on something
-		again = false
-		for _, e := range gone {
-			if taken[e] && slices.ContainsFunc(g.On(e), func(x *model.Element) bool { return isGone[x] && !taken[x] }) {
-				delete(taken, e)
-				again = true
-			}
-		}
-	}
-	for again := true; again; {
-		again = false
-		for _, e := range g.elements {
-			if !taken[e] && slices.ContainsFunc(g.goesWith(e), func(x *model.Element) bool { return taken[x] }) {
-				taken[e], again = true, true
-			}
-		}
-	}
-	return taken
 }
 
 // goesWith is the elements that take e along when they are dropped, or that cannot be dropped

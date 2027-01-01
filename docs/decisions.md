@@ -27,6 +27,11 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **Compare does not see that only the order of an ordered columnstore index changed**: Microsoft's packages do not have it, so each would differ from its own database.
 - **Publish keeps what something that stays needs, and says so** (`Plan.Kept`), where Microsoft's drops or alters that too: with `DoNotDropObjectTypes=Views` it drops the views of a
   table that goes, with `Tables` the columns of a type or function that goes, and with `DropConstraintsNotInSource=True` the full-text index on the key. Data is lost there that the options were to protect.
+- **Publish puts back what only the target has when it takes it off around a change**, such as an index on a column or a permission on a view. Microsoft's Publish loses it, also with
+  `DropIndexesNotInSource=False`, and leaves a view that was bound to the schema unbound.
+- **A module that is bound to the schema and in the way is dropped and created again**, with its indexes, permissions and properties, where Microsoft's alters it twice: once without
+  `SCHEMABINDING`, for which its text would have to be rewritten.
+- **A module that only the target has is not refreshed**, as with Microsoft's, nor one with a signature, which `sp_refreshsqlmodule` drops without a word. The first may read a column that is gone, and the server refuses it then.
 - **With a user or role go the permissions that they granted, and those on them**, also without `DropPermissionsNotInSource`: the server refuses the drop otherwise. Microsoft's drops only the members of a role.
 - **Something new in the place of what stays is refused** before anything runs (`ddl.ErrInTheWay`). Microsoft's Script writes the `CREATE`, which fails.
 - **`AllowUnsupportedObjects=True` of Export leaves out what no BACPAC can hold** (Windows users most), not only what ours cannot.

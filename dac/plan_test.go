@@ -236,3 +236,151 @@ func TestPlanGraphIndex(t *testing.T) {
 		t.Errorf("%v, %v", err, p)
 	}
 }
+
+// What does not differ, but is in the way, is dropped and created again.
+func TestPlanRestores(t *testing.T) {
+	renamed := func() *model.Model { // the key that a foreign key rests on
+		m := modelOf(t, "17/schema")
+		for _, e := range m.Elements {
+			if e.Name == "[dbo].[PK_CycleA]" {
+				e.Name = "[dbo].[PK_CycleNew]"
+			}
+		}
+		return m
+	}
+	o := DefaultPublishOptions()
+	p, err := NewPlan(t.Context(), renamed(), modelOf(t, "17/schema"), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `ALTER TABLE [dbo].[CycleB] DROP CONSTRAINT [FK_BA];
+ALTER TABLE [dbo].[CycleA] DROP CONSTRAINT [PK_CycleA];
+ALTER TABLE [dbo].[CycleA] ADD CONSTRAINT [PK_CycleNew] PRIMARY KEY CLUSTERED ([id]);
+ALTER TABLE [dbo].[CycleB] WITH CHECK ADD CONSTRAINT [FK_BA] FOREIGN KEY ([a]) REFERENCES [dbo].[CycleA] ([id]);`
+	if got := statementsOf(p); got != want || len(p.Restored) != 1 || p.Restored[0].Name != "[dbo].[FK_BA]" || len(p.Changes) != 2 || len(p.Kept) > 0 {
+		t.Errorf("got %s\nrestored %v, %d changes, kept %v", got, p.Restored, len(p.Changes), p.Kept)
+	}
+}
+
+// A module that reads what is no longer the same object is read again, unless it is asked not to.
+func TestPlanRefreshes(t *testing.T) {
+	// The source has a view in place of the synonym Cust, and a view that reads it.
+	source, target := modelOf(t, "17/schema"), modelOf(t, "17/schema")
+	var view *model.Element
+	for _, e := range source.Elements {
+		if e.Type == "SqlView" && e.Property("IsSchemaBound") == nil {
+			view = e
+			break
+		}
+	}
+	if view == nil {
+		t.Fatal("no view in the corpus to use")
+	}
+	reader := *view
+	for _, m := range []*model.Model{source, target} {
+		e := reader
+		e.Name = "[dbo].[reader]"
+		e.Relationships = slices.Clone(reader.Relationships)
+		for i, r := range e.Relationships {
+			if r.Name == "QueryDependencies" {
+				e.Relationships[i].Entries = []model.Entry{{Reference: &model.Reference{Name: "[dbo].[Cust]"}}}
+			}
+		}
+		m.Elements = append(m.Elements, &e)
+	}
+	for _, e := range source.Elements {
+		if e.Name == "[dbo].[Cust]" {
+			made := reader
+			made.Name = "[dbo].[Cust]"
+			*e = made
+		}
+	}
+	for _, on := range []bool{true, false} {
+		o := DefaultPublishOptions()
+		dropAll(&o)
+		o.ScriptRefreshModule = on
+		p, err := NewPlan(t.Context(), source, target, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := statementsOf(p); strings.HasSuffix(got, "EXECUTE sys.sp_refreshsqlmodule N'[dbo].[reader]';") != on || !strings.HasPrefix(got, "DROP SYNONYM [dbo].[Cust];\n") {
+			t.Errorf("%v: %s", on, got)
+		}
+	}
+}
+
+// A view that is bound to one that becomes a table, and that reads its new column, is dropped first: to
+// alter it would take both at once.
+func TestPlanCycle(t *testing.T) {
+	source, target := modelOf(t, "17/schema"), modelOf(t, "17/schema")
+	o := DefaultPublishOptions()
+	dropAll(&o)
+	var table *model.Element
+	for _, e := range source.Elements {
+		if e.Name == "[dbo].[Trust]" {
+			table = e
+		}
+	}
+	// In both models a bound view "over"; what it reads is the view "base" in one and a table in the other.
+	over := func(m *model.Model, text string) {
+		for _, e := range m.Elements {
+			if e.Type == "SqlView" && e.Name == "[sales].[Totals]" {
+				v := *e
+				v.Name = "[dbo].[over]"
+				v.Properties = slices.Clone(e.Properties)
+				for i, p := range v.Properties {
+					if p.Name == "QueryScript" {
+						v.Properties[i].Value = strings.Replace(p.Value, " AS n", text, 1)
+					}
+				}
+				v.Relationships = slices.DeleteFunc(slices.Clone(e.Relationships), func(r model.Relationship) bool { return r.Name == "Columns" })
+				for i, r := range v.Relationships {
+					if r.Name == "QueryDependencies" {
+						v.Relationships[i].Entries = []model.Entry{{Reference: &model.Reference{Name: "[dbo].[base]"}}}
+					}
+				}
+				base := v
+				base.Name = "[dbo].[base]"
+				base.Relationships = slices.DeleteFunc(slices.Clone(v.Relationships), func(r model.Relationship) bool { return r.Name == "QueryDependencies" })
+				if m == source {
+					base = *table
+					base.Name = "[dbo].[base]"
+				}
+				m.Elements = append(m.Elements, &base, &v)
+				return
+			}
+		}
+		t.Fatal("no view")
+	}
+	over(source, " AS m") // as long, as the file has the length
+	over(target, " AS n")
+	verbs := func(p *Plan) string {
+		var out []string
+		for _, s := range p.Statements {
+			if strings.HasSuffix(s.Element.Name, "[over]") || strings.HasSuffix(s.Element.Name, "[base]") {
+				out = append(out, s.Action.String()+" "+s.Element.Name)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	const want = "drop [dbo].[over], drop [dbo].[base], create [dbo].[base], create [dbo].[over]"
+	p, err := NewPlan(t.Context(), source, target, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := verbs(p); got != want {
+		t.Errorf("got %s", got)
+	}
+
+	// One that is left alone although it differs is not to come back as in the source.
+	o.ExcludeObjectTypes = []string{"Views"}
+	w, err := o.work(t.Context(), source, target, ddl.New(source, model.Platform{Major: 17}), ddl.New(target, model.Platform{Major: 17}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range target.Elements {
+		if s := w.Pairs[e]; e.Type == "SqlView" && (s == nil) != (e.Name == "[dbo].[over]" || e.Name == "[dbo].[base]") {
+			t.Errorf("%s is paired with %v", e.Name, s)
+		}
+	}
+}

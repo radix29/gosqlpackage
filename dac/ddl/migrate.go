@@ -16,7 +16,20 @@ var ErrInTheWay = errors.New("something else is in its place")
 
 // Change is a difference to take out of a database: an element that only Source has is
 // created, one that only Target has is dropped, and one that both have is altered.
-type Change struct{ Source, Target *model.Element }
+type Change struct {
+	Source, Target *model.Element
+	// Replace is to drop Target and create Source instead of altering it. What is on Target goes along,
+	// and has to be among the changes to come back: [Work.Around] sees to it. Source is the same
+	// element as Target if it is to come back as it was.
+	Replace bool
+	// Columns is, of a table that is altered, the names of the columns in Target that nothing may
+	// refer to meanwhile, as they are dropped or get another type.
+	Columns []string
+	// Refresh is to have the server read a module again, which does not differ itself.
+	Refresh bool
+
+	replaces *model.Element // of what Migrate makes of one with Replace: what was there before
+}
 
 func (c Change) action() Action {
 	switch {
@@ -34,38 +47,49 @@ func (c Change) String() string { return c.action().String() + " " + label(c.ele
 
 // Migrate gives the batches that make changes to a database that is as the model of target, in
 // the order in which [Run] runs them. Both generators are for the version of that database; the
-// sources are of the model of source. What [Generator.Drops] gives is what to drop.
+// sources are of the model of source. What [Work.Around] gives is to be among changes.
 //
 // The stages are those of [Generator.CreateAll]. Something is dropped as early as it can be:
 // after all that rests on it, or that does so no longer once it is altered. Something is created
 // after what had its name or its place, and after what it needs.
 //
-// To alter is not supported yet.
+// To alter is not supported yet, other than with Replace. Changes that wait for each other are a
+// [CycleError]; one that is altered may do with Replace then.
 func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
+	changes = target.expand(changes)
 	batches := make([][]Statement, len(changes))
-	var problems []error
+	var problems, alterations []error
 	for i, c := range changes {
 		var err error
 		switch c.action() {
 		case Create:
-			if t := source.inlineIn(c.Source); t != nil && !slices.ContainsFunc(changes, func(x Change) bool { return x.Source == t && x.Target == nil }) {
-				batches[i], err = source.addInline(t, c.Source)
+			g := c.maker(source, target)
+			if t := g.inlineIn(c.Source); t != nil && !slices.ContainsFunc(changes, func(x Change) bool { return x.Source == t && x.Target == nil }) {
+				batches[i], err = g.addInline(t, c.Source)
 				break
 			}
-			batches[i], err = source.Create(c.Source)
+			batches[i], err = g.Create(c.Source)
 		case Drop:
 			batches[i], err = target.Drop(c.Target)
 		case Alter:
-			err = fmt.Errorf("ddl: %s: %w", c, ErrUnsupported)
+			if c.Refresh {
+				batches[i], err = source.refresh(c.Source)
+				break
+			}
+			alterations = append(alterations, fmt.Errorf("ddl: %s: %w", c, ErrUnsupported))
+			batches[i], _ = source.Create(c.Source) // for its stage
 		}
 		if err != nil {
 			problems = append(problems, err)
 		}
 	}
 	if len(problems) > 0 {
-		return nil, errors.Join(problems...)
+		return nil, errors.Join(append(problems, alterations...)...)
 	}
 	order, from, err := orderChanges(source, target, changes, batches)
+	if _, waits := errors.AsType[*CycleError](err); len(alterations) > 0 && !waits {
+		return nil, errors.Join(append(alterations, err)...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +104,71 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	again = append(again, off...)
 	return inStages(append(order, len(batches)), append(batches, again), append(from, stageNone)), nil
 }
+
+// maker is the generator for what c creates: that of target for what comes back as it was.
+func (c Change) maker(source, target *Generator) *Generator {
+	if c.Source != nil && c.Source == c.replaces {
+		return target
+	}
+	return source
+}
+
+// expand makes a drop and a creation of each change with Replace. What goes along with
+// something else has no drop of its own.
+func (g *Generator) expand(changes []Change) []Change {
+	if !slices.ContainsFunc(changes, func(c Change) bool { return c.Replace }) {
+		return changes
+	}
+	taken := map[*model.Element]bool{}
+	var next []*model.Element
+	for _, c := range changes {
+		if c.Target != nil && (c.Source == nil || c.Replace) && !taken[c.Target] {
+			taken[c.Target] = true
+			next = append(next, c.Target)
+		}
+	}
+	with := map[*model.Element][]*model.Element{}
+	for _, e := range g.elements {
+		for _, x := range g.goesWith(e) {
+			with[x] = append(with[x], e)
+		}
+	}
+	for len(next) > 0 {
+		x := next[0]
+		next = next[1:]
+		for _, e := range with[x] {
+			if !taken[e] {
+				taken[e] = true
+				next = append(next, e)
+			}
+		}
+	}
+	var out []Change
+	for _, c := range changes {
+		if !c.Replace {
+			out = append(out, c)
+			continue
+		}
+		if g.ownDrop(c.Target, taken) {
+			out = append(out, Change{Target: c.Target})
+		}
+		out = append(out, Change{Source: c.Source, replaces: c.Target})
+	}
+	return out
+}
+
+// CycleError is changes that wait for each other. It is an [ErrUnsupported].
+type CycleError struct{ Changes []Change }
+
+func (e *CycleError) Error() string {
+	var names []string
+	for _, c := range e.Changes {
+		names = append(names, c.String())
+	}
+	return fmt.Sprintf("ddl: %v: changes that wait for each other: %s", ErrUnsupported, strings.Join(names, ", "))
+}
+
+func (e *CycleError) Unwrap() error { return ErrUnsupported }
 
 // addInline gives the batch that adds a key or an index to a memory-optimized table that is there.
 func (g *Generator) addInline(table, e *model.Element) ([]Statement, error) {
@@ -194,6 +283,10 @@ func orderChanges(source, target *Generator, changes []Change, batches [][]State
 	}
 	e, g := target.targetNeeds(changes)
 	edges, guessed = append(edges, e...), append(guessed, g...)
+	if e, g, err = target.keptNeeds(changes, batches); err != nil {
+		return nil, nil, err
+	}
+	edges, guessed = append(edges, e...), append(guessed, g...)
 	if e, err = inTheWay(source, target, changes); err != nil {
 		return nil, nil, err
 	}
@@ -214,11 +307,11 @@ func orderChanges(source, target *Generator, changes []Change, batches [][]State
 	}
 	order, cycle, err := sortByNeeds(len(changes), compare, edges, guessed)
 	if cycle != nil {
-		var names []string
+		waits := &CycleError{}
 		for _, i := range cycle {
-			names = append(names, changes[i].String())
+			waits.Changes = append(waits.Changes, changes[i])
 		}
-		return nil, nil, fmt.Errorf("ddl: %w: changes that wait for each other: %s", ErrUnsupported, strings.Join(names, ", "))
+		return nil, nil, waits
 	}
 	if err != nil {
 		return nil, nil, err
@@ -228,16 +321,63 @@ func orderChanges(source, target *Generator, changes []Change, batches [][]State
 
 // sourceNeeds is what those that are created or altered need of each other.
 func (g *Generator) sourceNeeds(changes []Change, batches [][]Statement) (edges, guessed []deporder.Edge[int], err error) {
+	after := map[*model.Element]int{}
+	kept := map[int]bool{}
+	for i, c := range changes {
+		if c.Source == nil {
+			continue
+		}
+		if c.Source != c.replaces {
+			after[c.Source] = i
+			continue
+		}
+		// It comes back as it was, but what is of the source can need it by its name.
+		kept[i] = true
+		for _, e := range g.index.Named(c.Source.Name) {
+			if e.Type == c.Source.Type && g.isTop[e] {
+				after[e] = i
+			}
+		}
+	}
+	return g.needsAfter(after, func(i int) bool { return !kept[i] }, changes, batches)
+}
+
+// keptNeeds is the same for those that only the target has and that come back.
+func (g *Generator) keptNeeds(changes []Change, batches [][]Statement) (edges, guessed []deporder.Edge[int], err error) {
+	kept := func(i int) bool { return changes[i].Source != nil && changes[i].Source == changes[i].replaces }
+	after := map[*model.Element]int{}
+	some := false
+	for i, c := range changes {
+		switch some = some || kept(i); {
+		case c.replaces != nil:
+			after[c.replaces] = i
+		case c.Source != nil && c.Target != nil:
+			after[c.Target] = i
+		}
+	}
+	if !some {
+		return nil, nil, nil
+	}
+	return g.needsAfter(after, kept, changes, batches)
+}
+
+// needsAfter is what the changes of who need of the others, where after is the change that makes an
+// element of the model of g what it is to be.
+func (g *Generator) needsAfter(after map[*model.Element]int, who func(int) bool, changes []Change, batches [][]Statement) (edges, guessed []deporder.Edge[int], err error) {
 	var elements []*model.Element
 	var at []int
 	var theirs [][]Statement
-	for i, c := range changes {
-		if c.Source != nil {
-			elements, at, theirs = append(elements, c.Source), append(at, i), append(theirs, batches[i])
+	for _, e := range g.elements {
+		if i, ok := after[e]; ok {
+			elements, at, theirs = append(elements, e), append(at, i), append(theirs, batches[i])
 		}
 	}
 	edges, guessed = g.needs(elements, isBound)
-	if err := checkEarly(edges, elements, theirs); err != nil {
+	others := func(x deporder.Edge[int]) bool { return !who(at[x.From]) }
+	edges, guessed = slices.DeleteFunc(edges, others), slices.DeleteFunc(guessed, others)
+	// What is only refreshed is there all the time.
+	early := slices.DeleteFunc(slices.Clone(edges), func(x deporder.Edge[int]) bool { return changes[at[x.To]].Refresh })
+	if err := checkEarly(early, elements, theirs); err != nil {
 		return nil, nil, err
 	}
 	for _, all := range [][]deporder.Edge[int]{edges, guessed} {
@@ -288,6 +428,9 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 	turn := func(all []deporder.Edge[int]) (out []deporder.Edge[int]) {
 		for _, x := range all {
 			refers, to := at[elements[x.From]], at[elements[x.To]]
+			if changes[refers].Refresh || changes[to].Refresh {
+				continue // it refers to the same before and after
+			}
 			if changes[refers].action() == Alter && changes[to].action() == Alter {
 				continue // in the order of the source
 			}
@@ -415,7 +558,11 @@ func inTheWay(source, target *Generator, changes []Change) ([]deporder.Edge[int]
 		if c.action() != Create {
 			continue
 		}
-		if t := source.indexed(c.Source); t != nil && c.Source.Type != "SqlStatistic" {
+		if j, ok := at[c.replaces]; ok {
+			edges = append(edges, deporder.Edge[int]{From: i, To: j, Bound: true})
+		}
+		maker := c.maker(source, target)
+		if t := maker.indexed(c.Source); t != nil && c.Source.Type != "SqlStatistic" {
 			for _, e := range target.index.Named(t.Name) {
 				for _, k := range target.clustered[e] {
 					if _, changes := at[k]; !changes && isTrue(k, "IsDisabled") {
@@ -424,7 +571,7 @@ func inTheWay(source, target *Generator, changes []Change) ([]deporder.Edge[int]
 				}
 			}
 		}
-		for _, p := range source.places(c.Source, fold) {
+		for _, p := range maker.places(c.Source, fold) {
 			if _, inline := c.Source.InlineName(); inline && !strings.HasPrefix(p.what, "the ") {
 				continue // the server makes up another
 			}

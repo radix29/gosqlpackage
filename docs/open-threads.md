@@ -83,6 +83,7 @@ planned features are in `docs/plan.md`, its open questions there too.
 - A disabled constraint that the server named has that name as its own after we create it, and `compare` then sees two constraints: each Publish would drop and create it
   again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
 - A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.
+- An index or key in a read-only filegroup cannot be dropped (3740, 1924), which `Work.Around` does not know: the plan fails when it runs. `IsReadOnly` of the filegroup tells.
 - A trigger of the database that is there can refuse or undo what a plan does: `DisableAndReenableDdlTriggers` (W35).
 
 - `REVOKE CONNECT` after `CREATE USER` is written also for a project that does not grant

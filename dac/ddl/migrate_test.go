@@ -40,7 +40,7 @@ func migrated(t *testing.T, source, target []*model.Element, late ...string) str
 		case nil:
 			changes = append(changes, Change{Source: e})
 		default:
-			changes = append(changes, Change{e, was})
+			changes = append(changes, Change{Source: e, Target: was})
 		}
 		delete(names, e.Type+e.Name)
 	}
@@ -259,11 +259,16 @@ func TestInlineIndexOfTableThatStays(t *testing.T) {
 		t.Errorf("%v, %s", err, got)
 	}
 
-	all := func(*model.Element) bool { return true }
 	last := named(t, m, "SqlIndex", "[dbo].[MemOnly].[ix_only]")
-	if drop, kept := g.Drops([]*model.Element{last}, all, nil, nil); len(drop) > 0 || len(kept) != 1 || !strings.Contains(kept[0].String(), "needs an index such") {
+	if drop, kept := drops(g, last); len(drop) > 0 || len(kept) != 1 || !strings.Contains(kept[0].String(), "needs an index such") {
 		t.Errorf("the last index: %v, %v", drop, kept)
 	}
+}
+
+// drops is what becomes of gone when all else stays as it is, but for what has to make way.
+func drops(g *Generator, gone ...*model.Element) (drop []*model.Element, kept []Refused) {
+	a := Work{Source: New(&model.Model{}, g.target), Target: g, Gone: gone, Wanted: func(*model.Element) bool { return true }}.Around()
+	return a.Drop, a.Kept
 }
 
 // A permission goes before the option that it rests on, which stays as long as it does.
@@ -285,7 +290,7 @@ func TestRevokeOptions(t *testing.T) {
 	if got := text(out); err != nil || got != want {
 		t.Errorf("%v, %s", err, got)
 	}
-	if drop, kept := g.Drops([]*model.Element{first}, func(*model.Element) bool { return true }, nil, nil); len(drop) > 0 || len(kept) != 1 {
+	if drop, kept := drops(g, first); len(drop) > 0 || len(kept) != 1 {
 		t.Errorf("%v, %v", drop, kept)
 	}
 	// Nor can the user who granted the option go.
@@ -294,7 +299,7 @@ func TestRevokeOptions(t *testing.T) {
 	m.Elements = append(m.Elements, third)
 	user := named(t, m, "SqlUser", "[app_user]")
 	m.Elements = slices.DeleteFunc(m.Elements, func(e *model.Element) bool { return e.Type == "SqlProcedure" }) // one runs as the user
-	_, kept := New(m, model.Platform{}).Drops([]*model.Element{user}, func(*model.Element) bool { return true }, nil, nil)
+	_, kept := drops(New(m, model.Platform{}), user)
 	if len(kept) != 1 || !strings.Contains(kept[0].String(), "[Grant.Select.Object].[app_role].[app_user].[dbo].[Docs] would go with it") {
 		t.Errorf("%v", kept)
 	}
@@ -308,11 +313,10 @@ func TestLastGraphIndex(t *testing.T) {
 	}
 	a, b := index("a"), index("b")
 	g := New(&model.Model{Elements: []*model.Element{related("SqlTable", "[dbo].[n]"), a, b}}, model.Platform{})
-	all := func(*model.Element) bool { return true }
-	if drop, _ := g.Drops([]*model.Element{a}, all, nil, nil); len(drop) != 1 {
+	if drop, _ := drops(g, a); len(drop) != 1 {
 		t.Errorf("one of two: %v", drop)
 	}
-	if drop, kept := g.Drops([]*model.Element{a, b}, all, nil, nil); len(drop) != 1 || len(kept) != 1 {
+	if drop, kept := drops(g, a, b); len(drop) != 1 || len(kept) != 1 {
 		t.Errorf("both: %v, %v", drop, kept)
 	}
 }

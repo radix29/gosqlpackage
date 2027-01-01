@@ -152,33 +152,17 @@ func (s *liveServer) migrate(t *testing.T, c *sql.Conn, p *Plan) {
 func TestLivePlan(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"names", "schema", "types", "attributes", "fulltext", "search", "memory", "database", "order", "extra"} {
+	for _, name := range planned {
 		t.Run(name, func(t *testing.T) {
 			s.skipWithout(t, name)
 			t.Parallel()
 			database := "gosmo_plan_" + name
-			switch name {
-			case "database", "order", "extra":
-				batches, err := oracle.CorpusBatches("ddl/testdata/"+name+".sql", s.major)
-				if err != nil {
-					t.Fatal(err)
-				}
-				c := s.session(t, database, "")
-				for _, b := range batches {
-					if _, err := c.ExecContext(t.Context(), b); err != nil {
-						t.Fatalf("%v\n%s", err, b)
-					}
-				}
-			default:
-				s.source(t, name, database)
-			}
-			c := s.use(t, database)
+			c := s.toPlan(t, name, database)
 			disable := func() {
 				if _, err := c.ExecContext(t.Context(), "DISABLE TRIGGER ALL ON DATABASE"); err != nil {
 					t.Fatal(err)
 				}
 			}
-			disable()
 			o := DefaultPublishOptions()
 			// These are disabled, since one that is there refuses what the others do.
 			o.Compare = compare.Options{Normalize: s.db, IgnoreDdlTriggerState: true}
@@ -427,9 +411,10 @@ func TestLiveDropOptions(t *testing.T) {
 // changesOf is the changes of a plan but for alterations.
 func changesOf(t *testing.T, source, target *model.Model, o PublishOptions) []compare.Change {
 	t.Helper()
-	changes, _, err := o.changes(t.Context(), source, target, ddl.New(source, model.Platform{Major: 17}), ddl.New(target, model.Platform{Major: 17}))
+	w, err := o.work(t.Context(), source, target, ddl.New(source, model.Platform{Major: 17}), ddl.New(target, model.Platform{Major: 17}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	changes := w.planOf(w.Around(), nil).Changes
 	return slices.DeleteFunc(changes, func(c compare.Change) bool { return c.Kind == compare.Alter })
 }

@@ -154,7 +154,8 @@ reads both sides, the package's scripts and `dbo.__RefactorLog`, and maps the pr
 
 `Plan.Run` (`dac/run.go`) makes the changes itself. Before the first it reads the target again and compares it with the one of the plan, and asks the guards; up to there, and after a backup that failed, there is no result. Then all is on one
 session, which single-user mode and temporary tables of the package's scripts need: `ddl.Run` over the statements, or, in transactions, one after the other. Whatever ends it, `giveBack` rolls back, switches the triggers on and lets all users in, on
-another session if its own is gone. `batchesOf` (`dac/sqlcmd.go`) does what sqlcmd does with the package's scripts.
+another session if its own is gone. The rows of a package (`RowsOfPackage`, `RunOptions.Rows`) are for a `rowsPhase` (`dac/replace_rows.go`), on sessions of its own: it switches off what is in the way, empties the tables in
+one transaction, and goes on with the loaders, indexes and constraints of `importer`; whatever ends it, its own `giveBack` switches all on again. `batchesOf` (`dac/sqlcmd.go`) does what sqlcmd does with the package's scripts.
 `internal/cli/publish.go` is the action: the `deployment` of `script.go`, whose connection it goes on with, and the codes of what ends a run.
 
 `dac.Register` (`dac/register.go`) keeps the schema of a database in `msdb`, as a package in the form of Microsoft's registration (`asRegistered`), and `dac.ReadRegistration` reads what either tool put there. `dac.FindDrift` (`dac/drift.go`) compares
@@ -167,3 +168,91 @@ and the changes, one after them.
 row, every other part to its end. It lists the damage it finds, what of the model is
 not known, and the rows of each table.
 
+## Behaviour
+
+### Targets
+
+SQL Server 2016 SP1 and later, and Azure SQL Database and Managed Instance by
+design. **Azure cannot be tested today** (`docs/plan.md` S4); until it is, it is labelled
+untested and recorded in `docs/unverified.md`. Synapse and Fabric: refused.
+Publishing to an older version than the package's platform is refused unless
+`AllowIncompatiblePlatform`.
+
+### Large data and memory
+
+- Export: N readers (default 8, `MaxParallelism`), each encoding and compressing
+  a part of about 4 MiB in memory; one writer appends finished parts to the zip
+  (`zip.CreateRaw`). **No temporary copy of the data**, where Microsoft needs up
+  to the size of the database.
+- Every column is cast on the server to binary: text, `xml` and `json` to UTF-16 bytes, so the
+  reader copies; the rest to the server's own bytes, which are exact and hardly ever slower than
+  the driver's values (`docs/format.md` § Reading rows with go-mssqldb).
+- Import: parts are independent, so each is one bulk load and one commit; N at a
+  time. The zip is read through its index; parts stream.
+- Limit: `N × (part + the largest single value)`, because the driver holds a
+  whole `(max)` value. Target: under 300 MB for a 10 GB database whose values
+  are under 1 MB. A 2 GB value needs that much memory; documented.
+- `sql_variant` columns, and `varchar` columns whose code page is not the
+  database's, cannot go through the driver. Those tables load into a `#stage`
+  table (`nvarchar`, `varbinary`) and are moved by `INSERT … SELECT`.
+  This keeps `sql_variant` types that Microsoft's own Import loses.
+
+### Consistency
+
+Export reads each table by itself, as Microsoft's does. If the database allows
+snapshot isolation, `/p:SnapshotIsolation=True` makes all readers use it, still not at one common instant. A
+database snapshot, made by the user and exported instead, gives one instant on SQL Server.
+The default is Microsoft's behaviour, stated in the output (`docs/plan.md` S3).
+
+### Cancellation, progress, failure
+
+- Every call takes a context. Output goes to a temporary name and is renamed
+  when complete, so a cancelled Export leaves no file.
+- Progress: phase, object, rows and bytes done, total from the catalog.
+- Import that fails or is cancelled leaves the new database and says so, with
+  what was loaded. It never drops it by itself.
+- Import refuses an existing database that is not empty.
+- Publish runs batch by batch; on failure it reports the step, the statement and
+  what is already applied, and points at `IncludeTransactionalScripts`.
+
+### Data-loss safeguards on Publish
+
+1. `BlockOnPossibleDataLoss=True` by default: Microsoft's guard before each
+   risky step, in Script and Publish. Publish also checks before **anything**
+   runs, so a blocked publish changes nothing. With a pre-deployment script,
+   which may legitimately move the rows first, that early check only warns, and a
+   guard can then stop a publish that is part-way.
+2. Dropping a table or column, narrowing or converting a type, a NOT NULL column
+   without a default, and a rebuild are each an alert, in the report, the
+   script's head and the plan's alerts.
+3. `DropObjectsNotInSource=False` by default. Constraints, indexes, DML
+   triggers, statistics and extended properties are dropped by default, as by
+   Microsoft, so each such drop is listed as an alert too. Objects of a type we
+   do not support are never dropped, and **a table carrying an object or
+   attribute we do not model is never rebuilt or dropped**: `DROP TABLE` takes a
+   full-text index with it without a word.
+4. A rebuild counts rows in the old and new table before dropping the old one,
+   inside its transaction. Ours, additional.
+5. An `Uncertain` change never causes a rebuild or a drop of data.
+6. Publish reads the target's model again just before running, compares it with
+   the one the plan was made from, and stops on any difference. Modification
+   dates would miss grants, role members, statistics and extended properties.
+7. Rows of the package replace those of the target, by all tables or none until the load begins, and never if that would
+   leave a row of another table without what it refers to. No guard: that is what such a package is for.
+8. `CreateNewDatabase=True` over an existing database emits `DROP DATABASE`. It
+   goes ahead, with a warning of ours; `/ConfirmDatabase:` with another
+   name refuses it (`docs/plan.md` S2).
+
+### Comparison
+
+Matching: by type family and name, by the database's collation. Unnamed
+constraints match by table and column, or by content. Then, per property, in
+order, stopping at the first equal: exact text; tokens, ignoring what the
+options ignore; the server's normal form, from a `#temp` table; else a change,
+marked `Uncertain` when only an expression's text differs.
+
+The `#temp` step is what makes project-built packages usable. It writes only to
+tempdb. It cannot call user functions, so a column of the type that the function
+gives stands in for each call, and the call is put back afterwards. Offline, or where that fails, the change is reported as uncertain rather
+than hidden. Publish applies it, and lists it, since skipping could leave a real
+change out.

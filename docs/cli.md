@@ -228,13 +228,18 @@ profile, the rename log and what is refused are as there; the target is a databa
 - `/p:BackupDatabaseBeforeChanges=True` puts a backup into the default folder of the server: `backup`.
 - `/DeployScriptPath:` and `/DeployReportPath:` are written before the changes, and stay when these fail.
 - A SQLCMD variable without a value is an error.
-- **Rows in the package are not loaded yet**: such a package is `UNSUPPORTED` (11). `/p:AllowUnsupportedObjects=True` publishes the schema alone. Microsoft's puts them in the place of the rows of the target.
+- **Rows in the package take the place of those of their tables**, as with Microsoft's, after the changes and the package's scripts; a warning names the tables that had some. A table that the package has no rows for keeps its own.
+  - If rows of such a table refer to a table that is replaced, Publish is `BLOCKED` before the first change, or after the package's scripts if it has any, and all rows stay. A foreign key with `ON DELETE CASCADE` or `SET NULL`
+    does that to them, with a warning.
+  - The tables are emptied in one transaction, and then loaded, `/MaxParallelism:` files at a time (8). If that fails or is cancelled, they have a part of the rows: publish again. Triggers, constraints and versioning are on again.
+  - `/p:DisableIndexesForDataPhase=` (True) rebuilds the nonclustered indexes after the load, online where the server can; `/p:RebuildIndexesOfflineForDataPhase=True` is faster, and has others wait.
+    `/p:DisableParallelismForEnablingIndexes=` and `/p:PreserveIdentityLastValues=` are as with Import. Without rows these have no effect, with a warning.
 - **`/p:RegisterDataTierApplication=True`** registers the database in `msdb` after the changes, with the schema that it has then and the name and version of the package. If it is registered already and has
   changed since (§ DriftReport), Publish is `BLOCKED` before the first change, with the set `drift`; `/p:BlockWhenDriftDetected=False` goes on. Only a Publish that registers looks, as with Microsoft's, and not with
   `/p:CreateNewDatabase=True`. A login that may not register is refused before the first change: a new registration needs `dbcreator`, another one `sysadmin` or the owner of the database.
 - `/p:CommandTimeout=` is for reading the catalog and for the guards, `/p:LongRunningCommandTimeout=` for each statement and each batch of the package's scripts.
 
-Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`, and `registered` when it was to be. Sets: those of Script, and if there are any `messages`
+Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`, `rows` if the package has some, and `registered` when it was to be. Sets: those of Script, `tables` with the rows that were loaded (`schema`, `table`, `rows`), and if there are any `messages`
 of the package's scripts (`phase`, `message`) and `failed` (`action`, `type`, `object`). The diagnostic log has the progress.
 
 ## Properties of Publish
@@ -258,8 +263,11 @@ of the package's scripts (`phase`, `message`) and `failed` (`action`, `type`, `o
   after the value that it had in the source; `PopulateFilesOnFileGroups` (True) gives a new filegroup a file; `DisableAndReenableDdlTriggers` (True) has the triggers of the database off meanwhile;
   `DeployDatabaseInSingleUserMode` (False); `PerformIndexOperationsOnline` (False), which not every edition takes.
 - **In a script only**: `ScriptDeployStateChecks` (False) begins it with a look at the state of the database, and `CommentOutSetVarDeclarations` (False) puts its `:setvar` lines in a comment.
-- **Without effect, and without a warning**: `VerifyDeployment`, `TreatVerificationErrorsAsWarnings`, `UnmodifiableObjectWarnings`, `IgnoreFileSize`, `IgnoreFileAndLogFilePath`, `IgnoreTablePartitionOptions`. What cannot be done is always refused
-  before the first change, whatever `VerifyDeployment` is. `ScriptFileSize` has none either, with a warning.
+- **Without effect, with a warning**: `VerifyDeployment=False`, `TreatVerificationErrorsAsWarnings=True` and `ScriptFileSize=True`. What cannot be done is always refused before the first change. With the first two Microsoft's goes on
+  where something that only the target has is in the way: it drops a foreign key or an index, or takes the `SCHEMABINDING` of a view. Here that comes back as it was; if it cannot, as its column goes, Publish is refused:
+  drop it first, or give `/p:DropObjectsNotInSource=True` or the option of its type.
+- **Without effect, and without a warning**: `UnmodifiableObjectWarnings`, which silences Microsoft's messages on database files that differ, `IgnoreFileSize`, `IgnoreFileAndLogFilePath`: a package with files is refused.
+  `IgnoreTablePartitionOptions` too.
 
 ## DriftReport
 
@@ -283,7 +291,7 @@ Of the command line of sqlpackage 170.4. Each is accepted at its default, and is
 - **Not yet, Extract and Export**: `ExtractTarget` but for `DacPac`, `ScriptSortElementsByName`, `ExtractUsageProperties`, `ExtractApplicationScopedObjectsOnly=False`, `VerifyFullTextDocumentTypesSupported`,
   `IgnoreIndexesStatisticsOnEnclaveEnabledColumns`.
 - **Not yet, Publish**: `AllowDropBlockingAssemblies`, `NoAlterStatementsToChangeClrTypes`, `IncludeCompositeObjects`, `IsAlwaysEncryptedParameterizationEnabled`, `EnclaveAttestationProtocol`, `EnclaveAttestationUrl`,
-  `DoNotAlterChangeDataCaptureObjects=False`, `DoNotAlterReplicatedObjects=False`, `IgnoreCryptographicProviderFilePath=False`, `IgnoreFullTextCatalogFilePath=False`, `IgnoreRouteLifetime=False`; and the rows of a package (§ Publish).
+  `DoNotAlterChangeDataCaptureObjects=False`, `DoNotAlterReplicatedObjects=False`, `IgnoreCryptographicProviderFilePath=False`, `IgnoreFullTextCatalogFilePath=False`, `IgnoreRouteLifetime=False`.
 - **Never**: what loads .NET assemblies (`AdditionalDeploymentContributors`, `AdditionalDeploymentContributorPaths`, `AdditionalDeploymentContributorArguments`, `RunDeploymentPlanExecutors`, `ImportContributors`,
   `ImportContributorPaths`, `ImportContributorArguments`); Parquet files in Azure (`AzureStorageBlobEndpoint`, `AzureStorageContainer`, `AzureStorageKey`, `AzureStorageRootPath`, `AzureSharedAccessSignatureToken`);
   Synapse (`DoNotDropDatabaseWorkloadGroups`, `DoNotDropWorkloadClassifiers`, `IgnoreDatabaseWorkloadGroups`, `IgnoreWorkloadClassifiers`); `AllowExternalLibraryPaths`, `AllowExternalLanguagePaths`; `/DiagnosticsPackageFile:`.

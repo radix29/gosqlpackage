@@ -93,7 +93,7 @@ type support int
 
 const (
 	supported support = iota
-	later             // refused, but for its default: docs/plan.md says when
+	later             // refused, but for its default: wanted, see docs/plan.md
 	never             // the same, for good
 	ignored           // accepted without effect, with a warning
 )

@@ -34,8 +34,9 @@ func TestPublishRefuses(t *testing.T) {
 		exit int
 		want string
 	}{
-		{"/sf:" + rows, 11, "has rows of tables"},
-		{"/sf:" + rows + " /p:AllowUnsupportedObjects=True", 3, "127.0.0.1"},
+		{"/sf:" + rows, 3, "127.0.0.1"},
+		{"/sf:" + rows + " /mp:0", 2, "/MaxParallelism:0"},
+		{"/sf:" + asDacpac(t, testPackage(t, "", nil, 0)) + " /p:DisableIndexesForDataPhase=False", 3, "127.0.0.1"},
 		{"/sf:" + shopFile, 2, "have no value: Region"},
 		{"/sf:" + emptyFile + " /p:DatabaseMaximumSize=-1", 2, "DatabaseMaximumSize"},
 		{"/sf:x.bacpac", 2, ".dacpac"},
@@ -45,6 +46,29 @@ func TestPublishRefuses(t *testing.T) {
 		exit, stdout, stderr := runMain(append([]string{"/a:Publish", "/tsn:127.0.0.1,9", "/tdn:shop", "/tu:u", "/tp:x"}, strings.Fields(c.args)...)...)
 		if exit != c.exit || !strings.Contains(stdout+stderr, c.want) {
 			t.Errorf("%s: exit %d: %s", c.args, exit, stderr)
+		}
+	}
+}
+
+// The properties on the verification of a plan give a warning if they are not at their defaults, and
+// UnmodifiableObjectWarnings, which only silences messages, gives none.
+func TestVerificationProperties(t *testing.T) {
+	for _, action := range []string{"Publish", "Script", "DeployReport"} {
+		for property, warns := range map[string]bool{
+			"VerifyDeployment=False": true, "VerifyDeployment=True": false,
+			"TreatVerificationErrorsAsWarnings=True": true, "TreatVerificationErrorsAsWarnings=False": false,
+			"UnmodifiableObjectWarnings=False": false,
+		} {
+			r, err := Read([]string{"/a:" + action, "/sf:" + emptyFile, "/tsn:127.0.0.1,9", "/tdn:shop", "/tu:u", "/tp:x", "/p:" + property}, Env{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = r.deployment(t.Context())
+			name, _, _ := strings.Cut(property, "=")
+			got := slices.ContainsFunc(r.Warnings, func(w string) bool { return strings.HasPrefix(w, "/p:"+name+"= has no effect here: ") })
+			if e, ok := errors.AsType[*output.Error](err); !ok || e.Code != output.CodeConnectionFailed || got != warns {
+				t.Errorf("%s %s: %v, warnings %q", action, property, err, r.Warnings)
+			}
 		}
 	}
 }
@@ -78,7 +102,7 @@ func TestDriftReportRefuses(t *testing.T) {
 
 func TestPublishError(t *testing.T) {
 	for err, want := range map[error]output.Code{
-		dac.ErrDataLoss: output.CodeBlocked, dac.ErrChanged: output.CodeBlocked, dac.ErrConfirm: output.CodeBlocked, dac.ErrOptions: output.CodeUsageError,
+		dac.ErrDataLoss: output.CodeBlocked, dac.ErrChanged: output.CodeBlocked, dac.ErrConfirm: output.CodeBlocked, dac.ErrReferred: output.CodeBlocked, dac.ErrOptions: output.CodeUsageError,
 		errors.New("other"): output.CodeGeneralError,
 	} {
 		for _, started := range []bool{false, true} {

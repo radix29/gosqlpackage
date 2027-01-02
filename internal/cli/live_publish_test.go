@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -108,5 +109,73 @@ func TestLivePublishVariable(t *testing.T) {
 	var got string
 	if err := db.QueryRowContext(t.Context(), "SELECT n FROM "+name+".dbo.V").Scan(&got); err != nil || !strings.HasPrefix(got, name+" ") || strings.Contains(got, "$(") {
 		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// TestLivePublishRows puts the rows of a package in the place of others, and is stopped by a row that refers to one of them.
+func TestLivePublishRows(t *testing.T) {
+	const name = "gsp_cli_publish_rows"
+	db, run, side := liveDatabase(t, name)
+	run(t.Context(), "CREATE DATABASE "+name)
+	run(t.Context(), "CREATE TABLE "+name+".dbo.T (id int NOT NULL); INSERT "+name+".dbo.T VALUES (7), (8)")
+	args := append(side("t"), "/a:Publish", "/sf:"+asDacpac(t, testPackage(t, "", ints(1, 2, 3), 3)))
+	rows := func(want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRowContext(t.Context(), "SELECT CONCAT(COUNT(*), ' ', MIN(id), ' ', MAX(id)) FROM "+name+".dbo.T").Scan(&got); err != nil || got != want {
+			t.Errorf("rows %q, %v, want %q", got, err, want)
+		}
+	}
+	for _, x := range []struct {
+		property string
+		exit     int
+		want     []string
+	}{
+		{"", 0, []string{"COMPLETE: true", "ROWS: 3", "dbo    | T     | 3", "in the place of those that were in [dbo].[T]"}},
+		{"/p:RebuildIndexesOfflineForDataPhase=True", 0, []string{"ROWS: 3"}},
+	} {
+		exit, stdout, stderr := runMain(append(args, strings.Fields(x.property)...)...)
+		for _, want := range x.want {
+			if exit != x.exit || !strings.Contains(stdout, want) || strings.Contains(stdout+stderr, "has no effect") {
+				t.Errorf("exit %d, no %q in\n%s%s", exit, want, stdout, stderr)
+			}
+		}
+		rows("3 1 3")
+	}
+	run(t.Context(), "CREATE UNIQUE INDEX U ON "+name+".dbo.T (id); CREATE TABLE "+name+".dbo.R (id int)")
+	run(t.Context(), "USE "+name+"; ALTER TABLE dbo.R ADD CONSTRAINT F FOREIGN KEY (id) REFERENCES dbo.T (id); INSERT dbo.R VALUES (3); INSERT dbo.T VALUES (4); USE master")
+	exit, stdout, _ := runMain(append(args, "/p:DropIndexesNotInSource=False")...)
+	if exit != 7 || !strings.Contains(stdout, "[dbo].[R] to [dbo].[T] by [dbo].[F]") || !strings.Contains(stdout, "Nothing was changed.") {
+		t.Errorf("referred: exit %d\n%s", exit, stdout)
+	}
+	rows("4 1 4")
+}
+
+// TestLivePublishVerification has something that only the target has in the way of a change. Microsoft's Publish goes on with VerifyDeployment=False and
+// drops the index for good; ours puts it back. With a column that goes, a view bound to the schema is refused whatever the property is.
+func TestLivePublishVerification(t *testing.T) {
+	const name = "gsp_cli_publish_verify"
+	db, run, side := liveDatabase(t, name)
+	run(t.Context(), "CREATE DATABASE "+name)
+	run(t.Context(), "CREATE TABLE "+name+".dbo.T (id smallint NOT NULL); CREATE INDEX I ON "+name+".dbo.T (id)")
+	args := append(side("t"), "/a:Publish", "/sf:"+asDacpac(t, testPackage(t, "", nil, 0)), "/p:DropIndexesNotInSource=False", "/p:BlockOnPossibleDataLoss=False")
+	publish := func(property string, wantExit int, want ...string) {
+		t.Helper()
+		exit, stdout, stderr := runMain(append(slices.Clone(args), "/p:"+property)...)
+		for _, w := range append(want, "/p:"+property[:strings.Index(property, "=")]+"= has no effect here") {
+			if exit != wantExit || !strings.Contains(stdout, w) {
+				t.Errorf("%s: exit %d, no %q in\n%s%s", property, exit, w, stdout, stderr)
+			}
+		}
+	}
+	publish("VerifyDeployment=False", 0, "COMPLETE: true")
+	var got string
+	if err := db.QueryRowContext(t.Context(), "SELECT CONCAT(TYPE_NAME(c.system_type_id), ' ', i.name) FROM "+name+".sys.columns c JOIN "+name+".sys.indexes i ON i.object_id = c.object_id AND i.name = 'I' WHERE c.name = 'id'").Scan(&got); err != nil || got != "int I" {
+		t.Errorf("%q, %v", got, err)
+	}
+	run(t.Context(), "ALTER TABLE "+name+".dbo.T ADD gone int")
+	run(t.Context(), "EXEC "+name+".sys.sp_executesql N'CREATE VIEW dbo.V WITH SCHEMABINDING AS SELECT gone FROM dbo.T'")
+	for _, property := range []string{"VerifyDeployment=False", "TreatVerificationErrorsAsWarnings=True"} {
+		publish(property, 11, "SqlView [dbo].[V] stays, which needs it", "Nothing was changed.")
 	}
 }

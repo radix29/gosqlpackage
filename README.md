@@ -40,7 +40,7 @@ Targets: `linux`, `darwin` and `windows`, each `amd64` and `arm64`.
 | Document | What |
 |---|---|
 | `docs/cli.md` | command line, output, exit codes |
-| `docs/plan.md` | features, design, phases |
+| `docs/plan.md` | open steps, decisions, what is not implemented |
 | `docs/format.md` | what DACPAC and BACPAC files are |
 | `ARCHITECTURE.md` | packages |
 | `CONTRIBUTING.md` | checks and pull requests |

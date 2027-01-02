@@ -137,6 +137,7 @@ type importer struct {
 	bytes       int64
 	total       int64
 	indexes     map[int][]disabledIndex // by the table's object_id
+	online      bool                    // rebuild them so
 	constraints []constraint            // as created
 }
 
@@ -527,14 +528,22 @@ func (im *importer) run(ctx context.Context) error {
 		if im.constraints, err = r.constraints(ctx); err != nil || im.o.KeepIndexes {
 			return err
 		}
-		im.indexes, err = r.disableIndexes(ctx, im.files)
+		filled, err := r.tableIDs(ctx, im.files)
+		if err != nil {
+			return err
+		}
+		im.indexes, err = r.disableIndexes(ctx, filled)
 		return err
 	}); err != nil {
 		return err
 	}
 	if len(im.files) > 0 {
 		im.begin(ImportRows)
-		if err := im.load(ctx); err != nil {
+		loaders, err := im.loaders(ctx)
+		if err != nil {
+			return err
+		}
+		if err := im.load(ctx, loaders); err != nil {
 			return err
 		}
 		im.begin(ImportIndexes)

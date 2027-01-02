@@ -729,9 +729,21 @@ From scripts and reports generated against drifted databases. [O] unless noted.
 - **What Publish does with the package's own scripts** (2025): `GO 3` runs the batch three times; `:setvar` counts; `:on error ignore` goes on after an error, and sqlpackage fails at the end; `:r` is "not supported"; `!!` goes to the
   server, which refuses it; `GO;` is a call of a procedure `GO`. A variable without a value is an error, but not in a comment. `DatabaseName`, `DefaultFilePrefix`, `DefaultDataPath` and `__IsSqlCmdEnabled` have values. A batch goes on after
   a `RAISERROR`, and no other batch runs after it. Messages of `PRINT` are shown. Not seen: what it leaves after a failure in single-user mode or with the triggers off.
-- Without an effect on the script: `VerifyDeployment`, `RegisterDataTierApplication`, `DatabaseEdition` and its like, `UnmodifiableObjectWarnings`, `PreserveIdentityLastValues`, `ScriptFileSize`, `IgnoreFileSize`; and rows in the package.
+- Without an effect on the script: `RegisterDataTierApplication`, `DatabaseEdition` and its like, `UnmodifiableObjectWarnings`, `PreserveIdentityLastValues`, `ScriptFileSize`, `IgnoreFileSize`; and rows in the package.
+- **The verification of the plan** (170.4, on 2025; the schema-bound view on 2016 too) is about what only the target has and is in the way: an index or a foreign key that would be "dropped and not re-created" (SQL72032), a schema-bound view (SQL72030, SQL72031).
+  By default these end Publish and Script. `TreatVerificationErrorsAsWarnings=True` shows them as messages and goes on, `VerifyDeployment=False` goes on without a word, with the same script: the index or key is dropped and stays gone,
+  the view loses its `SCHEMABINDING`. Neither changes `AllowTableRecreation=False` (SQL74503), another platform, or the collation (SQL72030 too). An index or foreign key on a column that goes is not noticed: the server refuses the `DROP COLUMN` (5074).
+- `UnmodifiableObjectWarnings=False` leaves out two messages for a database file (`SqlFile`, only in packages of projects) that has another definition in the target: it "will not be altered". The script is the same, and
+  `IgnoreFileSize=False`, `IgnoreFileAndLogFilePath=False` and `ScriptFileSize=True` change nothing of that.
 - **Publish loads the rows of a DACPAC** (`ExtractAllTableData=True`), after the changes and with the nonclustered indexes disabled, and **they replace those of the table** (2025): a row that only the target had was gone,
-  a changed one was as in the package, without a word or a guard. Foreign keys are trusted afterwards; the identity goes on after what it was.
+  a changed one was as in the package, without a word or a guard. A trace on 2025 with 170.4:
+  - It comes after both scripts of the package, the check of the new constraints and the end of single-user mode, and outside the transaction of `IncludeTransactionalScripts`.
+  - A table that the package has no rows for keeps its own. `ExcludeObjectTypes=Tables` changes nothing of it.
+  - Of the tables with rows, the triggers and then the constraints that are on are switched off, then versioning and the period. `TRUNCATE`, or `DELETE TOP (1000)` in a loop for one that a foreign key of another table or an
+    indexed view names. Then as Import: indexes off but for the primary key of a table with change tracking, bulk loads, `REBUILD WITH (ONLINE = ON)`, the period, constraints `WITH CHECK`, triggers.
+  - **A row of another table that refers to an emptied one ends it half way** (547): other tables are empty then, and their triggers, constraints and versioning off. A foreign key that cascades takes those rows along
+    without a word; one that is disabled does nothing.
+  - The identity goes on after the last row that is loaded, or after what it was where `DELETE` was used. `PreserveIdentityLastValues=True` does nothing.
 - **DeployReport**: `DeploymentReport` (`…/dac/DeployReport/2012/02`) with
   `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`
   (`Drop`, `Create`, `Alter`, `Rename`, `MoveSchema`, `TableRebuild`, `Refresh`, `UnbindTable`, `RebindTable`, `UnbindSchemabinding`, `RebindSchemabinding`) of `Item Value Type`. An `Issue` of an item has the `Id` of a `DataIssue`. A new

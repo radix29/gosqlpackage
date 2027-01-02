@@ -15,16 +15,23 @@ import (
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
-// load loads the files of rows, as many at a time as the options say.
-func (im *importer) load(ctx context.Context) error {
+// loaders prepares the load of each of the files of rows.
+func (im *importer) loaders(ctx context.Context) ([]*tableLoader, error) {
 	db, x := im.s.DatabaseRef(im.name), im.model.Index()
 	loaders := make([]*tableLoader, len(im.files))
-	most := 0
 	for i, f := range im.files {
 		var err error
 		if loaders[i], err = newTableLoader(ctx, db, x, f.element, f.data); err != nil {
-			return err
+			return nil, err
 		}
+	}
+	return loaders, nil
+}
+
+// load loads the files of rows, as many at a time as the options say.
+func (im *importer) load(ctx context.Context, loaders []*tableLoader) error {
+	most := 0
+	for _, f := range im.files {
 		most = max(most, len(f.data.Rows))
 	}
 	// The first file of a table is loaded alone, so those of all tables come first.
@@ -113,20 +120,51 @@ func parallel(ctx context.Context, n int, jobs []func(context.Context) error) er
 }
 
 // disabledIndex is one that is to be rebuilt.
-type disabledIndex struct{ table, rebuild string }
+type disabledIndex struct {
+	object, id     int
+	table, rebuild string
+	online         string // the same with the table open to others, which not every index and edition takes
+}
+
+// tableIDs is the object_id of each table that gets rows. The server looks the names up, as their case can differ.
+func (r *runner) tableIDs(ctx context.Context, files []*tableFiles) (map[int]*tableFiles, error) {
+	var names []string
+	for i, f := range files {
+		names = append(names, fmt.Sprintf("(%d, %s)", i, gosmo.QuoteLiteral(gosmo.QualifiedName(f.schema, f.table))))
+	}
+	out := map[int]*tableFiles{}
+	err := r.read(ctx, "SELECT v.n, t.object_id FROM (VALUES "+strings.Join(names, ", ")+") v (n, name) LEFT JOIN sys.tables t ON t.object_id = OBJECT_ID(v.name) ORDER BY v.n", func(scan func(...any) error) error {
+		var i int
+		var id *int
+		if err := scan(&i, &id); err != nil {
+			return err
+		}
+		name := gosmo.QualifiedName(files[i].schema, files[i].table)
+		switch {
+		case id == nil:
+			return fmt.Errorf("the database has no table %s", name)
+		case out[*id] != nil:
+			return fmt.Errorf("the package has rows for %s and %s, which are one table in the database", gosmo.QualifiedName(out[*id].schema, out[*id].table), name)
+		}
+		out[*id] = files[i]
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find the tables of the rows: %w", err)
+	}
+	return out, nil
+}
 
 // disableIndexes disables the nonclustered indexes of the tables that get rows, but for memory-optimized ones,
 // whose indexes the server neither disables nor writes. The
 // server forgets the compression of a disabled index, so that a rebuild has to name it:
 // Microsoft's Import loses it. A foreign key to a disabled one is disabled with it;
-// restoreConstraints sees to that.
-func (r *runner) disableIndexes(ctx context.Context, files []*tableFiles) (map[int][]disabledIndex, error) {
+// restoreConstraints sees to that. Change tracking and replication need the primary key of their tables. With an error the
+// indexes are given that may be disabled already.
+func (r *runner) disableIndexes(ctx context.Context, filled map[int]*tableFiles) (map[int][]disabledIndex, error) {
+	out := map[int][]disabledIndex{}
 	fail := func(err error) (map[int][]disabledIndex, error) {
-		return nil, fmt.Errorf("disable the indexes: %w", err)
-	}
-	filled := map[[2]string]bool{}
-	for _, f := range files {
-		filled[[2]string{f.schema, f.table}] = true
+		return out, fmt.Errorf("disable the indexes: %w", err)
 	}
 	type index struct {
 		object, id  int
@@ -139,13 +177,14 @@ func (r *runner) disableIndexes(ctx context.Context, files []*tableFiles) (map[i
 FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id JOIN sys.schemas s ON s.schema_id = t.schema_id
 JOIN sys.data_spaces d ON d.data_space_id = i.data_space_id JOIN sys.partitions p ON p.object_id = i.object_id AND p.index_id = i.index_id
 WHERE i.type IN (2, 6) AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND t.is_ms_shipped = 0 AND t.is_memory_optimized = 0
+	AND NOT (i.is_primary_key = 1 AND (t.is_replicated = 1 OR t.is_tracked_by_cdc = 1 OR EXISTS (SELECT 1 FROM sys.change_tracking_tables c WHERE c.object_id = t.object_id)))
 ORDER BY t.object_id, i.index_id, p.partition_number`, func(scan func(...any) error) error {
 		var x index
 		var schema, table, compression string
 		if err := scan(&x.object, &x.id, &schema, &table, &x.name, &x.partitioned, &compression); err != nil {
 			return err
 		}
-		if !filled[[2]string{schema, table}] {
+		if filled[x.object] == nil {
 			return nil
 		}
 		if n := len(all); n == 0 || all[n-1].object != x.object || all[n-1].id != x.id {
@@ -158,7 +197,6 @@ ORDER BY t.object_id, i.index_id, p.partition_number`, func(scan func(...any) er
 	}); err != nil {
 		return fail(err)
 	}
-	out := map[int][]disabledIndex{}
 	for _, x := range all {
 		var options []string
 		if r.im.o.SerialIndexes {
@@ -178,25 +216,35 @@ ORDER BY t.object_id, i.index_id, p.partition_number`, func(scan func(...any) er
 		if x.partitioned {
 			rebuild += " PARTITION = ALL"
 		}
+		online := rebuild + " WITH (" + strings.Join(append([]string{"ONLINE = ON"}, options...), ", ") + ")"
 		if len(options) > 0 {
 			rebuild += " WITH (" + strings.Join(options, ", ") + ")"
 		}
+		out[x.object] = append(out[x.object], disabledIndex{x.object, x.id, x.table, rebuild, online})
 		if err := r.exec(ctx, alter+" DISABLE", r.im.o.CommandTimeout); err != nil {
 			return fail(fmt.Errorf("%s of %s: %w", gosmo.QuoteName(x.name), x.table, err))
 		}
-		out[x.object] = append(out[x.object], disabledIndex{x.table, rebuild})
 	}
 	return out, nil
 }
 
 // rebuildIndexes rebuilds those of several tables at a time, and of one table one after
-// another, since each locks its table. It is offline: nobody else uses the database.
+// another, since each locks its table. It is offline, unless others may use the database.
 func (im *importer) rebuildIndexes(ctx context.Context) error {
 	var jobs []func(context.Context) error
 	for _, indexes := range im.indexes {
 		jobs = append(jobs, func(ctx context.Context) error {
 			return im.session(ctx, im.name, func(ctx context.Context, r *runner) error {
 				for _, x := range indexes {
+					if im.online {
+						err := r.exec(ctx, x.online, im.o.LongCommandTimeout)
+						if err == nil {
+							continue
+						}
+						if !refusedByServer(err) || ctx.Err() != nil {
+							return fmt.Errorf("an index of %s: %w", x.table, err)
+						}
+					}
 					if err := r.exec(ctx, x.rebuild, im.o.LongCommandTimeout); err != nil {
 						return fmt.Errorf("an index of %s: %w", x.table, err)
 					}

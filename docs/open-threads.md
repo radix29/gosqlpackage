@@ -1,7 +1,7 @@
 # Open threads
 
 Known bugs and deferred work. Only actionable items; delete one when fixed. The
-planned features are in `docs/plan.md`, its open questions there too.
+planned steps are in `docs/plan.md` § Steps.
 
 ## Blocked on go-mssqldb (v1.12.0 is the latest release)
 
@@ -83,11 +83,10 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 ## Publish
 
+- `TestLivePublishVariable` fails on every version since W45: its package has an empty file of rows for `T`, so the row that the new constraint should refuse is gone before the check. It needs a package without rows.
 - The speed run of phase 9 (`docs/plan.md` § Verification) is not recorded anywhere: time and peak memory of Publish by both tools.
-- `VerifyDeployment`, `TreatVerificationErrorsAsWarnings` and `UnmodifiableObjectWarnings` are accepted at any value and nothing reads them, without a warning. See what Microsoft's Publish does with each, then do it or warn.
-- **The rows of a DACPAC are not loaded**: `internal/cli/script.go` refuses such a package for Publish. Microsoft's puts them in the place of those of the target (`docs/format.md` § Publish). The loaders
-  of `dac/import_rows.go` would do; to be seen first: tables of the target that refer to one that is emptied, triggers, and tables without rows in the package. `PreserveIdentityLastValues` and the three
-  properties of the indexes belong to it.
+- A package of a project with a database file (`SqlFile`, `ALTER DATABASE … ADD FILE`) is refused. Microsoft's takes it, and leaves a file that is there as it is, with two messages that `UnmodifiableObjectWarnings=False` silences.
+  See what it does with a new one; then it needs a view in `dac/model` and `dac/ddl`.
 - A disabled constraint that the server named has that name as its own after we create it, and `compare` then sees two constraints: each Publish would drop and create it
   again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
 - A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.

@@ -77,6 +77,9 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **A package's script that leaves a transaction open ends Publish with an error**: what it did would be rolled back without a word. So does a pre-deployment script that ends with `SET NOEXEC ON`. After either script the settings of the
   session and its database are ours again; its temporary tables stay.
 - **What is wrong with the sqlcmd commands of a package's script is an error before anything runs**, `:r` and a variable without a value among them. `:on error ignore` has no effect: Microsoft's goes on then, but fails at the end all the same.
+- **Publish refuses to replace rows that others refer to before it changes anything**, where Microsoft's ends half way; and it empties the tables in one transaction, which needs room in the log for a `DELETE` of a large table that a foreign key
+  names. New constraints are checked after the rows, where Microsoft's checks them over the rows that go.
+- **`PreserveIdentityLastValues=True` counts in Publish too**, for the tables whose rows are replaced, and for all of a new database. Microsoft's Publish passes over it.
 - **DriftReport has whole objects where Microsoft's has parts of them** (`docs/format.md` § Registration and drift): the queue rather than its columns, the columnstore index rather than columns without a name; no columns of views. What Microsoft's
   does not count is only in the answer (`others`), and does not block: a command line that works has to go on working.
 - **A registration has no more than one of Microsoft's**: not the login of a user, so that another one is no drift. Its tool sees drift in it otherwise. The history in `msdb` is not written.
@@ -84,3 +87,4 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **Nobody looks for drift with `CreateNewDatabase=True`**: the database goes anyway.
 - **Message types let go of a schema collection that is made anew** (`VALIDATION = NONE`), and hold it again afterwards.
 - **A queue whose activation procedure is gone is refused** by what creates it: the server takes none that is not there.
+- **`VerifyDeployment=False` and `TreatVerificationErrorsAsWarnings=True` have no effect but a warning**: Microsoft's then loses what only the target has, where ours puts it back or refuses.

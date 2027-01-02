@@ -29,12 +29,20 @@ func publish(ctx context.Context, r *Request) (*output.Result, error) {
 		return nil, err
 	}
 	r.withoutEffect("here, as with Microsoft's", "ScriptFileSize")
-	r.withoutEffect("as Publish loads no rows yet", "PreserveIdentityLastValues", "DisableIndexesForDataPhase", "DisableParallelismForEnablingIndexes", "RebuildIndexesOfflineForDataPhase")
+	if o.MaxParallelism, err = r.parallelism(); err != nil {
+		return nil, err
+	}
+	is := func(name string) bool { return r.property(name) == "True" }
+	o.KeepIndexes, o.SerialIndexes = !is("DisableIndexesForDataPhase"), is("DisableParallelismForEnablingIndexes")
+	o.OfflineIndexes, o.PreserveIdentityLastValues = is("RebuildIndexesOfflineForDataPhase"), is("PreserveIdentityLastValues")
 	d, res, err := r.deployment(ctx)
 	if err != nil {
 		return res, err
 	}
-	defer d.server.Close()
+	defer d.close()
+	if d.rows == nil {
+		r.withoutEffect("without rows in the package", "PreserveIdentityLastValues", "DisableIndexesForDataPhase", "DisableParallelismForEnablingIndexes", "RebuildIndexesOfflineForDataPhase")
+	}
 	if !d.script.Create || !d.platform.Azure {
 		r.withoutEffect("but for a new Azure SQL Database", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize")
 	}
@@ -46,12 +54,14 @@ func publish(ctx context.Context, r *Request) (*output.Result, error) {
 	if err := d.write(files, res); err != nil { // first, as with Microsoft's: they are there also if it fails
 		return res, err
 	}
-	o.ScriptOptions = d.script
+	o.ScriptOptions, o.Rows = d.script, d.rows
 	messages := newSet("messages", textual("phase"), textual("message"))
 	o.Progress = func(p dac.RunProgress) {
 		switch {
 		case p.Statement != nil: // never its SQL, which can have a password in it
 			slog.Debug("statement", "action", p.Statement.Action.String(), "type", p.Statement.Element.Type, "name", objectName(label(p.Statement.Element)))
+		case p.Loaded != nil:
+			logImport(*p.Loaded)
 		case p.Message == "":
 			slog.Info("phase", "name", string(p.Phase))
 			if p.Phase == dac.RunDatabase && d.script.Drop && d.exists && r.notice != nil {
@@ -91,6 +101,10 @@ func (d *deployment) ran(res *output.Result, got *dac.RunResult, err error) {
 		output.Field{Key: "statements", Value: strconv.Itoa(statements)},
 		output.Field{Key: "applied", Value: strconv.Itoa(len(got.Applied))},
 		output.Field{Key: "complete", Value: strconv.FormatBool(err == nil)})
+	if d.rows != nil {
+		res.Fields = append(res.Fields, output.Field{Key: "rows", Value: strconv.FormatInt(got.Rows, 10)})
+		res.Sets = append(res.Sets, rowsSet(got.Tables))
+	}
 	res.Warnings = append(res.Warnings, got.Notes...)
 	if len(got.Failed) > 0 {
 		failed := newSet("failed", textual("action"), textual("type"), textual("object"))
@@ -125,6 +139,8 @@ func publishError(err error, started bool) error {
 		e.Code, e.Hint = output.CodeBlocked, "Somebody else is at work in it. Publish again, for a plan of how it is now."
 	case errors.Is(err, dac.ErrConfirm):
 		e.Code, e.Hint = output.CodeBlocked, "/ConfirmDatabase: has the name of another database than the target."
+	case errors.Is(err, dac.ErrReferred):
+		e.Code, e.Hint = output.CodeBlocked, "A package with the rows of those tables too, extracted with /p:ExtractAllTableData=True, replaces all of them. The rows are as they were."
 	case errors.Is(err, dac.ErrOptions):
 		e.Code, e.Hint = output.CodeUsageError, ""
 	case errors.Is(err, ddl.ErrUnsupported):

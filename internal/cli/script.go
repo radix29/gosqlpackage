@@ -130,7 +130,17 @@ type deployment struct {
 	server   *gosmo.Server // of the target, for Publish, which closes it; nil otherwise
 	exists   bool          // the database, when it was planned
 	target   dac.ReadResult
-	metadata dacpac.Metadata // of the source
+	metadata dacpac.Metadata  // of the source
+	rows     *dac.PackageRows // for Publish; nil if there are none
+	file     *dacpac.Package  // that has them, which Publish closes too
+}
+
+// close is for who has a deployment for Publish.
+func (d *deployment) close() {
+	d.server.Close()
+	if d.file != nil {
+		d.file.Close()
+	}
 }
 
 // What an error says that comes before all else.
@@ -145,7 +155,15 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 	if err != nil {
 		return nil, nil, err
 	}
+	// Microsoft's goes on with the first past something that only the target has and that is in the way, and takes its SCHEMABINDING or drops it.
+	// We put that back, or refuse. UnmodifiableObjectWarnings=False needs no word: it silences messages on files, which are not supported here.
+	r.withoutEffect("here: what cannot be done is always refused before the first change", "VerifyDeployment", "TreatVerificationErrorsAsWarnings")
 	d := &deployment{script: r.scriptOptions()}
+	defer func() {
+		if d.server == nil && d.file != nil {
+			d.file.Close()
+		}
+	}()
 	publishes, nothing := r.Action == Publish, nothingWritten
 	if publishes {
 		nothing = nothingChanged
@@ -320,7 +338,11 @@ func (r *Request) readSource(ctx context.Context, source *schemaSide, d *deploym
 	if err != nil {
 		return nil, err
 	}
-	defer p.Close()
+	defer func() {
+		if d.file == nil {
+			p.Close()
+		}
+	}()
 	d.metadata = p.Metadata
 	if name := r.Value("ModelFilePath"); name != "" {
 		source.Model, err = readModelFile(name)
@@ -351,13 +373,13 @@ func (r *Request) readSource(ctx context.Context, source *schemaSide, d *deploym
 		}
 		*x.to = text
 	}
-	if p.DataSize() > 0 && r.Action == Publish {
-		// Microsoft's puts them in the place of those that the tables of the target have.
-		if r.property("AllowUnsupportedObjects") != "True" {
-			return nil, output.NewError(output.CodeUnsupported, "the package has rows of tables, which Publish does not load yet",
-				"/p:AllowUnsupportedObjects=True publishes the schema without them, and leaves the rows of the target as they are. "+nothingChanged)
+	if r.Action == Publish {
+		if d.rows, err = dac.RowsOfPackage(p, source.Model); err != nil {
+			return nil, source.fail(err)
 		}
-		r.Warnings = append(r.Warnings, "The package has rows of tables, which were not loaded: the tables of the target keep theirs.")
+		if d.rows != nil {
+			d.file = p
+		}
 	} else if p.DataSize() > 0 {
 		r.Warnings = append(r.Warnings, "The package has rows of tables, which are not in the script.")
 	}

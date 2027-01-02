@@ -28,6 +28,13 @@ type RunOptions struct {
 	Edition, ServiceObjective string
 	MaxSizeGB                 int
 
+	// Rows is what the tables get in the place of their rows, after the changes and the script after them: see [RowsOfPackage]. A table that the
+	// package has no rows for keeps its own. nil leaves all rows alone.
+	Rows *PackageRows
+	// As those of [ImportOptions]. OfflineIndexes has others wait for a table while its indexes are rebuilt, which is faster.
+	MaxParallelism                                                         int
+	KeepIndexes, SerialIndexes, OfflineIndexes, PreserveIdentityLastValues bool
+
 	// CommandTimeout is the longest that a query of the catalog or a guard may take, and LongCommandTimeout that for a statement that
 	// changes something, or a batch of a script of the package: any of them can go through rows. 0 is no limit.
 	CommandTimeout, LongCommandTimeout time.Duration
@@ -48,16 +55,18 @@ const (
 	RunPreDeploy   RunPhase = "run the pre-deployment script"
 	RunChanges     RunPhase = "change the schema"
 	RunPostDeploy  RunPhase = "run the post-deployment script"
+	RunRows        RunPhase = "load the rows"
 	RunConstraints RunPhase = "check the rows against the new constraints"
 	RunFinish      RunPhase = "give the database back"
 	RunDone        RunPhase = "done"
 )
 
-// RunProgress is something that [Plan.Run] does: one of Statement and Message is set, or neither when a phase begins.
+// RunProgress is something that [Plan.Run] does: one of Statement, Loaded and Message is set, or neither when a phase begins.
 type RunProgress struct {
 	Phase     RunPhase
-	Statement *ddl.Statement // that begins; not to be shown if it is Secret
-	Message   string         // of the server, such as of a PRINT in a script of the package
+	Statement *ddl.Statement  // that begins; not to be shown if it is Secret
+	Loaded    *ImportProgress // a file of rows is, whose Phase is that of Import
+	Message   string          // of the server, such as of a PRINT in a script of the package
 }
 
 // RunResult is what [Plan.Run] did.
@@ -70,7 +79,9 @@ type RunResult struct {
 	Applied []ddl.Statement
 	// Failed is those that the server refused, whose reasons are in the error. Do not show one that is Secret.
 	Failed []ddl.Statement
-	Notes  []string // what the caller may not expect
+	Tables []TableRows // the rows that are loaded, for each table that has some
+	Rows   int64       // of all Tables
+	Notes  []string    // what the caller may not expect
 }
 
 // ErrChanged is that the target is not as it was when the plan was made, ErrDataLoss that a table has rows that can lose something, and
@@ -85,7 +96,7 @@ var (
 //
 // First it looks whether the database is still as it was ([ErrChanged]), and asks the guards of the plan ([ErrDataLoss]). If there is a script
 // for before, which may see to the rows, these are only a note, and ask again after it. There is no result with an error of before the
-// first change, and after a backup that failed.
+// first change, and after a backup that failed. So are rows that could not be replaced ([ErrReferred]).
 //
 // After one, Run ends at the first statement that fails, or when ctx is cancelled. It leaves the database as it is then, and the result says what was done;
 // but it is open to all again, and its triggers are on. With Transaction there is no more than what was committed: everything but
@@ -122,6 +133,7 @@ type deployer struct {
 	collation string
 	own       map[string]string // values of the variables that every script has, by their names in lower case
 	pre, post []sqlBatch
+	toLoad    *rowsPhase // or nil
 
 	conn     *sql.Conn
 	settings model.ScriptSettings // of conn
@@ -181,6 +193,7 @@ func (d *deployer) check(ctx context.Context) error {
 	if err := d.scripts(limited); err != nil {
 		return err
 	}
+	d.toLoad = d.rowsPhase()
 	switch {
 	case d.there == nil:
 		return nil
@@ -199,7 +212,10 @@ func (d *deployer) check(ctx context.Context) error {
 	if err := d.p.unchanged(ctx, db, d.o.CommandTimeout); err != nil {
 		return err
 	}
-	return d.guards(ctx)
+	if err := d.guards(ctx); err != nil || d.toLoad == nil {
+		return err
+	}
+	return d.toLoad.before(ctx, d)
 }
 
 // scripts reads the scripts of the package, so that what is wrong with one is known before anything runs.
@@ -471,6 +487,17 @@ func (d *deployer) run(ctx context.Context, database string) error {
 	}
 	if err := d.theirs(ctx, RunPostDeploy, d.post, database); err != nil {
 		return err
+	}
+	if d.toLoad != nil { // before the checks, which rows that go need not pass, and with the triggers of the database still off
+		if d.isSingle {
+			if err := d.access(ctx, "MULTI_USER"); err != nil { // it takes several sessions
+				return err
+			}
+		}
+		d.begin(RunRows)
+		if err := d.rows(ctx); err != nil {
+			return err
+		}
 	}
 	if len(d.p.Checks) > 0 {
 		d.begin(RunConstraints)

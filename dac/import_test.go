@@ -14,6 +14,7 @@ import (
 	mssql "github.com/microsoft/go-mssqldb"
 
 	"github.com/radix29/gosqlpackage/dac/dacpac"
+	"github.com/radix29/gosqlpackage/dac/ddl"
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
@@ -124,17 +125,14 @@ func TestImportNotEmpty(t *testing.T) {
 	p, _ := openPackage(t, "testdata/packages/17/schema.bacpac")
 	for _, c := range []struct {
 		answer []any // objects, one of them, whether case is ignored
-		taken  [][]any
 		want   error
 		says   string
 	}{
-		{[]any{int64(2), "[dbo].[t]", true}, nil, ErrNotEmpty, "2 objects, among them [dbo].[t]"},
-		{[]any{int64(0), nil, false}, nil, gosmo.ErrUnsupported, "is case-sensitive"},
-		{[]any{int64(0), nil, true}, [][]any{{"SqlUser", "[x]"}, {"SqlRole", "[APP_ROLE]"}}, ErrNotEmpty, "SqlRole [app_role] already"},
+		{[]any{int64(2), "[dbo].[t]", true}, ErrNotEmpty, "2 objects, among them [dbo].[t]"},
+		{[]any{int64(0), nil, false}, gosmo.ErrUnsupported, "is case-sensitive"},
 	} {
 		f := importServer(t, true)
 		f.On("FROM sys.objects o", gosmotest.Rows(c.answer))
-		f.On("FROM sys.database_principals", gosmotest.Rows(c.taken...))
 		got, err := Import(t.Context(), f.Server(), p, "D", ImportOptions{})
 		if got != nil || !errors.Is(err, c.want) || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%+v, %v", got, err)
@@ -142,6 +140,55 @@ func TestImportNotEmpty(t *testing.T) {
 		if w := writes(f); len(w) > 0 {
 			t.Errorf("it ran %q", w)
 		}
+	}
+}
+
+// What a database has that is there: its triggers go before all else, what the package has is altered, the rest is dropped, and logins are left alone.
+func TestImportAdapts(t *testing.T) {
+	to := func(relationship, name string) model.Relationship {
+		return model.Relationship{Name: relationship, Entries: []model.Entry{{Reference: &model.Reference{Name: name}}}}
+	}
+	schema := func(name string, owner ...model.Relationship) *model.Element {
+		return &model.Element{Type: "SqlSchema", Name: name, Relationships: owner}
+	}
+	filegroup := func(name string) *model.Element {
+		return &model.Element{Type: "SqlFilegroup", Name: name, Properties: []model.Property{{Name: "ContainsMemoryOptimizedData", Value: "True"}}}
+	}
+	role := &model.Element{Type: "SqlRole", Name: "[r]"}
+	still := &model.Element{Type: "SqlFilegroup", Name: "[still]", Properties: []model.Property{{Name: "IsReadOnly", Value: "True"}}}
+	of := func(elements ...*model.Element) *model.Model {
+		return &model.Model{SchemaVersion: "3.5", Provider: "Microsoft.Data.Tools.Schema.Sql.Sql170DatabaseSchemaProvider", CollationLCID: 1033, Elements: elements}
+	}
+	adapt := func(m *model.Model, there *ReadResult) (*importer, error) {
+		im := &importer{name: "d", model: m, elements: m.Elements, target: model.Platform{Major: 17}, result: &ImportResult{}, memory: []ddl.Statement{{SQL: "one"}}}
+		return im, im.adapt(t.Context(), there)
+	}
+	im, err := adapt(of(role, still, schema("[s]", to("Authorizer", "[r]"))), &ReadResult{Model: of(role, still, schema("[S]"), schema("[old]"), filegroup("[f]"),
+		&model.Element{Type: "SqlLogin", Name: "[l]"},
+		&model.Element{Type: "SqlDatabaseDdlTrigger", Name: "[g]"},
+		&model.Element{Type: "SqlExtendedProperty", Name: "[SqlDatabaseDdlTrigger].[g].[p]", Relationships: []model.Relationship{to("Host", "[g]")}}),
+		LeftOut: []ddl.Refused{{Element: &model.Element{Type: "SqlCertificate", Name: "[c]"}, Err: ddl.ErrUnsupported}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var did []string
+	for _, x := range im.before {
+		did = append(did, x.SQL)
+	}
+	if want := []string{"DROP TRIGGER [g] ON DATABASE;", "ALTER DATABASE CURRENT MODIFY FILEGROUP [still] READ_WRITE;", "DROP SCHEMA [old];", "ALTER AUTHORIZATION ON SCHEMA::[s] TO [r];"}; !slices.Equal(did, want) || len(im.after) != 1 || !strings.HasSuffix(im.after[0].SQL, "[still] READ_ONLY;") || len(im.inMaster)+len(im.memory) > 0 {
+		t.Errorf("%q, %+v", did, im)
+	}
+	if got := elementNames(im.result.Dropped); got != "[g], [old]" {
+		t.Errorf("dropped %s", got)
+	}
+	if n := im.result.Notes; len(n) != 1 || !strings.Contains(n[0], "1 things of it are not supported and stay: SqlCertificate [c]") {
+		t.Errorf("%q", n)
+	}
+	if _, err := adapt(of(filegroup("[a]")), &ReadResult{Model: of(filegroup("[b]"))}); !errors.Is(err, ErrNotEmpty) || !strings.Contains(err.Error(), "the filegroup [b]") {
+		t.Error(err)
+	}
+	if _, err := adapt(of(role), &ReadResult{Model: of(), LeftOut: []ddl.Refused{{Element: role, Err: ddl.ErrUnsupported}}}); !errors.Is(err, ddl.ErrInTheWay) {
+		t.Error(err)
 	}
 }
 

@@ -77,7 +77,10 @@ type ImportResult struct {
 	Tables  []TableRows   // the rows that are loaded, for each table that has some
 	Rows    int64         // of all Tables
 	LeftOut []ddl.Refused // by AllowUnsupportedObjects
-	Notes   []string      // what the caller may not expect
+	// Dropped is what a database that was there had, and the package does not: it goes before the rows come. After an error in
+	// ImportSchema some of it can still be there.
+	Dropped []*model.Element
+	Notes   []string // what the caller may not expect
 
 	index map[*tableFiles]int // in Tables
 }
@@ -143,7 +146,8 @@ type importer struct {
 
 // Import creates the database name on s from a BACPAC: the schema, the rows, and the
 // constraints as trusted as those of the source. A database that is there is taken when
-// it has no objects; it keeps its collation.
+// it has no objects; it keeps its collation. All else that it has, such as users, schemas, types and options, becomes
+// what the package has, and what that does not have is dropped, as with Microsoft's Import.
 //
 // What cannot be created in full is refused with an [UnsupportedError] before anything
 // is done, and so is a database that is not empty, with [ErrNotEmpty].
@@ -263,16 +267,7 @@ func (im *importer) elementsOf(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range all {
-		switch {
-		case s.Master:
-			im.inMaster = append(im.inMaster, s)
-		case s.AfterRows:
-			im.after = append(im.after, s)
-		default:
-			im.before = append(im.before, s)
-		}
-	}
+	im.place(all)
 	if err := im.memoryFilegroup(); err != nil {
 		return err
 	}
@@ -292,6 +287,21 @@ func (im *importer) elementsOf(ctx context.Context) error {
 		im.before = append(im.before, out...)
 	}
 	return nil
+}
+
+// place takes the statements that make the schema, in the place of those it had.
+func (im *importer) place(all []ddl.Statement) {
+	im.inMaster, im.before, im.after = nil, nil, nil
+	for _, s := range all {
+		switch {
+		case s.Master:
+			im.inMaster = append(im.inMaster, s)
+		case s.AfterRows:
+			im.after = append(im.after, s)
+		default:
+			im.before = append(im.before, s)
+		}
+	}
 }
 
 // memoryFilegroup prepares the filegroup that memory-optimized tables and types need outside of Azure, when the package
@@ -376,132 +386,6 @@ func createDatabase(ctx context.Context, s *gosmo.Server, req gosmo.CreateDataba
 	defer cancel()
 	_, gone := s.DatabaseByName(look, req.Name)
 	return gone == nil, err
-}
-
-// existing refuses a database with objects, as Microsoft's Import does, which counts
-// neither users nor schemas nor types.
-func (im *importer) existing(ctx context.Context, db *gosmo.Database) error {
-	switch {
-	case db.IsSystem() || db.IsDistributor || db.IsSnapshot():
-		return fmt.Errorf("%w: %s belongs to the server, or is a snapshot", ErrNotEmpty, im.name)
-	case db.IsReadOnly:
-		return fmt.Errorf("%w: %s is read-only", gosmo.ErrUnsupported, im.name)
-	}
-	im.name = db.Name // the case can differ
-	ctx, cancel := within(ctx, im.o.CommandTimeout)
-	defer cancel()
-	return db.InSession(ctx, func(ctx context.Context, conn *sql.Conn) error {
-		var n int
-		var first sql.NullString
-		var ignoresCase bool
-		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*), MIN(QUOTENAME(SCHEMA_NAME(o.schema_id)) + N'.' + QUOTENAME(o.name)), CONVERT(bit, CASE WHEN N'a' = N'A' THEN 1 ELSE 0 END)
-FROM sys.objects o WHERE o.is_ms_shipped = 0 AND NOT EXISTS (SELECT 1 FROM sys.extended_properties p
-	WHERE p.class = 1 AND p.major_id = o.object_id AND p.minor_id = 0 AND p.name = N'microsoft_database_tools_support')`).Scan(&n, &first, &ignoresCase); err != nil {
-			return fmt.Errorf("read the database: %w", err)
-		}
-		if n > 0 {
-			return fmt.Errorf("%w: %s has %d objects, among them %s", ErrNotEmpty, im.name, n, first.String)
-		}
-		if !ignoresCase && !im.model.CaseSensitive {
-			// Microsoft's refuses it too (SQL72030).
-			return fmt.Errorf("%w: %s is case-sensitive (%s), and the database of the package is not (%s)", gosmo.ErrUnsupported, im.name, db.Collation, im.collation)
-		}
-		if ignoresCase && im.model.CaseSensitive {
-			if a, b, ok := differInCase(im.elements); ok {
-				return fmt.Errorf("%w: %s ignores case (%s), and the package has both %s and %s", gosmo.ErrUnsupported, im.name, db.Collation, a, b)
-			}
-		}
-		if im.collation != "" && !strings.EqualFold(db.Collation, im.collation) {
-			im.result.Notes = append(im.result.Notes, fmt.Sprintf("The database was there and keeps its collation, %s; that of the package is %s.", db.Collation, im.collation))
-		}
-		return im.taken(ctx, &runner{im: im, conn: conn})
-	})
-}
-
-// differInCase finds two names, of elements or of their parts, that are one where case does
-// not count.
-func differInCase(elements []*model.Element) (a, b string, ok bool) {
-	seen := map[[2]string]string{}
-	var walk func(all []*model.Element)
-	walk = func(all []*model.Element) {
-		for _, e := range all {
-			if ok {
-				return
-			}
-			key := [2]string{e.Type, strings.ToLower(e.Name)}
-			if other := seen[key]; other != "" && other != e.Name {
-				a, b, ok = other, e.Name, true
-				return
-			}
-			seen[key] = e.Name
-			for _, r := range e.Relationships {
-				for _, n := range r.Entries {
-					if n.Element != nil {
-						walk([]*model.Element{n.Element})
-					}
-				}
-			}
-		}
-	}
-	walk(elements)
-	return a, b, ok
-}
-
-// taken refuses a database that has something of the package already. Microsoft's Import
-// compares the two and changes what differs.
-func (im *importer) taken(ctx context.Context, r *runner) error {
-	there := map[[2]string]bool{}
-	if err := r.read(ctx, `SELECT CASE type WHEN 'R' THEN 'SqlRole' WHEN 'A' THEN 'SqlApplicationRole' ELSE 'SqlUser' END, QUOTENAME(name) FROM sys.database_principals WHERE principal_id > 4 AND principal_id < 16384
-UNION ALL SELECT 'SqlSchema', QUOTENAME(name) FROM sys.schemas WHERE schema_id > 4 AND schema_id < 16384
-UNION ALL SELECT 'SqlUserDefinedDataType', QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) FROM sys.types WHERE is_user_defined = 1
-UNION ALL SELECT 'SqlXmlSchemaCollection', QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) FROM sys.xml_schema_collections WHERE xml_collection_id > 1
-UNION ALL SELECT 'SqlPartitionFunction', QUOTENAME(name) FROM sys.partition_functions
-UNION ALL SELECT 'SqlPartitionScheme', QUOTENAME(name) FROM sys.partition_schemes
-UNION ALL SELECT 'SqlFullTextCatalog', QUOTENAME(name) FROM sys.fulltext_catalogs
-UNION ALL SELECT 'SqlFullTextStopList', QUOTENAME(name) FROM sys.fulltext_stoplists
-UNION ALL SELECT 'SqlSearchPropertyList', QUOTENAME(name) FROM sys.registered_search_property_lists
-UNION ALL SELECT 'SqlMessageType', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.service_message_types WHERE message_type_id >= 65536
-UNION ALL SELECT 'SqlContract', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.service_contracts WHERE service_contract_id >= 65536
-UNION ALL SELECT 'SqlService', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.services WHERE service_id >= 65536
-UNION ALL SELECT 'SqlRemoteServiceBinding', QUOTENAME(name) FROM sys.remote_service_bindings
-UNION ALL SELECT 'SqlBrokerPriority', QUOTENAME(name) FROM sys.conversation_priorities
-UNION ALL SELECT 'SqlRoute', QUOTENAME(name) FROM sys.routes WHERE name <> N'AutoCreatedLocal'
-UNION ALL SELECT 'SqlFilegroup', QUOTENAME(name) FROM sys.filegroups WHERE data_space_id > 1`, func(scan func(...any) error) error {
-		var typ, name string
-		err := scan(&typ, &name)
-		there[[2]string{typ, strings.ToLower(name)}] = true
-		return err
-	}); err != nil {
-		return fmt.Errorf("read the database: %w", err)
-	}
-	var both []string
-	for _, e := range im.elements {
-		if there[[2]string{e.Type, strings.ToLower(e.Name)}] {
-			both = append(both, e.Type+" "+e.Name)
-		}
-	}
-	if len(both) > 0 {
-		return fmt.Errorf("%w: %s has %s already, which the package has too", ErrNotEmpty, im.name, strings.Join(both, ", "))
-	}
-	return im.memoryTaken(ctx, r)
-}
-
-// memoryTaken looks for a filegroup for memory-optimized data, of which a database has one at most.
-func (im *importer) memoryTaken(ctx context.Context, r *runner) error {
-	there := ""
-	if err := r.read(ctx, "SELECT QUOTENAME(name) FROM sys.filegroups WHERE type = 'FX'", func(scan func(...any) error) error { return scan(&there) }); err != nil {
-		return fmt.Errorf("read the database: %w", err)
-	}
-	if there == "" {
-		return nil
-	}
-	im.memory = nil
-	for _, e := range im.elements {
-		if e.Type == "SqlFilegroup" && e.Property("ContainsMemoryOptimizedData") != nil {
-			return fmt.Errorf("%w: %s has the filegroup %s for memory-optimized data already, and the package has %s", ErrNotEmpty, im.name, there, e.Name)
-		}
-	}
-	return nil
 }
 
 // run is all from the empty database on.

@@ -28,7 +28,7 @@ Commands: `CLAUDE.md` § Build & verify.
   `go test -tags livedb ./dac/model -run TestLiveDefaults`.
 - A change to `dac/load.go` or `dac/stage.go` runs `go test -tags livedb ./dac -parallel 4 -run TestLive` on
   every version: Microsoft's sqlpackage exports the rows that were loaded.
-- A change to `dac/import.go` or `dac/import_rows.go` runs the `TestLiveImport` tests of `./dac`, on every
+- A change to `dac/import.go`, `dac/import_existing.go` or `dac/import_rows.go` runs the `TestLiveImport` tests of `./dac`, on every
   version.
 - A change to `dac/extract.go` runs the `TestLiveExtract` tests of `./dac`, on every version: Microsoft's Script compares the
   package with its source, and Publish makes a database of it.

@@ -65,6 +65,8 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **With `DeployDatabaseInSingleUserMode` all users are let in before the first full-text index**: the server fills none in that mode (7656).
 - **A profile's target server has no effect beside `/TargetFile:`**, with a warning. Microsoft's takes the server.
 - **A batch with a `$(` that is no variable goes to the server as a literal** in `EXEC`, as sqlcmd would ask for its value. Microsoft's Script writes it as it is, and fails.
+- **Import drops what only the database that is there has, as Microsoft's does**, and lists it (`ImportResult.Dropped`). There is no option against it, as there is none there. What we do not know, such as a
+  certificate, stays, where Microsoft's drops it.
 - **Modules with a signature are still refused, or lose it with `AllowUnsupportedObjects=True`**: a signature needs its certificate or key, which are for later, and what Extract writes of one cannot be
   deployed by Microsoft's either (SQL74502).
 - **Routes are left alone as Microsoft's leaves them**: created if the target has none of that name, never altered or dropped, and no difference if only the target has them. Extract warns that it loses them, where Microsoft's is silent.

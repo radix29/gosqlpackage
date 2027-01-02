@@ -15,6 +15,7 @@ import (
 
 	"github.com/radix29/gosqlpackage/dac/dacpac"
 	"github.com/radix29/gosqlpackage/dac/internal/oracle"
+	"github.com/radix29/gosqlpackage/dac/model"
 )
 
 // importInto imports file into a new database, dropped when t ends.
@@ -270,6 +271,135 @@ SELECT (SELECT CONVERT(varchar(9), i) + ' ' FROM @t ORDER BY n FOR XML PATH(''))
 	})
 }
 
+// inTheWay is what a database without objects can have, under names of the corpus too: others own it, and it is of another kind.
+var inTheWay = []string{
+	`ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON; ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 120; ALTER DATABASE CURRENT SET ANSI_NULLS ON, RECOVERY SIMPLE;
+ALTER DATABASE SCOPED CONFIGURATION SET MAXDOP = 7;
+CREATE USER other WITHOUT LOGIN; CREATE USER app_user WITHOUT LOGIN WITH DEFAULT_SCHEMA = guest; CREATE USER gosmo_dac_login WITHOUT LOGIN;
+CREATE ROLE app_role AUTHORIZATION other; CREATE ROLE app_owner AUTHORIZATION app_user; CREATE ROLE onlyhere;
+CREATE APPLICATION ROLE door WITH PASSWORD = 'Gosmo-dac-1!';
+ALTER ROLE app_role ADD MEMBER other; ALTER ROLE db_owner ADD MEMBER other; ALTER ROLE onlyhere ADD MEMBER app_user;
+GRANT SELECT, EXECUTE TO app_role; DENY DELETE TO app_user; GRANT INSERT TO other WITH GRANT OPTION; REVOKE CONNECT FROM app_user;`,
+	`EXECUTE AS USER = 'other'; GRANT INSERT TO onlyhere; REVERT;`,
+	`CREATE SCHEMA sales AUTHORIZATION other`, `CREATE SCHEMA spare AUTHORIZATION app_user`,
+	`GRANT SELECT ON SCHEMA::sales TO onlyhere; GRANT CONTROL ON SCHEMA::sales TO app_user; EXEC sp_addextendedproperty 'note', 'here', 'SCHEMA', 'sales'; EXEC sp_addextendedproperty 'note', 'here';
+CREATE TYPE dbo.Code FROM int NULL; CREATE TYPE spare.T FROM int NULL;
+CREATE XML SCHEMA COLLECTION dbo.Orders AS N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:element name="p" type="xsd:int"/></xsd:schema>';
+CREATE PARTITION FUNCTION pf_year (int) AS RANGE RIGHT FOR VALUES (1); CREATE PARTITION FUNCTION pf_int (int) AS RANGE LEFT FOR VALUES (5, 10); CREATE PARTITION FUNCTION pf_spare (int) AS RANGE LEFT FOR VALUES (5);
+CREATE PARTITION SCHEME ps_year AS PARTITION pf_int ALL TO ([PRIMARY]); CREATE PARTITION SCHEME ps_spare AS PARTITION pf_year ALL TO ([PRIMARY]);
+CREATE MESSAGE TYPE mt VALIDATION = VALID_XML WITH SCHEMA COLLECTION dbo.Orders; CREATE CONTRACT ct (mt SENT BY ANY);`,
+	`CREATE TRIGGER stops ON DATABASE WITH EXECUTE AS 'other' FOR DDL_DATABASE_LEVEL_EVENTS AS ROLLBACK`,
+}
+
+// Over a database that has something of the package, or has none of it: what comes of it is the package, and nothing else.
+func TestLiveImportOver(t *testing.T) {
+	t.Parallel()
+	s := live(t)
+	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "fulltext", "memory"} {
+		file := fmt.Sprintf("testdata/packages/%d/%s", s.major, name)
+		over := func(t *testing.T, database string, prepare func(t *testing.T, c *sql.Conn)) *ImportResult {
+			s.skipWithout(t, name)
+			p, m := openPackage(t, file+".bacpac")
+			s.dropLogins(t, m)
+			collation, err := databaseCollation(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := s.session(t, database, " COLLATE "+collation)
+			prepare(t, c)
+			c.Close()
+			got, err := Import(t.Context(), s.smo, p, database, ImportOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Created || got.Phase != ImportDone || len(got.Notes)+len(got.LeftOut) > 0 {
+				t.Errorf("%+v", got)
+			}
+			s.same(t, file+".dacpac", file+".bacpac", database)
+			return got
+		}
+		t.Run(name+"/others", func(t *testing.T) {
+			t.Parallel()
+			got := over(t, "gosmo_import_over_"+name, func(t *testing.T, c *sql.Conn) {
+				for _, q := range inTheWay {
+					if _, err := c.ExecContext(t.Context(), q); err != nil {
+						t.Fatalf("%v\n%s", err, q)
+					}
+				}
+			})
+			for _, want := range []string{"SqlDatabaseDdlTrigger [stops]", "SqlUser [other]", "SqlSchema [spare]", "SqlApplicationRole [door]", "SqlPartitionFunction [pf_spare]"} {
+				if !slices.ContainsFunc(got.Dropped, func(e *model.Element) bool { return e.Type+" "+e.Name == want }) {
+					t.Errorf("%s is not among what was dropped", want)
+				}
+			}
+		})
+		t.Run(name+"/its own", func(t *testing.T) { // all that is no object, already as it is to be
+			t.Parallel()
+			got := over(t, "gosmo_import_own_"+name, func(t *testing.T, c *sql.Conn) {
+				_, m := openPackage(t, file+".bacpac")
+				m = some(m, true, func(e *model.Element) bool {
+					return slices.Contains([]string{"SqlTable", "SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
+						"SqlSequence", "SqlSynonym", "SqlRule", "SqlDefault", "SqlSecurityPolicy", "SqlQueue"}, e.Type)
+				})
+				p, _ := openPackage(t, fmt.Sprintf("testdata/packages/%d/empty.bacpac", s.major))
+				var database string
+				if err := c.QueryRowContext(t.Context(), "SELECT DB_NAME()").Scan(&database); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := c.ExecContext(t.Context(), "USE master"); err != nil { // before 2019 a filegroup is made read-only with nobody else there
+					t.Fatal(err)
+				}
+				if _, err := Import(t.Context(), s.smo, p, database, ImportOptions{Model: m}); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if len(got.Dropped) > 0 {
+				t.Errorf("dropped %s", elementNames(got.Dropped))
+			}
+		})
+	}
+}
+
+// What is not known stays, with a note; and a login of the server is as it was.
+func TestLiveImportOverUnknown(t *testing.T) {
+	t.Parallel()
+	s := live(t)
+	const database, login = "gosmo_import_unknown", "gosmo_import_login"
+	c := s.session(t, database, "")
+	dropLogin := func() {
+		if _, err := s.db.ExecContext(context.WithoutCancel(t.Context()), "IF SUSER_ID('"+login+"') IS NOT NULL DROP LOGIN "+login); err != nil {
+			t.Error(err)
+		}
+	}
+	dropLogin()
+	t.Cleanup(dropLogin)
+	for _, q := range []string{
+		"CREATE LOGIN " + login + " WITH PASSWORD = 'Gosmo-dac-1!'; ALTER LOGIN " + login + " DISABLE; CREATE USER u FOR LOGIN " + login + ";",
+		"CREATE CERTIFICATE cer ENCRYPTION BY PASSWORD = 'Gosmo-dac-1!' WITH SUBJECT = 'x';",
+	} {
+		if _, err := c.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Close()
+	p, m := openPackage(t, fmt.Sprintf("testdata/packages/%d/empty.bacpac", s.major))
+	m.Elements = append(m.Elements,
+		&model.Element{Type: "SqlLogin", Name: "[" + login + "]", Properties: []model.Property{{Name: "Password", Value: "Gosmo-dac-2!"}}},
+		&model.Element{Type: "SqlUser", Name: "[u]", Properties: []model.Property{{Name: "AuthenticationType", Value: "1"}}, Relationships: []model.Relationship{{Name: "Login", Entries: []model.Entry{{Reference: &model.Reference{Name: "[" + login + "]"}}}}}})
+	got, err := Import(t.Context(), s.smo, p, database, ImportOptions{Model: m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "1 things of it are not supported and stay: SqlCertificate [cer]") {
+		t.Errorf("%q", got.Notes)
+	}
+	var disabled bool
+	var certificates int
+	if err := s.use(t, database).QueryRowContext(t.Context(), "SELECT is_disabled, (SELECT COUNT(*) FROM sys.certificates) FROM sys.sql_logins WHERE name = '"+login+"'").Scan(&disabled, &certificates); err != nil || !disabled || certificates != 1 {
+		t.Errorf("disabled %v, %d certificates, %v", disabled, certificates, err)
+	}
+}
+
 // A database that is there is taken when it has no objects, and keeps its collation.
 func TestLiveImportExisting(t *testing.T) {
 	t.Parallel()
@@ -283,7 +413,7 @@ func TestLiveImportExisting(t *testing.T) {
 	}{
 		{"object", "", "CREATE TABLE dbo.t (a int)", ErrNotEmpty, "1 objects, among them [dbo].[t]"},
 		{"user", "", "CREATE USER other WITHOUT LOGIN; CREATE ROLE r; CREATE TYPE dbo.mine FROM int", nil, ""},
-		{"schema", "", "EXEC ('CREATE SCHEMA SALES')", ErrNotEmpty, "SqlSchema [sales] already"},
+		{"schema", "", "EXEC ('CREATE SCHEMA SALES')", nil, ""},
 		{"collation", " COLLATE Latin1_General_100_CI_AS", "SELECT 1", nil, "keeps its collation, Latin1_General_100_CI_AS"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

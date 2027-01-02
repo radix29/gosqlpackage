@@ -183,6 +183,9 @@ func (g *Generator) targetNeeds(changes []Change) (edges, guessed []deporder.Edg
 			if changes[to].action() != Drop && changes[refers].action() != Drop {
 				continue
 			}
+			if e := elements[x.From]; changes[refers].Target != e && g.changesOwner(changes[to]) && (e.Type == "SqlRoleMembership" || e.Type == "SqlPermissionStatement") {
+				continue // it goes with a user, who may be the former owner, and is not in the way of another
+			}
 			if changes[to].release && changes[refers].action() != Drop {
 				continue // it is not on a column that goes: that would have been replaced
 			}

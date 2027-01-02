@@ -60,7 +60,7 @@ func (g *Generator) ownerNeeds(changes []Change) (edges []deporder.Edge[int]) {
 			at = g.byTarget(changes)
 		}
 		for _, p := range g.permissionsOn(c.Target) {
-			if j, ok := at[p]; ok && changes[j].action() == Drop {
+			if j, ok := at[p]; ok && changes[j].action() == Drop && changes[j].Target == p { // and not with its user
 				edges = append(edges, deporder.Edge[int]{From: i, To: j, Bound: true})
 			}
 		}

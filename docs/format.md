@@ -648,7 +648,10 @@ Seen in a trace, on 2025 with 170.4.83.3: [O]
   disabled index**, in `sys.partitions`, and a plain `REBUILD` gives none; fill factor, `NORECOMPUTE`
   and `COMPRESSION_DELAY` stay. A foreign key to a disabled key is disabled with it.
 - A database that is there is refused if it has objects (SQL71659); users, roles, schemas and
-  types do not count. It keeps its collation. A case-insensitive package into a case-sensitive
+  types do not count. **What these are is compared with the package, as by a Publish with `DropObjectsNotInSource`, `DropPermissionsNotInSource`
+  and `DropRoleMembersNotInSource`**: what differs is altered or made anew, and what only the database has is dropped, a certificate, a symmetric key
+  and a DDL trigger too (`DISABLE TRIGGER ALL` comes first). A filegroup, a route, a master key and a database scoped credential stay, and so
+  does a login as it is, with a message. The options of the database are those of the package. It keeps its collation. A case-insensitive package into a case-sensitive
   database is refused (SQL72030), the other way round is not.
 - The file must be named `.bacpac`. `DatabaseEdition` and `DatabaseMaximumSize` are ignored on SQL Server,
   without a word.

@@ -126,8 +126,10 @@ rows (`schema`, `table`, `rows`). The diagnostic log has the progress.
 a database made from a BACPAC, its constraints as trusted as those of the source.
 
 - **The database** is made with the collation of the package. One that is there is taken when it
-  has no objects, and keeps its collation; users, schemas and types may be there, but none
-  that the package has too. Anything else is `BLOCKED` (7).
+  has no objects, and keeps its collation. **All else in it becomes as in the package**, options too, and what the package does not have
+  is dropped, as with Microsoft's Import: users, roles, schemas, types, permissions, triggers of the database. The set `dropped` (`type`, `object`) lists
+  it, with a warning. What gosqlpackage does not know, such as a certificate, stays, with a warning. A database with objects is `BLOCKED` (7), and
+  so is one with something that cannot be made like the package's.
 - **What gosqlpackage cannot create in full** is `UNSUPPORTED` (11), all of it in the set
   `unsupported` (`type`, `object`, `problem`), before anything is changed.
   `/p:AllowUnsupportedObjects=True` leaves it out, with its rows and what needs it.

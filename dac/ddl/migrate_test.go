@@ -124,6 +124,22 @@ func TestConnectIsRevokedLast(t *testing.T) {
 	}
 }
 
+// A membership or a permission that goes with the former owner does not hold up the new one, which that user waits for.
+func TestFormerOwnerGoes(t *testing.T) {
+	owned := func(typ, owner string) *model.Element { return related(typ, "[x]", to("Authorizer", owner)) }
+	permission := related("SqlPermissionStatement", "[Grant.Control.Schema].[u].[dbo].[x]", to("Grantee", "[u]"), model.Relationship{Name: "SecuredObject", Entries: []model.Entry{{Reference: &model.Reference{Name: "[x]"}}}})
+	for typ, on := range map[string]*model.Element{"SqlRole": related("SqlRoleMembership", "", to("Role", "[x]"), to("Member", "[u]")), "SqlSchema": permission} {
+		user := related("SqlUser", "[u]")
+		is, was := owned(typ, "[dbo]"), owned(typ, "[u]")
+		w := pairOf(&model.Model{Elements: []*model.Element{is}}, &model.Model{Elements: []*model.Element{was, user, on}}, 17)
+		all, err := Migrate(w.Source, w.Target, []Change{w.Alteration(is, was, []string{"Authorizer"}), {Target: user}})
+		want := "ALTER AUTHORIZATION ON " + strings.ToUpper(strings.TrimPrefix(typ, "Sql")) + "::[x] TO [dbo];\nDROP USER [u];"
+		if got := text(all); err != nil || got != want {
+			t.Errorf("%s: %v, got %s", typ, err, got)
+		}
+	}
+}
+
 func TestDropRule(t *testing.T) {
 	m := corpusModel(t, "projects/shop")
 	rule := &model.Element{Type: "SqlRule", Name: "[dbo].[ru]", Properties: []model.Property{{Name: "ExpressionScript", Value: "@x > 0", Script: true}},

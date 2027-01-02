@@ -103,6 +103,8 @@ together. It plans first, with `Generator.Supported` parting what can be created
 cannot, and refuses before the first change; from then on there is a result, also with an error.
 The schema, disabling the nonclustered indexes, the loaders, rebuilding, giving the constraints
 back the state that they were created in, identities, the `AfterRows` batches.
+For a database that is there, `importer.adapt` (`dac/import_existing.go`) puts the statements of a `Plan` in the place of those that create the
+schema, with the options of a Publish that drops all that the package does not have; the triggers of the database go before all else.
 
 `dac.Extract(ctx, db, w, options)` (`dac/extract.go`) reads the catalog, refuses what the package cannot have
 (the same `UnsupportedError`) or, with `Verify`, names that stand for nothing (`UnresolvedError`), and then writes: `w` gets
@@ -211,7 +213,7 @@ The default is Microsoft's behaviour, stated in the output (`docs/plan.md` S3).
 - Progress: phase, object, rows and bytes done, total from the catalog.
 - Import that fails or is cancelled leaves the new database and says so, with
   what was loaded. It never drops it by itself.
-- Import refuses an existing database that is not empty.
+- Import refuses an existing database that has objects. All else that it has gives way to the package, and is listed.
 - Publish runs batch by batch; on failure it reports the step, the statement and
   what is already applied, and points at `IncludeTransactionalScripts`.
 

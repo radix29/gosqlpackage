@@ -62,6 +62,8 @@ func importPackage(ctx context.Context, r *Request) (*output.Result, error) {
 			"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. Nothing was changed.")
 	} else if errors.Is(err, dac.ErrNotEmpty) {
 		err = output.NewError(output.CodeBlocked, err.Error(), "Import takes a new database, or one without objects. Nothing was changed.")
+	} else if got == nil && (errors.Is(err, ddl.ErrUnsupported) || errors.Is(err, ddl.ErrInTheWay)) {
+		err = output.NewError(output.CodeBlocked, strings.ReplaceAll(err.Error(), "\n", "; "), "The database has something that cannot be made like that of the package. Import takes a new one. Nothing was changed.")
 	}
 	if got != nil {
 		refused = got.LeftOut
@@ -76,6 +78,14 @@ func importPackage(ctx context.Context, r *Request) (*output.Result, error) {
 		res.Warnings = append(res.Warnings, got.Notes...)
 		if len(refused) > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%d objects are not supported and were left out: see unsupported.", len(refused)))
+		}
+		if len(got.Dropped) > 0 {
+			dropped := newSet("dropped", textual("type"), textual("object"))
+			for _, e := range got.Dropped {
+				dropped.add(strings.TrimPrefix(e.Type, "Sql"), label(e))
+			}
+			res.Sets = append(res.Sets, dropped.done())
+			res.Warnings = append(res.Warnings, fmt.Sprintf("The database was there, and %d things that only it had are dropped, as with Microsoft's Import: see dropped.", len(got.Dropped)))
 		}
 		if err != nil {
 			res.Warnings = append(res.Warnings, fmt.Sprintf(

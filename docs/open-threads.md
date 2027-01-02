@@ -84,11 +84,13 @@ planned steps are in `docs/plan.md` § Steps.
 ## Publish
 
 - `TestLivePublishVariable` fails on every version since W45: its package has an empty file of rows for `T`, so the row that the new constraint should refuse is gone before the check. It needs a package without rows.
-- The speed run of phase 9 (`docs/plan.md` § Verification) is not recorded anywhere: time and peak memory of Publish by both tools.
+- **Rows of a package, with a DDL trigger that is on in the target after the changes** (W47, AdventureWorks on 2025 into a new database): the trigger is on again, or just created, when the rows are loaded, and writes the `ALTER INDEX` and
+  `ALTER TABLE` of that phase to `dbo.DatabaseLog`. Its rows take the keys of those of the package, and the primary key cannot be rebuilt (1505): the database is left with disabled indexes. In a table without such a key there
+  would be extra rows, without an error. Microsoft's Publish succeeds. Keep the triggers off until the rows are in, also those that Publish creates.
+- **Rows of a package, for a versioned table that a schema-bound module reads** (W47, WideWorldImporters on 2017 and 2025): "switch off the versioning of `[Application].[Cities]`" is refused (3729), because of
+  `DetermineCustomerAccess`. Microsoft's Publish loads it, with the function and its security policy there: trace how. The speed run with these rows waits for it.
 - A package of a project with a database file (`SqlFile`, `ALTER DATABASE … ADD FILE`) is refused. Microsoft's takes it, and leaves a file that is there as it is, with two messages that `UnmodifiableObjectWarnings=False` silences.
   See what it does with a new one; then it needs a view in `dac/model` and `dac/ddl`.
-- A disabled constraint that the server named has that name as its own after we create it, and `compare` then sees two constraints: each Publish would drop and create it
-  again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
 - A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.
 - A permission that a user granted for the whole database (`REVOKE VIEW DEFINITION FROM [taker] CASCADE AS [giver]`) can be taken away too late, when `giver` has no access to the database any more (916, 15151): `TestLivePlan/database`
   with the seed 11, on 2025, in step 6 (also before W33). `targetNeeds` has the edge to the `CONNECT` of who granted it: find what it does not see.

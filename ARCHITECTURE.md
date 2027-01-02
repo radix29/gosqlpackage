@@ -246,7 +246,7 @@ The default is Microsoft's behaviour, stated in the output (`docs/plan.md` S3).
 ### Comparison
 
 Matching: by type family and name, by the database's collation. Unnamed
-constraints match by table and column, or by content. Then, per property, in
+constraints match by table and column, or by content, and by name if only one side has the name as made up. Then, per property, in
 order, stopping at the first equal: exact text; tokens, ignoring what the
 options ignore; the server's normal form, from a `#temp` table; else a change,
 marked `Uncertain` when only an expression's text differs.

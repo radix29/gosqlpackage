@@ -58,6 +58,12 @@ column/last:
 column/dropped:
 check/made-up names: equal
 check/made-up names, disabled:
+check/made-up name, named so: equal
+check/named as the made-up name: equal
+check/made-up name, named so, other text:
+check/made-up name, named so, not disabled: IgnoreWithNocheckOnCheckConstraints
+check/made-up name, another named:
+check/made-up name, named so, and another made up:
 check/without a name, other text:
 check/named and not:
 check/not and named:

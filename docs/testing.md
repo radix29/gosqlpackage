@@ -73,6 +73,25 @@ Commands: `CLAUDE.md` § Build & verify.
 
 - A change to `dac/drift.go` or `dac/register.go` runs the `TestLiveDrift` tests of `./dac` and `TestLiveRegister` of `./internal/cli`, on every version: each tool reads what the other registered.
 
+## Speed of Publish
+
+Measured 2027-01-02 (W47): a release build on Linux against sqlpackage 170.4.83.3, `/usr/bin/time` (seconds, and the largest resident memory), at least three runs of each
+with the tools taking turns, the same start for both (a new database, or a restored backup) and only default options. Least and most seconds, then the highest peak in MB.
+
+| Case | 2025: ours | 2025: MS | 2017: ours | 2017: MS |
+|---|---|---|---|---|
+| AdventureWorks, new database | 2.7–3.0, 27 | 10.1–24.1, 228 | 2.5–2.7, 29 | 12.6–12.9, 225 |
+| WideWorldImporters, new database | 8.8–9.0, 28 | 15.4–27.4, 229 | 5.3–5.6, 28 | 9.5–15.0, 226 |
+| AdventureWorks, nothing to change | 5.1–5.2, 30 | 21.8–24.4, 238 | 1.9, 32 | 11.0–11.2, 241 |
+| AdventureWorks, 8 changes, one a rebuild of 121,317 rows | 6.8–9.1, 30 | 23.8–25.6, 238 | 2.9–3.1, 33 | 12.3–12.7, 238 |
+| AdventureWorks with 760,000 rows, new database | 26.9–31.0, 46 (a) | 52.5–53.3, 330 (a) | 20.1–21.8, 45 | 32.1–36.1, 322 |
+| The same, over the rows that are there | 41.2–43.7, 41 | 69.2–69.9, 324 | 27.0–28.5, 43 | 42.0–43.1, 333 |
+
+- (a) With the package of 2017 and `AllowIncompatiblePlatform=True`: that of 2025 fails with ours, as do the rows of WideWorldImporters on both (`docs/open-threads.md` § Publish). Microsoft's takes
+  the latter in 62 to 65 s with 943 MB on 2025, and 47 to 48 s with 1,079 MB on 2017.
+- Checked: Microsoft's DeployReport finds nothing to do after the new WideWorldImporters and after the 8 changes, by either tool, and the tables have as many rows as the source.
+- On 2025 a `DELETE` of many rows can wait long for `PAGELATCH_EX`, with either tool: 104 s (ours) and 124 s (MS) were seen over rows, outside of these runs.
+
 ## Fuzzing
 
 A change to the container reader runs `FuzzOpen` in `./dac/dacpac`; one to

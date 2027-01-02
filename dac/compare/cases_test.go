@@ -379,6 +379,37 @@ var cases = []twins{
 	}, func(m *model.Model) {
 		check(m, "[dbo].[CK__2]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__2]"), prop("IsDisabled", "True"))
 	}),
+	onTable("check/made-up name, named so", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", prop("IsDisabled", "True"))
+	}),
+	onTable("check/named as the made-up name", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}),
+	onTable("check/made-up name, named so, other text", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(1))", prop("IsDisabled", "True"))
+	}),
+	onTable("check/made-up name, named so, not disabled", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))")
+	}),
+	onTable("check/made-up name, another named", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__2]", "[dbo].[t]", "([a]>(0))", prop("IsDisabled", "True"))
+	}),
+	onTable("check/made-up name, named so, and another made up", func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]"), prop("IsDisabled", "True"))
+	}, func(m *model.Model) {
+		check(m, "[dbo].[CK__1]", "[dbo].[t]", "([a]>(0))", prop("IsDisabled", "True"))
+		check(m, "[dbo].[CK__2]", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__2]"), prop("IsDisabled", "True"))
+	}),
 	onTable("check/without a name, other text", func(m *model.Model) { check(m, "", "[dbo].[t]", "([a]>(0))", unnamed("[dbo].[CK__1]")) },
 		func(m *model.Model) { check(m, "", "[dbo].[t]", "([a]>(1))", unnamed("[dbo].[CK__2]")) }),
 	onTable("check/named and not", func(m *model.Model) { check(m, "[dbo].[ck]", "[dbo].[t]", "([a]>(0))") },

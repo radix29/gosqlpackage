@@ -1,6 +1,6 @@
 # Plan: SqlPackage in pure Go
 
-Status: every feature step is done, and W45, W46. Next: W47, W48. Known bugs are in
+Status: every feature step is done, and W45 to W48. Next: W49. Known bugs are in
 `docs/open-threads.md`, checks that could not be run in `docs/unverified.md`,
 facts about the formats in `docs/format.md`.
 
@@ -41,9 +41,10 @@ Microsoft's sqlpackage. Detail of a named item is in `docs/open-threads.md`.
   target, as MS does. With it `PreserveIdentityLastValues` and the three index properties of the data phase.
 - **W46 (S)** Done. `VerifyDeployment`, `TreatVerificationErrorsAsWarnings`,
   `UnmodifiableObjectWarnings`: seen what MS does with each (`docs/format.md`); the first two warn.
-- **W47 (S)** Publish speed run: time and peak memory against MS, recorded.
-- **W48 (S)** A disabled constraint that the server named is dropped and created by
-  each Publish: pair them in `compare.matchUnnamed`.
+- **W47 (S)** Done. Publish speed run: time and peak memory against MS (`docs/testing.md` § Speed of Publish).
+  It found two bugs of W45 (`docs/open-threads.md` § Publish).
+- **W48 (S)** Done. A disabled constraint that the server named is paired with the one that Publish made of it
+  (`compare.matchUnnamed`), and no longer dropped and created each time.
 - **W49 (M)** Import into a database that has a user, role, schema or type of the
   package: compare and change what differs, with `dac.NewPlan`.
 - **W50 (S)** `TestLiveExtract/names` fails on 2016 and 2017 (error 5030).

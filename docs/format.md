@@ -869,7 +869,8 @@ Asked of `Script` with two packages, every `Ignore…` off and then one on at a 
 - `IgnoreUserSettingsObjects` hides what changed in a user, and `IgnorePartitionSchemes` in a function or scheme, but not that one is missing.
   `IgnorePermissions`, `IgnoreExtendedProperties` and `IgnoreRoleMembership` hide that too.
 - The source's collation decides whether `[T]` is `[t]`. A view's columns and the order of included columns are not compared, and a login is not dropped.
-- A constraint with a name and one that the server named are two, also if they are otherwise equal.
+- A constraint with a name and one that the server named are two, also if they are otherwise equal, unless the `Name` of both is the same,
+  as of a disabled one after Publish has created it. [O]
 
 ## The command line of sqlpackage
 

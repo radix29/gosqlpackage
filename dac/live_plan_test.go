@@ -306,9 +306,6 @@ func TestLivePlan(t *testing.T) {
 					if objectOf(x)[:8] == "SqlLogin" {
 						continue // one without a user is not read
 					}
-					if slices.ContainsFunc(d.Changes, func(y compare.Change) bool { return y.Kind != x.Kind && objectOf(x) == objectOf(y) }) {
-						continue // disabled, with the name that the server made up: it was made as one of its own
-					}
 					var what []string
 					for _, p := range x.Properties {
 						what = append(what, p.Path)

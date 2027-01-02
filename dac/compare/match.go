@@ -43,13 +43,13 @@ func (c *comparer) match() (pairs []pair, gone []*model.Element) {
 
 	there := map[objectKey][]*model.Element{}
 	for _, e := range c.target.Elements {
-		if !madeUp(e) {
+		if !madeUp(e) && matched[e] == nil {
 			k := c.key(c.target, e)
 			there[k] = append(there[k], e)
 		}
 	}
 	for _, e := range c.source.Elements {
-		if madeUp(e) {
+		if madeUp(e) || matched[e] != nil {
 			continue
 		}
 		if k := c.key(c.source, e); len(there[k]) > 0 {
@@ -105,13 +105,37 @@ func (c *comparer) key(s *side, e *model.Element) objectKey {
 	return objectKey{e.Type, c.name(s, name)}
 }
 
-// matchUnnamed pairs the constraints that the server named, those of one table with each
-// other: first the equal ones, then those on the same columns.
+// matchUnnamed pairs the constraints that the server named. One that is created with that name, as a disabled one is,
+// has it as its own from then on: so first those where only one side has it as made up. Then those of one table with
+// each other, the equal ones before those on the same columns.
 func (c *comparer) matchUnnamed(join func(a, b *model.Element)) {
+	type nameOn struct {
+		objectKey
+		table string
+	}
+	on := func(s *side, e *model.Element) nameOn {
+		return nameOn{c.key(s, e), c.entries(s, e, "DefiningTable")}
+	}
+	there, taken := map[nameOn]*model.Element{}, map[*model.Element]bool{}
+	for _, e := range c.target.Elements {
+		if e.Name != "" && slices.Contains(constraint, e.Type) {
+			there[on(c.target, e)] = e
+		}
+	}
+	for _, e := range c.source.Elements {
+		if e.Name == "" || !slices.Contains(constraint, e.Type) {
+			continue
+		}
+		if x := there[on(c.source, e)]; x != nil && madeUp(e) != madeUp(x) {
+			join(e, x)
+			taken[e], taken[x] = true, true
+		}
+	}
+
 	group := func(s *side) (out map[objectKey][]*model.Element, order []objectKey) {
 		out = map[objectKey][]*model.Element{}
 		for _, e := range s.Elements {
-			if !madeUp(e) {
+			if !madeUp(e) || taken[e] {
 				continue
 			}
 			k := objectKey{e.Type, c.entries(s, e, "DefiningTable")}

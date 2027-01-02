@@ -48,6 +48,9 @@ expression/brackets: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenSt
 expression/comment: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
 expression/literal: IgnoreComments IgnoreKeywordCasing IgnoreSemicolonBetweenStatements IgnoreWhitespace
 expression/text:
+xml schema/line end:
+xml schema/space:
+xml schema/element:
 table/name in another case: equal
 table/name in another case/case-sensitive:
 column/name in another case: equal

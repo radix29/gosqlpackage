@@ -1,6 +1,6 @@
 # Plan: SqlPackage in pure Go
 
-Status: every feature step is done, and W45 to W51. Next: W52. Known bugs are in
+Status: every feature step is done, and W45 to W52, but for macOS. Next: W53. Known bugs are in
 `docs/open-threads.md`, checks that could not be run in `docs/unverified.md`,
 facts about the formats in `docs/format.md`.
 
@@ -51,7 +51,7 @@ Microsoft's sqlpackage. Detail of a named item is in `docs/open-threads.md`.
   test was in the empty copy.
 - **W51 (S)** Done. The 10 GB runs of Import and Export from Linux and Windows, watching memory and cancellation
   (`docs/testing.md` § Speed of Import and Export). Large values take more memory than Microsoft's (`docs/open-threads.md` § Export).
-- **W52 (S)** Run the program and its tests on Windows (win11cli) and macOS.
+- **W52 (S)** Run the program and its tests on Windows (win11cli) and macOS. Windows done; macOS waits for a Mac (`docs/unverified.md`).
 - **W53 (M)** Releases: version tag and packaging; `scripts/build.sh` builds the six
   targets by hand. A GitHub workflow only when asked.
 - **W54 (L)** Signatures of modules, after certificates and keys (`docs/decisions.md`).

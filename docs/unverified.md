@@ -9,7 +9,8 @@ Checks that could not be run. Those that need Azure are in § Azure.
   libraries, languages and streams, event sessions of Azure SQL Database, an index on an expression, and the options that only a
   contained database has. The queries run; no database had one.
 - Publish of rows into a table that is replicated or tracked by change data capture (`delete` in `dac/replace_rows.go`): the server truncates neither, so a `DELETE` is used.
-- The program has not been run on macOS. On Windows only Export and Import were (W51).
+- The program and its tests have not been run on macOS, there being none to run them on. They build, and `go vet` is clean, for both of its architectures. Of interest: `go test ./...`, Ctrl+C, and the sign-in without a user (Kerberos).
+- On Windows (W52) what was not run: the arm64 program, and of the live tests those of `dac` on 2016, those of the packages below `dac`, and in `dac` `TestLiveScript…` (no `sqlcmd` there), `TestLivePlan…`, `TestLiveAlter…`, `TestLiveLoad…` and a few more.
 - Signing in with Windows authentication, Kerberos or Microsoft Entra: only the refusals
   were seen, there being no domain or tenant to test with.
 - The scoped configuration `LEDGER_DIGEST_STORAGE_ENDPOINT`, which the server takes only with an Azure storage account: refused. The versions in which the

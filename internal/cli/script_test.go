@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -123,6 +124,31 @@ func TestProfile(t *testing.T) {
 	}
 	if _, err := Read([]string{"/a:Script", "/sf:x.dacpac", "/op:z", "/pr:/not/there.xml"}, env); err == nil {
 		t.Error("a profile that is not there")
+	}
+}
+
+func TestSameFile(t *testing.T) {
+	dir := t.TempDir()
+	there := filepath.Join(dir, "There.sql")
+	if err := os.WriteFile(there, nil, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	folds := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{filepath.Join(dir, "a.sql"), dir + "/./a.sql", true},
+		{filepath.Join(dir, "a.sql"), filepath.Join(dir, "b.sql"), false},
+		{filepath.Join(dir, "a.sql"), filepath.Join(dir, "A.SQL"), folds},
+		{there, filepath.Join(dir, "THERE.sql"), folds},
+		{there, filepath.Join(dir, "a.sql"), false},
+		{"a.sql", filepath.Join(dir, "a.sql"), false},
+		{filepath.Join(dir, "no", "a.sql"), filepath.Join(dir, "no", "a.sql"), true},
+	} {
+		if got := sameFile(c.a, c.b); got != c.want {
+			t.Errorf("%s and %s: %v", c.a, c.b, got)
+		}
 	}
 }
 

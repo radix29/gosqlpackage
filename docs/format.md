@@ -261,6 +261,8 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
   (geography) for an automatic grid. [O]
 - Numbers are as .NET writes them: `1E-05`, `0.0001`, `10000000000000000`, `1E+17`. `Script` compares
   boundary values and XML schemas as text, line breaks included: an XML schema collection is indented by two spaces. [O]
+  The lines of the latter end with CR LF when Microsoft's tool ran on Windows, and with LF elsewhere (both 170.4.83.3). Its DeployReport
+  finds a package from Windows equal to the database, from Windows and from Linux, but two packages that differ so different. Ours takes all for equal. [O]
 - A table with the extended property `microsoft_database_tools_support` (`dbo.sysdiagrams`) is left out,
   with its constraints. [O]
 - An edge constraint that is disabled and has no name of its own stays without a `Name`. [O]

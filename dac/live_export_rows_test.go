@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -194,6 +195,10 @@ INSERT dbo.Variants SELECT v FROM (VALUES (CONVERT(sql_variant, 5E-324)), (CONVE
  (CHAR(129)+CHAR(141)), (CONVERT(varchar(9), N'é' COLLATE SQL_Latin1_General_CP437_CI_AS)), (CONVERT(char(4), N'ñ' COLLATE SQL_Scandinavian_CP850_CI_AS)), (CONVERT(varchar(9), N'中文' COLLATE Chinese_Taiwan_Stroke_CI_AS)),
  (CONVERT(varchar(9), N'中' COLLATE Chinese_Hong_Kong_Stroke_90_CI_AS)), (CONVERT(varchar(9), N'Мир' COLLATE Kazakh_90_CI_AS)), (CONVERT(varchar(9), N'é' COLLATE Georgian_Modern_Sort_CI_AS)), (CONVERT(varchar(9), N'Мир' COLLATE Cyrillic_General_CI_AS)),
  (CONVERT(varchar(9), N'€' COLLATE Serbian_Cyrillic_100_CI_AS)), (CONVERT(varchar(9), N'€' COLLATE Azeri_Cyrillic_100_CI_AS)), (CONVERT(varchar(9), N'aМ' COLLATE SQL_Latin1_General_CP1251_CI_AS)), (NULL)) x (v)`)
+	if runtime.GOOS == "windows" {
+		// What these are in Microsoft's Export there (docs/format.md § Row data): 1252, and lost. Ours are as on Linux.
+		exec("DELETE dbo.Variants WHERE SQL_VARIANT_PROPERTY(v, 'Collation') IN ('Kazakh_90_CI_AS', 'Georgian_Modern_Sort_CI_AS')")
+	}
 	tables := 8
 	if s.major >= 14 {
 		tables += 2

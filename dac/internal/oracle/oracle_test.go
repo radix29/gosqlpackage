@@ -288,3 +288,20 @@ func TestModelDiffNoticesCharacters(t *testing.T) {
 		}
 	}
 }
+
+// The line ends of an XML schema collection are those of the system that Microsoft's tool ran on.
+func TestModelDiffXMLSchemaLineEnds(t *testing.T) {
+	b, err := ReadPart("../../testdata/packages/17/schema.dacpac", "model.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const end = "\n</xsd:schema>"
+	if n := bytes.Count(b, []byte(end)); n != 1 {
+		t.Fatalf("%q is there %d times", end, n)
+	}
+	for with, want := range map[string]int{"\r" + end: 0, " " + end: 2} {
+		if diff, err := ModelDiff(b, bytes.Replace(b, []byte(end), []byte(with), 1)); err != nil || len(diff) != want {
+			t.Errorf("%q: %d differences, %v; want %d", with, len(diff), err, want)
+		}
+	}
+}

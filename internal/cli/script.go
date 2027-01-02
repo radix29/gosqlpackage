@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,7 +102,7 @@ func (r *Request) planFiles() ([]planFile, error) {
 	if report != "" {
 		files = append(files, planFile{"DeployReportPath", report, false})
 	}
-	if len(files) == 2 && filepath.Clean(script) == filepath.Clean(report) {
+	if len(files) == 2 && sameFile(script, report) {
 		return nil, usage("", "/DeployScriptPath and /DeployReportPath are the same file")
 	}
 	for _, f := range files {
@@ -120,6 +121,26 @@ func (r *Request) planFiles() ([]planFile, error) {
 		}
 	}
 	return files, nil
+}
+
+// sameFile reports whether two paths are of one file, which need not be there yet.
+func sameFile(a, b string) bool {
+	x, err := os.Stat(a)
+	y, err2 := os.Stat(b)
+	if err == nil && err2 == nil {
+		return os.SameFile(x, y)
+	}
+	if err == nil || err2 == nil { // one is there and the other is not
+		return false
+	}
+	x, err = os.Stat(filepath.Dir(a))
+	y, err2 = os.Stat(filepath.Dir(b))
+	if err != nil || err2 != nil || !os.SameFile(x, y) {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	a, b = filepath.Base(a), filepath.Base(b)
+	// The file systems of Windows and macOS do not tell A.sql from a.sql: the report would take the place of the script.
+	return a == b || (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && strings.EqualFold(a, b)
 }
 
 // deployment is a plan with what a script or a run of it needs.

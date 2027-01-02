@@ -170,6 +170,14 @@ func canonicalModel(b []byte) ([]string, error) {
 	// writer's, and follow from the elements.
 	out := []string{"DataSchemaModel CollationLcid=" + root.attr("CollationLcid") + " CollationCaseSensitive=" + root.attr("CollationCaseSensitive")}
 	for _, e := range model.Children {
+		if e.attr("Type") == "SqlXmlSchemaCollection" {
+			// Microsoft's tool indents it with CR LF on Windows, and with LF elsewhere.
+			if p := e.named("Property", "SchemaExpression"); p != nil {
+				for _, v := range p.Children {
+					v.Text = strings.ReplaceAll(v.Text, "\ue00d\n", "\n")
+				}
+			}
+		}
 		out = append(out, c.text(e, false))
 	}
 	slices.Sort(out)

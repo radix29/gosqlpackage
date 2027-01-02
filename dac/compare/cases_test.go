@@ -36,6 +36,8 @@ var deviations = map[string]string{
 	"text/literal": "", "expression/literal": "",
 	// The server made both names up.
 	"check/made-up names, disabled": "equal",
+	// It writes CR LF on Windows and LF elsewhere, so a package from there would differ from its own database.
+	"xml schema/line end": "equal",
 	// No compression is the default.
 	"compression/table, none": "equal",
 	// It says nothing of these, also where it has an option for them.
@@ -294,6 +296,12 @@ func trigger(order string) func(*model.Model) {
 	}
 }
 
+// xmlSchema is an XML schema collection with text between the tags of its schema.
+func xmlSchema(text string) func(*model.Model) {
+	return element("SqlXmlSchemaCollection", "[dbo].[x]", refs("Schema", "[dbo]"), script("SchemaExpression",
+		`N'<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">`+text+`<xsd:element name="o" type="xsd:int" /></xsd:schema>'`))
+}
+
 func allOf(fs ...func(*model.Model)) func(*model.Model) {
 	return func(m *model.Model) {
 		for _, f := range fs {
@@ -356,6 +364,10 @@ var cases = []twins{
 	expressions("comment", "([a]>(0))", "([a]/* c */>(0))"),
 	expressions("literal", "([a]>'x')", "([a]>'X')"),
 	expressions("text", "([a]>(0))", "([a]>(1))"),
+
+	{"xml schema/line end", xmlSchema("\r\n  "), xmlSchema("\n  ")},
+	{"xml schema/space", xmlSchema("\n  "), xmlSchema("\n   ")},
+	{"xml schema/element", xmlSchema("\n  "), xmlSchema("<xsd:element name=\"p\" type=\"xsd:int\" />\n  ")},
 
 	{"table/name in another case", func(m *model.Model) { table(m, "[dbo].[t]", "a") }, func(m *model.Model) { table(m, "[dbo].[T]", "a") }},
 	withCase(twins{"table/name in another case", func(m *model.Model) { table(m, "[dbo].[t]", "a") }, func(m *model.Model) { table(m, "[dbo].[T]", "a") }}, true),

@@ -115,6 +115,9 @@ func (c *comparer) value(s *side, e *model.Element, name string) (string, bool) 
 		return strconv.Itoa(s.platform.Major * 10), true
 	case name == "RetentionUnit" && p != nil && p.Value == "-1":
 		return "0", true // infinite, which 2016 does not say
+	case p != nil && e.Type == "SqlXmlSchemaCollection" && name == "SchemaExpression":
+		// Microsoft's Extract ends the lines as its system does: CR LF on Windows. The server takes both for one.
+		return strings.ReplaceAll(p.Value, "\r\n", "\n"), true
 	case p != nil:
 		return p.Value, true
 	case e.Type == "SqlDatabaseOptions" && s.platform.Major > 0:

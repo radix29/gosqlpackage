@@ -99,7 +99,7 @@ func TestLiveExtract(t *testing.T) {
 			if name == "attributes" {
 				return // Microsoft's Publish cannot make it: it declares a float16 vector without PREVIEW_FEATURES
 			}
-			s.session(t, database+"_copy", "").Close()
+			s.create(t, database+"_copy", "")
 			if err := s.tool.Publish(t.Context(), s.Server, ours, database+"_copy", "ScriptDatabaseCollation=True", "ScriptDatabaseCompatibility=True"); err != nil {
 				t.Fatal(err)
 			}

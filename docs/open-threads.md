@@ -52,9 +52,6 @@ planned steps are in `docs/plan.md` § Steps.
 
 - `PERSIST_SAMPLE_PERCENT` is seen from 2019 on. Before, only `sys.dm_db_stats_properties` has it, one statistic at a time.
 
-- `TestLiveExtract/names` fails on 2016, also before W22, and on 2017 (2027-01-01): Microsoft's Publish cannot change the collation of the empty copy, "could not be exclusively
-  locked" (5030). Find the session that is in it; a pooled one of the test itself is the first guess. Making the copy with the collation would do.
-
 ## Export
 
 - The 10 GB run of phase 4 (`docs/plan.md` § Verification) is not done, for want of disk as with that of Import. The largest so far is 570 MB (W21).

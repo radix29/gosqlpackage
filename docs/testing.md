@@ -13,6 +13,8 @@ Commands: `CLAUDE.md` § Build & verify.
   never a dependency.
 - Tests assert an outcome, not "nothing panicked". Mutate the covered code and
   confirm the new test fails.
+- A closed `sql.Conn` goes back to the pool and stays in its database. A test that only needs a
+  database there, for another tool to change, makes it with `create`, not `session` (`dac/live_load_test.go`).
 - Cancel at an actual driver or read boundary and assert the caller's result.
 - Match fake catalog state to SDK invariants; impossible fixtures are not bug
   evidence.

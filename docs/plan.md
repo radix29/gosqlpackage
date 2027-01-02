@@ -1,6 +1,6 @@
 # Plan: SqlPackage in pure Go
 
-Status: every feature step is done, and W45 to W49. Next: W50. Known bugs are in
+Status: every feature step is done, and W45 to W50. Next: W51. Known bugs are in
 `docs/open-threads.md`, checks that could not be run in `docs/unverified.md`,
 facts about the formats in `docs/format.md`.
 
@@ -47,7 +47,8 @@ Microsoft's sqlpackage. Detail of a named item is in `docs/open-threads.md`.
   (`compare.matchUnnamed`), and no longer dropped and created each time.
 - **W49 (M)** Done. Import into a database that has a user, role, schema or type: what differs is changed and what only
   it has is dropped, as MS does, with `dac.NewPlan` (`dac/import_existing.go`).
-- **W50 (S)** `TestLiveExtract/names` fails on 2016 and 2017 (error 5030).
+- **W50 (S)** Done. `TestLiveExtract/names` failed (error 5030): a pooled connection of the
+  test was in the empty copy.
 - **W51 (S)** The 10 GB runs of Import and Export, watching memory and cancellation.
   Needs disk on the test server.
 - **W52 (S)** Run the program and its tests on Windows (win11cli) and macOS.

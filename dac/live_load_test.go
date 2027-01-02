@@ -77,8 +77,10 @@ SELECT CONVERT(int, SERVERPROPERTY('ProductMajorVersion')), local_tcp_port FROM 
 	return s
 }
 
-// session is a connection of its own, in a new database that is dropped when t ends.
-func (s *liveServer) session(t *testing.T, name, options string) *sql.Conn {
+// create makes a new database that is dropped when t ends, and leaves no connection in it.
+// A closed [liveServer.session] goes back to the pool and stays in its database until it is
+// used again, so that Microsoft's Publish cannot change the collation there (5030).
+func (s *liveServer) create(t *testing.T, name, options string) {
 	t.Helper()
 	drop := func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -92,6 +94,12 @@ func (s *liveServer) session(t *testing.T, name, options string) *sql.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(drop)
+}
+
+// session is a connection of its own, in a new database that is dropped when t ends.
+func (s *liveServer) session(t *testing.T, name, options string) *sql.Conn {
+	t.Helper()
+	s.create(t, name, options)
 	c, err := s.db.Conn(t.Context())
 	if err != nil {
 		t.Fatal(err)

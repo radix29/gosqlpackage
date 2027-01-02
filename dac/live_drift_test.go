@@ -184,7 +184,7 @@ func TestLiveDriftNone(t *testing.T) {
 			s.dropLogins(t, m)
 			database := "gosmo_drift_" + name
 			s.unregister(t, database)
-			s.session(t, database, "").Close()
+			s.create(t, database, "")
 			if err := s.tool.Publish(t.Context(), s.Server, file, database, "RegisterDataTierApplication=True", "IgnorePermissions=False", "ScriptDatabaseCollation=True"); err != nil {
 				t.Skip(err) // what its Publish cannot do is not ours to judge
 			}

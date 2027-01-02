@@ -3,6 +3,10 @@
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
 `Extract`, `Export`, `Import`, `Publish`, `Script`, `DeployReport`, `DriftReport`, and ours, `Inspect` and `Compare`.
+What is missing is in § Not supported.
+
+**Servers**: SQL Server 2016 SP1 and later. Azure SQL Database and Managed Instance are meant to work but are **untested**
+(`docs/unverified.md` § Azure): try them on a copy. Synapse and Fabric are refused.
 
 ## Syntax
 
@@ -14,7 +18,7 @@ which works there works with `gosqlpackage` in its place. Today the actions are
   given twice the first value counts, as with Microsoft's, with a warning; any
   other parameter given twice is an error, as is an unknown one.
 - What gosqlpackage knows but does not support is accepted at its default and refused at
-  any other value. `/ThreadMaxStackSize:` and `/p:Storage=` are accepted
+  any other value (§ Not supported). `/ThreadMaxStackSize:` and `/p:Storage=` are accepted
   without effect, with a warning.
 - With `/SourceFile:`, a source connection string, or a source server and database
   together, is an error. Any other source parameter, and beside `/TargetFile:` any
@@ -34,15 +38,15 @@ which works there works with `gosqlpackage` in its place. Today the actions are
 
 ## Connecting
 
-The rules for the actions that need a server.
+The rules for the actions that need a server. Each `/Source…` here is there as `/Target…` too.
 
 - **Sign-in.** `/SourceUser:` with a password is a SQL Server login. Without a user it is
   Windows authentication: that of the session on Windows, Kerberos (`kinit`) elsewhere.
   `/AccessToken:` is for Microsoft Entra, and not beside a login.
 - **Encryption** is on by default and the certificate is checked, as with Microsoft's:
   `/SourceTrustServerCertificate:True` for a self-signed one, `/SourceEncryptConnection:Optional`
-  for none beyond the login.
-- **A connection string** is one of Microsoft.Data.SqlClient: its keywords and synonyms,
+  for none beyond the login, `/SourceHostNameInCertificate:` for another name in the certificate.
+- **A connection string**, `/SourceConnectionString:`, is one of Microsoft.Data.SqlClient: its keywords and synonyms,
   quotes, the last of a keyword given twice. Those of its pool and retries are ignored,
   the language of the session and `Column Encryption Setting` too, with a warning; a
   database file and a user instance are refused. `Authentication=` takes SQL Password and
@@ -192,8 +196,8 @@ it was then. Run it with `sqlcmd -b`, and look at the set `alerts` before.
 - **Files**: `/OutputPath:` is the script, or for `DeployReport` the report. `Script` takes `/DeployScriptPath:` and `/DeployReportPath:` instead, one or both. The
   folder has to be there; a file that is there is replaced, unless `/OverwriteFiles:False`.
 - **Source**: a `.dacpac` or a database. `/ModelFilePath:` is a `model.xml` to take in place of that in the package. **Target**: a database, or a `.dacpac` with
-  `/TargetDatabaseName:` for the name in the script. A database that is not there is created by the script. `/p:CreateNewDatabase=True` drops one that is there first.
-- **Properties** are those of Publish, with its defaults: so constraints, indexes, triggers, statistics and extended properties that the source does not have are dropped, and objects are not
+  `/TargetDatabaseName:` for the name in the script. A database that is not there is created by the script, but not in Azure SQL Database (`UNSUPPORTED`). `/p:CreateNewDatabase=True` drops one that is there first.
+- **Properties** are those of Publish, with its defaults (§ Properties of Publish): so constraints, indexes, triggers, statistics and extended properties that the source does not have are dropped, and objects are not
   (`docs/format.md` § Publish). What a script has no use for gives a warning.
 - **`/Profile:`** is a publish profile. The command line wins over it; an element that is not known is a warning. Its target server counts when the command line has no target.
 - **SQLCMD variables** (`/v:Name=Value`, or the profile): the comparison takes their values, and the script has their names, with a `:setvar` for each. One without a value
@@ -233,6 +237,30 @@ profile, the rename log and what is refused are as there; the target is a databa
 Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`, and `registered` when it was to be. Sets: those of Script, and if there are any `messages`
 of the package's scripts (`phase`, `message`) and `failed` (`action`, `type`, `object`). The diagnostic log has the progress.
 
+## Properties of Publish
+
+`/p:Name=Value` for Publish, Script and DeployReport, in any case. The defaults are Microsoft's. Those of the sections around this one are not repeated.
+
+- **What only the target has is dropped**, by default: `DropConstraintsNotInSource`, `DropDmlTriggersNotInSource`, `DropExtendedPropertiesNotInSource`, `DropIndexesNotInSource` (full-text ones too),
+  `DropStatisticsNotInSource`. Only when asked for: `DropObjectsNotInSource` (all other objects), `DropPermissionsNotInSource`, `DropRoleMembersNotInSource`. Logins, filegroups and routes never are.
+- **Types of objects**: `DoNotDropObjectTypes=Tables;Views`, or `DoNotDropObjectType=` once for each, keeps these from `DropObjectsNotInSource=True`. `ExcludeObjectTypes` and `ExcludeObjectType` leave the
+  type alone altogether. The names are Microsoft's, such as `StoredProcedures`; an unknown one is an error.
+- **Differences that do not count**, by default: `IgnoreAnsiNulls`, `IgnoreFilegroupPlacement`, `IgnoreFillFactor`, `IgnoreIndexPadding`, `IgnoreKeywordCasing`, `IgnoreLoginSids`, `IgnoreObjectPlacementOnPartitionScheme`,
+  `IgnoreQuotedIdentifiers`, `IgnoreSemicolonBetweenStatements`, `IgnoreWhitespace`.
+  Only when asked for: `IgnoreAuthorizer`, `IgnoreColumnCollation`, `IgnoreColumnOrder`, `IgnoreComments`, `IgnoreDdlTriggerOrder`, `IgnoreDdlTriggerState`, `IgnoreDefaultSchema`, `IgnoreDmlTriggerOrder`,
+  `IgnoreDmlTriggerState`, `IgnoreExtendedProperties`, `IgnoreIdentitySeed`, `IgnoreIncrement`, `IgnoreIndexOptions`, `IgnoreLockHintsOnIndexes`, `IgnoreNotForReplication`, `IgnorePartitionSchemes`, `IgnorePermissions`,
+  `IgnoreRoleMembership`, `IgnoreSensitivityClassifications`, `IgnoreTableOptions`, `IgnoreUserSettingsObjects`, `IgnoreWithNocheckOnCheckConstraints`, `IgnoreWithNocheckOnForeignKeys`.
+  `CompareUsingTargetCollation` (False) compares names by the collation of the target.
+- **Options of the database**: `ScriptDatabaseOptions` (True) alters them, but for the collation and the compatibility level, which need `ScriptDatabaseCollation` and `ScriptDatabaseCompatibility` (False).
+- **Tables with rows**: `AllowTableRecreation` (True) makes a table anew, with its rows, when the server has no `ALTER` for a change; `AllowUnsafeRowLevelSecurityDataMovement` (False) does so also if a security
+  policy filters its rows, and has the policy off meanwhile. `GenerateSmartDefaults` (False) puts a 0, an empty text or the like in the place of the `NULL`s of a column that is to take none.
+- **How it is done**: `ScriptNewConstraintValidation` (True) checks the rows against new constraints; `ScriptRefreshModule` (True) refreshes the modules that read what changes; `RestoreSequenceCurrentValue` (True) has a new sequence go on
+  after the value that it had in the source; `PopulateFilesOnFileGroups` (True) gives a new filegroup a file; `DisableAndReenableDdlTriggers` (True) has the triggers of the database off meanwhile;
+  `DeployDatabaseInSingleUserMode` (False); `PerformIndexOperationsOnline` (False), which not every edition takes.
+- **In a script only**: `ScriptDeployStateChecks` (False) begins it with a look at the state of the database, and `CommentOutSetVarDeclarations` (False) puts its `:setvar` lines in a comment.
+- **Without effect, and without a warning**: `VerifyDeployment`, `TreatVerificationErrorsAsWarnings`, `UnmodifiableObjectWarnings`, `IgnoreFileSize`, `IgnoreFileAndLogFilePath`, `IgnoreTablePartitionOptions`. What cannot be done is always refused
+  before the first change, whatever `VerifyDeployment` is. `ScriptFileSize` has none either, with a warning.
+
 ## DriftReport
 
 `gosqlpackage /Action:DriftReport /TargetServerName:… /TargetDatabaseName:… /OutputPath:drift.xml`: what changed in a database since it was registered, by Publish of either tool, in the XML of Microsoft's.
@@ -245,6 +273,22 @@ Nothing is changed. That there is drift is no error: exit 0, `drifted` true. A d
 
 Record: `database`, `name` and `version` as registered, `drifted`, `additions`, `removals`, `modifications`, `report`. Sets: `drift` (`change`, which is `Addition`, `Removal` or `Modification`, `type`, `object`), and if there are any
 `others` (the same columns) and `unsupported`.
+
+## Not supported
+
+Of the command line of sqlpackage 170.4. Each is accepted at its default, and is a `USAGE_ERROR` (2) at any other value, so that no command line does something else than it says.
+
+- **Not yet, parameters**: `/UniversalAuthentication:` (and the interactive, device code and workload identity methods of a connection string), `/ReferencePaths:`, `/AzureCloudConfig:`, and for Always Encrypted `/AzureKeyVaultAuthMethod:`, `/ClientId:`, `/Secret:`.
+  A schema compare file (`.scmp`) as `/SourceFile:`.
+- **Not yet, Extract and Export**: `ExtractTarget` but for `DacPac`, `ScriptSortElementsByName`, `ExtractUsageProperties`, `ExtractApplicationScopedObjectsOnly=False`, `VerifyFullTextDocumentTypesSupported`,
+  `IgnoreIndexesStatisticsOnEnclaveEnabledColumns`.
+- **Not yet, Publish**: `AllowDropBlockingAssemblies`, `NoAlterStatementsToChangeClrTypes`, `IncludeCompositeObjects`, `IsAlwaysEncryptedParameterizationEnabled`, `EnclaveAttestationProtocol`, `EnclaveAttestationUrl`,
+  `DoNotAlterChangeDataCaptureObjects=False`, `DoNotAlterReplicatedObjects=False`, `IgnoreCryptographicProviderFilePath=False`, `IgnoreFullTextCatalogFilePath=False`, `IgnoreRouteLifetime=False`; and the rows of a package (§ Publish).
+- **Never**: what loads .NET assemblies (`AdditionalDeploymentContributors`, `AdditionalDeploymentContributorPaths`, `AdditionalDeploymentContributorArguments`, `RunDeploymentPlanExecutors`, `ImportContributors`,
+  `ImportContributorPaths`, `ImportContributorArguments`); Parquet files in Azure (`AzureStorageBlobEndpoint`, `AzureStorageContainer`, `AzureStorageKey`, `AzureStorageRootPath`, `AzureSharedAccessSignatureToken`);
+  Synapse (`DoNotDropDatabaseWorkloadGroups`, `DoNotDropWorkloadClassifiers`, `IgnoreDatabaseWorkloadGroups`, `IgnoreWorkloadClassifiers`); `AllowExternalLibraryPaths`, `AllowExternalLanguagePaths`; `/DiagnosticsPackageFile:`.
+
+Objects that are not supported are refused one by one, in the set `unsupported`; `docs/plan.md` § Object types lists them.
 
 ## Output
 

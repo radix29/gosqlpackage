@@ -83,6 +83,8 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 ## Publish
 
+- The speed run of phase 9 (`docs/plan.md` § Verification) is not recorded anywhere: time and peak memory of Publish by both tools.
+- `VerifyDeployment`, `TreatVerificationErrorsAsWarnings` and `UnmodifiableObjectWarnings` are accepted at any value and nothing reads them, without a warning. See what Microsoft's Publish does with each, then do it or warn.
 - **The rows of a DACPAC are not loaded**: `internal/cli/script.go` refuses such a package for Publish. Microsoft's puts them in the place of those of the target (`docs/format.md` § Publish). The loaders
   of `dac/import_rows.go` would do; to be seen first: tables of the target that refer to one that is emptied, triggers, and tables without rows in the package. `PreserveIdentityLastValues` and the three
   properties of the indexes belong to it.

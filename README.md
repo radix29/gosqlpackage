@@ -6,8 +6,8 @@ in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
 SqlPackage's command line and works with its DACPAC and BACPAC files. The goal is
 a drop-in replacement that does the same and is much faster.
 
-**Early development.** Today `/Action:Extract`, `/Action:Export`, `/Action:Import`, `/Action:Publish`, `/Action:Script`, `/Action:DeployReport`, `/Action:DriftReport`, `/Action:Inspect` and `/Action:Compare` run
-(`docs/cli.md`). There are no releases yet.
+**Early development.** All of SqlPackage's actions run, and two of its own, `/Action:Inspect` and `/Action:Compare`; `docs/cli.md` § Not supported
+lists what is missing. For SQL Server 2016 SP1 and later; Azure SQL is untested. There are no releases yet.
 
 ```sh
 gosqlpackage /Action:Inspect /SourceFile:app.bacpac

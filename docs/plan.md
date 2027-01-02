@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02; W36 (`dac/ddl/broker.go`, `dac/internal/catalog/broker.go`) the same day, and with it phase 8, without signatures; W37 (`dac/run.go`, `dac/sqlcmd.go`) and W38 (`internal/cli/publish.go`) the same day, but for the rows of a package (`docs/open-threads.md`). W39 (`dac/drift.go`, `dac/register.go`, `internal/cli/drift.go`) the same day. Next: W41. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02; W36 (`dac/ddl/broker.go`, `dac/internal/catalog/broker.go`) the same day, and with it phase 8, without signatures; W37 (`dac/run.go`, `dac/sqlcmd.go`) and W38 (`internal/cli/publish.go`) the same day, but for the rows of a package (`docs/open-threads.md`). W39 (`dac/drift.go`, `dac/register.go`, `internal/cli/drift.go`) and W41 (`docs/cli.md`, `docs/unverified.md` § Azure) the same day, and with them phase 9, but for those rows and its speed run (`docs/open-threads.md`). Every step is done; next is what `docs/open-threads.md` has. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -559,8 +559,8 @@ database in which the strict oracle finds no difference.
   find nothing.
 - **W39 (M)** Done. Registration (`dac/register.go`), `BlockWhenDriftDetected`, `/Action:DriftReport` (`dac/drift.go`, `internal/cli/drift.go`, `docs/cli.md` § DriftReport). `TestLiveDrift` takes the pairs of `alter.sql` from the first to
   the second, registered by either tool, and finds what Microsoft's report has; `TestLiveDriftNone` has both tools see no drift in the corpus, whoever registered it.
-- **W41 (S)** Documentation: `docs/cli.md`, README line; the list of Azure checks
-  for the later test (S4).
+- **W41 (S)** Done. Documentation: `docs/cli.md` (§ Properties of Publish, § Not supported, which servers), README line; the list of Azure checks
+  for the later test (S4): `docs/unverified.md` § Azure.
 
 *Usable:* all of SqlPackage's actions. *Done when* the upgrade pairs pass.
 

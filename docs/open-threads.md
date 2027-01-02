@@ -73,7 +73,7 @@ planned features are in `docs/plan.md`, its open questions there too.
 ## Compare
 
 - A package built from a project differs from the database made of it, as `TestLiveNormalProjects` logs: `StartValue` of a sequence that is its
-  `MINVALUE`, which Extract leaves out; the compression of the index of a history table that the server made; the `Grantor` of a permission;
+  `MINVALUE`, which Extract leaves out; the compression of the index of a history table that the server made;
   the two grants to `public` that every database has. Ask sqlpackage which of them it notices, then hide those that are none.
 - The boundary values of a partition function have no normal form, as they are not on a table: `'2023-01-01'` of a project against
   `'01/01/2023 00:00:00'` of Extract stays `Uncertain`. No project of the corpus has one.
@@ -92,11 +92,6 @@ planned features are in `docs/plan.md`, its open questions there too.
 - With `ScriptDatabaseCollation=True` the columns that had the old collation by default keep it, and only the next Publish sees that.
 - The planner needs the permissions of the target to put them back after another owner or a replacement: W37 has to read it with `ReadOptions.Permissions`, whatever `IgnorePermissions` says.
 - A rule or default that is also bound to a table that only the target has, and keeps, stays among `Plan.Changes` of each Publish, without a statement.
-- A trigger of the database that is there can refuse or undo what a plan does: `DisableAndReenableDdlTriggers` (W35).
 
 - A function or procedure that is gone, while a view that reads it stays and is read by it, cannot be created again: the server binds the view first (4413). `Work.Around` only sees
   such a circle when it takes the module off itself. The view has to make way (found by `TestLivePlan`, which does not go there).
-
-- `refactor.xml` has a second operation, `Move Schema` (`NewSchema`,
-  `IsNewSchemaExternal`), in `dacpac.xsd`. The corpus has only `Rename Refactor`: add one
-  to `dac/testdata/projects/shop` and see what Microsoft's Script makes of it, for W35.

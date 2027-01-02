@@ -17,6 +17,7 @@ type stage int
 
 const (
 	stageNone stage = iota // of a Statement that did not come from CreateAll
+	stageRenames
 	stageFilegroups
 	stageOptions
 	stageObjects

@@ -485,7 +485,7 @@ func TestLiveDropOptions(t *testing.T) {
 // changesOf is the changes of a plan but for alterations.
 func changesOf(t *testing.T, source, target *model.Model, o PublishOptions) []compare.Change {
 	t.Helper()
-	w, err := o.work(t.Context(), source, target, ddl.New(source, model.Platform{Major: 17}), ddl.New(target, model.Platform{Major: 17}))
+	w, err := o.workOf(t, source, target, model.Platform{Major: 17})
 	if err != nil {
 		t.Fatal(err)
 	}

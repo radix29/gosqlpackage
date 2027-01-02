@@ -27,6 +27,9 @@ func (b *builder) filegroup(f model.Filegroup) {
 	name := b.lastName(f.Name)
 	b.add("ALTER DATABASE CURRENT ADD FILEGROUP " + tsql.QuoteName(name) + contains + ";")
 
+	if b.withoutFiles {
+		return
+	}
 	inLiteral := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	b.add("DECLARE @folder nvarchar(max) = CONVERT(nvarchar(max), SERVERPROPERTY('InstanceDefaultDataPath')), @db nvarchar(max) = DB_NAME();\n" +
 		"DECLARE @sql nvarchar(max) = N'ALTER DATABASE CURRENT ADD FILE (NAME = N''' + REPLACE(@db, N'''', N'''''') + " +

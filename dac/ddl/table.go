@@ -81,7 +81,8 @@ func (b *builder) table(t model.Table) {
 		option("large value types out of row", 1)
 	}
 	if t.IsTableLockOnBulkLoad { // our own load is not to wait for itself
-		option("table lock on bulk load", 1).AfterRows = true
+		s := option("table lock on bulk load", 1)
+		s.AfterRows, s.Alone = true, true
 	}
 	if t.LockEscalation != model.EscalateToTable {
 		b.add("ALTER TABLE " + name + " SET (LOCK_ESCALATION = " +

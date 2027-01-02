@@ -1,6 +1,7 @@
 package ddl
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,7 +31,8 @@ type Alert struct {
 	Message string
 	// Blocks is a [DataIssue] for which Microsoft's stops if the table has any row. What it is silent about is in the others.
 	Blocks bool
-	table  *model.Element // of the target, whose rows they are
+	// Table is that of the target whose rows a DataIssue is about.
+	Table *model.Element
 }
 
 // Alerts is what there is to know about changes, which are all that [Work.Settle] gives.
@@ -115,7 +117,7 @@ func isPart(e *model.Element) bool {
 // issues is what c, the change of a table, can do to its rows.
 func (w Work) issues(c Change) (out []Alert) {
 	add := func(blocks bool, e *model.Element, format string, args ...any) {
-		out = append(out, Alert{Kind: DataIssue, Element: e, Message: fmt.Sprintf(format, args...), Blocks: blocks, table: c.Target})
+		out = append(out, Alert{Kind: DataIssue, Element: e, Message: fmt.Sprintf(format, args...), Blocks: blocks, Table: c.Target})
 	}
 	if c.Source == nil {
 		add(true, c.Target, "The table %s is dropped, and its rows are lost.", c.Target.Name)
@@ -238,14 +240,14 @@ func (w Work) Guards(alerts []Alert) []Statement {
 	var out []Statement
 	done := map[*model.Element]bool{}
 	for _, a := range alerts {
-		if !a.Blocks || done[a.table] {
+		if !a.Blocks || done[a.Table] {
 			continue
 		}
-		done[a.table] = true
-		b := &builder{Generator: w.Target, element: a.table}
-		table := b.name(a.table.Name, 2)
+		done[a.Table] = true
+		b := &builder{Generator: w.Target, element: a.Table}
+		table := b.name(cmp.Or(w.Former[a.Table], a.Table.Name), 2)
 		rows := "EXISTS (SELECT TOP (1) 1 FROM " + table + ")"
-		if len(w.Target.PoliciesOn(a.table)) > 0 { // which can hide them from us
+		if len(w.Target.PoliciesOn(a.Table)) > 0 { // which can hide them from us
 			rows += " OR EXISTS (SELECT 1 FROM sys.partitions WHERE object_id = OBJECT_ID(" + tsql.QuoteLiteral(table) + ") AND index_id IN (0, 1) AND rows > 0)"
 		}
 		message := "Rows were detected in " + table + ". The schema update is terminating because data loss might occur."

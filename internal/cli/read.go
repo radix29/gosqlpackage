@@ -41,6 +41,9 @@ type Request struct {
 	connections map[string]*connection // by side; none for a side that is no database
 	timeouts    timeouts
 
+	// What /Profile: says of the target: a connection string, if the command line has no target, and a database, if that has no name for one.
+	profileTarget, profileDatabase string
+
 	values map[string]string // the other parameters, by name
 	seen   []string          // their names, in the order given
 }
@@ -113,6 +116,9 @@ func Read(argv []string, env Env) (*Request, error) {
 	}
 	if r.Action == 0 {
 		return r, usage(helpHint, "no /Action: given; it is one of %s", strings.Join(actionNames(false), ", "))
+	}
+	if err := r.readProfile(env); err != nil {
+		return r, err
 	}
 	if err := r.check(); err != nil {
 		return r, err

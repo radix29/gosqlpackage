@@ -35,6 +35,11 @@ type Change struct {
 	// Refresh is to have the server read a module again, which does not differ itself.
 	Refresh bool
 
+	// Unchecked has a new constraint created without a look at the rows: [Generator.Validation] does that later.
+	Unchecked bool
+	// Advance has a new sequence go on after the value that the model has for it.
+	Advance bool
+
 	anyOrder bool // of the columns of a table
 	smart    bool // Work.SmartDefaults
 	// What others want of a table: see [Work.Settle].
@@ -90,7 +95,8 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 	}
 	compressed := target.compressedTables(changes)
 	rebuilt := map[string]bool{}
-	var last []Statement
+	var lasts [][]Statement // what comes last of tables
+	var lastOf []*model.Element
 	var parts []Change // of alterations of tables
 	var theirs [][]Statement
 	var problems, alterations []error
@@ -110,8 +116,18 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				batches[i], err = b.result("create")
 				break
 			}
-			if batches[i], err = g.Create(c.Source); err == nil && c.replaces != nil {
+			b := &builder{Generator: g, element: c.Source, afterRows: g.late[c.Source], unchecked: c.Unchecked}
+			b.create()
+			if batches[i], err = b.result("create"); err != nil {
+				break
+			}
+			switch {
+			case c.replaces != nil:
 				batches[i], err = again(source, target, c, batches[i], isDropped)
+			case c.Advance && c.Source.Type == "SqlSequence":
+				var more []Statement
+				more, err = g.Advance(c.Source)
+				batches[i] = append(batches[i], more...)
 			}
 		case Drop:
 			batches[i], err = target.Drop(c.Target)
@@ -130,7 +146,9 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 				if p, err = alterTable(source, target, c, defaults, isDropped); err != nil {
 					break
 				}
-				last = append(last, p.last...)
+				if len(p.last) > 0 {
+					lasts, lastOf = append(lasts, p.last), append(lastOf, c.Source)
+				}
 				if len(p.off) > 0 {
 					parts, theirs = append(parts, Change{Target: c.Target, off: true}), append(theirs, p.off)
 				}
@@ -189,20 +207,32 @@ func Migrate(source, target *Generator, changes []Change) ([]Statement, error) {
 		return nil, err
 	}
 	rest = append(rest, bound...)
-	// A table has its versions again when its keys and its history are there.
-	late := stageNone
-	for i, c := range changes {
-		for g, e := range map[*Generator]*model.Element{source: c.Source, target: c.Target} {
-			if e == nil {
-				continue
-			}
-			if t := g.indexed(e); e.Type == "SqlTable" || t != nil && t.Type == "SqlTable" {
-				late = max(late, from[i])
+	from = append(from, stageNone)
+	order, batches = append(order, len(batches)), append(batches, rest)
+	// A table has its versions again when its keys and its history are there: and no later, as the modules that ask for them come then. One that
+	// waits for another table did that.
+	for k, t := range lastOf {
+		of := map[string]bool{source.lexicon.key(t.Name): true}
+		for _, h := range source.related(t, "TemporalSystemVersioningHistoryTable") {
+			of[source.lexicon.key(h.Name)] = true
+		}
+		late := stageNone
+		for i, c := range changes {
+			for g, e := range map[*Generator]*model.Element{source: c.Source, target: c.Target} {
+				if e == nil {
+					continue
+				}
+				if on := g.indexed(e); on != nil {
+					e = on
+				}
+				if e.Type == "SqlTable" && of[source.lexicon.key(e.Name)] {
+					late = max(late, from[i])
+				}
 			}
 		}
+		order, batches, from = append(order, len(batches)), append(batches, lasts[k]), append(from, late)
 	}
-	n := len(batches)
-	return inStages(append(order, n, n+1), append(batches, rest, last), append(from, stageNone, late)), nil
+	return inStages(order, batches, from), nil
 }
 
 // again adds to the batches that create something in place of what c.replaces was what the file of the source does not have: the
@@ -346,7 +376,7 @@ func (g *Generator) expand(changes []Change) []Change {
 		if g.ownDrop(c.Target, taken) || inWay(c.Target) {
 			out = append(out, Change{Target: c.Target})
 		}
-		out = append(out, Change{Source: c.Source, replaces: c.Target})
+		out = append(out, Change{Source: c.Source, replaces: c.Target, Unchecked: c.Unchecked})
 	}
 	return out
 }

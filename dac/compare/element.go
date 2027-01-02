@@ -164,6 +164,9 @@ func isReal(e *model.Element) bool {
 
 func (c *comparer) relationship(path, name string, a, b *model.Element) []PropertyChange {
 	x, y := c.list(c.source, a, name), c.list(c.target, b, name)
+	if name == "Grantor" && (len(x) == 0) != (len(y) == 0) {
+		return nil // a project does not say who grants, and a database always does
+	}
 	change := func(from, to string) []PropertyChange {
 		return []PropertyChange{{Path: path + name, Source: a, Target: b, SourceValue: from, TargetValue: to}}
 	}

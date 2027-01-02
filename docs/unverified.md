@@ -19,3 +19,5 @@ Checks that could not be run.
 - What Extract writes of `OPTIMIZED_LOCKING` in Azure, where it is always on: `catalog.Read` leaves it out there.
 - The scoped configuration `LEDGER_DIGEST_STORAGE_ENDPOINT`, which the server takes only with an Azure storage account: refused. The versions in which the
   others came (`configurations` in `dac/ddl/options.go`) are from Microsoft's documentation, but for what 2017 and 2025 have.
+- A script for Azure SQL Database: only the statements in place of `USE` were read through. The backup of `BackupDatabaseBeforeChanges` in a script: the path that it makes was seen on 2025, the `BACKUP` itself not run.
+- A script in SSMS in its SQLCMD mode: all runs were with the ODBC `sqlcmd` 18.

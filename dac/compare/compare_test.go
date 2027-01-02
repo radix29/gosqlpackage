@@ -358,6 +358,36 @@ func TestColumns(t *testing.T) {
 	}
 }
 
+// A project does not say who granted a permission, which Microsoft's Script does not notice.
+func TestGrantor(t *testing.T) {
+	find := func(m *model.Model) *model.Element {
+		for _, e := range m.Elements {
+			if e.Type == "SqlPermissionStatement" && len(e.Relationship("Grantor")) == 1 {
+				return e
+			}
+		}
+		t.Fatal("no permission")
+		return nil
+	}
+	const file = "../testdata/packages/17/schema.dacpac"
+	for _, c := range []struct {
+		edit func(*model.Element)
+		want int
+	}{
+		{func(e *model.Element) {
+			e.Relationships = slices.DeleteFunc(e.Relationships, func(r model.Relationship) bool { return r.Name == "Grantor" })
+		}, 0},
+		{func(e *model.Element) { *e.Relationship("Grantor")[0].Reference = model.Reference{Name: "[other]"} }, 1},
+	} {
+		a, b := packageModel(t, file), packageModel(t, file)
+		c.edit(find(a))
+		d, err := Compare(t.Context(), a, b, Options{})
+		if err != nil || len(d.Changes) != c.want {
+			t.Errorf("%d changes, want %d, %v", len(d.Changes), c.want, err)
+		}
+	}
+}
+
 func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

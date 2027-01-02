@@ -175,12 +175,7 @@ func (im *importer) plan(ctx context.Context, p *dacpac.Package) error {
 	if err := checkServer(info); err != nil {
 		return err
 	}
-	switch {
-	case info.IsDatabaseScoped():
-		im.target.Azure = true
-	case !info.IsAzure(): // a Managed Instance is as the newest version, whatever it says
-		im.target.Major = info.VersionMajor
-	}
+	im.target = PlatformOf(info)
 
 	im.model = im.o.Model
 	if im.model == nil {

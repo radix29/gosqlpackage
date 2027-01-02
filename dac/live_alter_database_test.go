@@ -75,7 +75,7 @@ func TestLiveAlterDatabase(t *testing.T) {
 		models[j] = read(name)
 	}
 	o := DefaultPublishOptions()
-	o.BlockOnPossibleDataLoss = false
+	o.BlockOnPossibleDataLoss, o.VerifyCollationCompatibility = false, false // the collation goes there and back
 	o.Compare = compare.Options{}
 	o.ScriptDatabaseCollation, o.ScriptDatabaseCompatibility = true, true
 	c := s.use(t, database)

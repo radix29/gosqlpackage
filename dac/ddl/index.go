@@ -79,12 +79,16 @@ func (b *builder) tableIndex(x model.TableIndex) {
 	if len(x.IncludedColumns) > 0 {
 		include = " INCLUDE (" + b.columns(x.IncludedColumns) + ")"
 	}
+	options := b.indexOptions(indexOptions{
+		fillFactor: x.FillFactor, padded: x.IsPadded, ignoreDuplicates: x.DoIgnoreDuplicateKey, rowLocks: x.DoAllowRowLocks, pageLocks: x.DoAllowPageLocks,
+		recompute: x.DoRecomputeStatistics, sequential: x.DoOptimizeForSequentialKey, compression: b.historyCompression(x), partitioned: x.PartitionScheme != nil,
+		incremental: x.DoIncrementalStatistics, xmlCompression: x.XmlCompressionOptions,
+	})
+	if b.online && b.find(x.IndexedObject, "SqlTable") != nil { // the first index of a view cannot be
+		options = append(options, "ONLINE = ON")
+	}
 	b.add(fmt.Sprintf("CREATE %s%s INDEX %s ON %s (%s)%s%s%s%s;", unique, clustered(x.IsClustered), b.quotedLast(x.Name), table, b.keyColumns(x.ColumnSpecifications),
-		include, b.where(x.FilterPredicate), with(b.indexOptions(indexOptions{
-			fillFactor: x.FillFactor, padded: x.IsPadded, ignoreDuplicates: x.DoIgnoreDuplicateKey, rowLocks: x.DoAllowRowLocks, pageLocks: x.DoAllowPageLocks,
-			recompute: x.DoRecomputeStatistics, sequential: x.DoOptimizeForSequentialKey, compression: b.historyCompression(x), partitioned: x.PartitionScheme != nil,
-			incremental: x.DoIncrementalStatistics, xmlCompression: x.XmlCompressionOptions,
-		})), b.on(placement{x.Filegroup, x.PartitionScheme, x.PartitionColumn})), x.FilterPredicate)
+		include, b.where(x.FilterPredicate), with(options), b.on(placement{x.Filegroup, x.PartitionScheme, x.PartitionColumn})), x.FilterPredicate)
 	b.replaceGraphIndex(x, table)
 	b.disable(table, x.Name, x.IsDisabled)
 }

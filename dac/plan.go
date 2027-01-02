@@ -48,6 +48,28 @@ type PublishOptions struct {
 	// GenerateSmartDefaults gives the rows that are there a 0, an empty text or the like in a column that is to take no NULL and has no default.
 	GenerateSmartDefaults bool
 
+	// Variables is the values of SQLCMD variables: $(Name) in the source stands for its value, in any case of the name. The statements have the
+	// values, and the script of the plan the names again.
+	Variables map[string]string
+	// Refactorings is the rename log of the source ([RefactorLog]), and Deployed the keys of those that the target has in dbo.__RefactorLog.
+	Refactorings []Refactoring
+	Deployed     []string
+
+	// AllowIncompatiblePlatform is to take a source that is made for a newer version than the target is, as long as it uses nothing of that.
+	AllowIncompatiblePlatform bool
+	// VerifyCollationCompatibility refuses a source that ignores the case of names for a target that does not.
+	VerifyCollationCompatibility bool
+	// DeferConstraintChecks creates new checks and foreign keys without a look at the rows that are there, which Plan.Checks is for: a script of
+	// the package may have to put the rows right first. Without ScriptNewConstraintValidation there are no such checks, and the server
+	// does not trust the constraints, which is no difference then.
+	DeferConstraintChecks, ScriptNewConstraintValidation bool
+	// RestoreSequenceCurrentValue has a new sequence go on after the value that it had in the source.
+	RestoreSequenceCurrentValue bool
+	// PerformIndexOperationsOnline creates indexes online, which not every edition takes.
+	PerformIndexOperationsOnline bool
+	// PopulateFilesOnFileGroups gives a new filegroup a file.
+	PopulateFilesOnFileGroups bool
+
 	// LeftOut is that of the [ReadResult] of the target. What one of these is on is not dropped,
 	// as that would go with it.
 	LeftOut []ddl.Refused
@@ -57,7 +79,8 @@ type PublishOptions struct {
 func DefaultPublishOptions() PublishOptions {
 	return PublishOptions{Compare: compare.DefaultOptions(), DropConstraintsNotInSource: true, DropDmlTriggersNotInSource: true,
 		DropExtendedPropertiesNotInSource: true, DropIndexesNotInSource: true, DropStatisticsNotInSource: true,
-		ScriptRefreshModule: true, ScriptDatabaseOptions: true, AllowTableRecreation: true, BlockOnPossibleDataLoss: true}
+		ScriptRefreshModule: true, ScriptDatabaseOptions: true, AllowTableRecreation: true, BlockOnPossibleDataLoss: true,
+		VerifyCollationCompatibility: true, ScriptNewConstraintValidation: true, RestoreSequenceCurrentValue: true, PopulateFilesOnFileGroups: true}
 }
 
 // Plan is what makes a database like a source.
@@ -80,10 +103,57 @@ type Plan struct {
 	// it has something that is not known here. A table is here whose expressions are left as they are, as only their text
 	// differs, and it would have to be made anew for them.
 	Kept []ddl.Refused
+	// Checks has the server look at the rows for the constraints that it was not to look at: see PublishOptions.DeferConstraintChecks.
+	Checks []ddl.Statement
+	// Renames is what the rename log does, before all else but the guards, and Skipped what of it cannot be or need not. Both are to be noted in
+	// dbo.__RefactorLog: see [Plan.RefactorKeys].
+	Renames []Renamed
+	Skipped []SkippedRefactoring
+	// Refreshed is the modules that do not differ, but that the server reads again.
+	Refreshed []*model.Element
+	// Triggers is the triggers of the database that are on, and which of them stay so: who switches them off for the plan has to switch those on
+	// again. One that was left out of the target's model is not here.
+	Triggers []*model.Element
+	Stays    map[*model.Element]bool
+
+	source    *model.Model // as it was given
+	platform  model.Platform
+	variables map[string]string
+	written   map[*model.Element][][2]string // see model.Substitute
+}
+
+// RefactorKeys is the keys of the rename log that are done with the plan.
+func (p *Plan) RefactorKeys() []string {
+	var out []string
+	for _, r := range p.Renames {
+		out = append(out, r.Key)
+	}
+	for _, r := range p.Skipped {
+		out = append(out, r.Key)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // ErrRebuild is that a table would have to be made anew, which the options do not allow.
 var ErrRebuild = errors.New("the table would have to be made anew")
+
+// ErrPlatform is that the source is for another version than the target, and ErrCollation that it takes names for the same that the
+// target does not.
+var (
+	ErrPlatform  = errors.New("the source is for another platform than the target")
+	ErrCollation = errors.New("the source ignores the case of names, and the target does not")
+)
+
+// NewDatabase is the model of a database that is still to be created for source, with its collation, on a server of a platform.
+func NewDatabase(source *model.Model, platform model.Platform) *model.Model {
+	version := "AzureV12"
+	if !platform.Azure {
+		version = fmt.Sprint(platform.Major * 10)
+	}
+	return &model.Model{SchemaVersion: source.SchemaVersion, Provider: "Microsoft.Data.Tools.Schema.Sql.Sql" + version + "DatabaseSchemaProvider",
+		CollationLCID: source.CollationLCID, CaseSensitive: source.CaseSensitive}
+}
 
 // NewPlan compares two models and plans how to make a database, which target was read from, like
 // source. It changes nothing. The model of the target has to have its permissions, whatever the options say of them: some
@@ -105,18 +175,83 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 	if err != nil {
 		return nil, err
 	}
+	if err := o.compatible(source, target, platform); err != nil {
+		return nil, err
+	}
+	kept, excluded, err := o.types()
+	if err != nil {
+		return nil, err
+	}
+	given := source
+	source, written := source.Substitute(o.Variables)
+	target = withoutRefactorLog(source, target)
+	refused, whole := unknownOf(target)
+	if len(whole) > 0 {
+		return nil, &UnsupportedError{Refused: whole, ofDatabase: true}
+	}
+	o.leftOut(target, refused)
+	renames, err := o.rename(source, target, platform, excluded, refused)
+	if err != nil {
+		return nil, err
+	}
+	if renames.target != nil {
+		target = renames.target
+	}
+	diff, err := compare.Compare(ctx, source, target, o.Compare)
+	if err != nil {
+		return nil, err
+	}
+	if renames.target != nil {
+		if source, err = renames.settle(&o, diff, source, ddl.New(target, platform), kept, excluded); err != nil {
+			return nil, err
+		}
+	}
 	from, to := ddl.New(source, platform), ddl.New(target, platform)
 	if o.Compare.IgnorePermissions {
 		from.KeepGrants() // a new user keeps its CONNECT
 	}
-	w, err := o.work(ctx, source, target, from, to)
+	if !o.PopulateFilesOnFileGroups {
+		from.WithoutFiles()
+	}
+	if o.PerformIndexOperationsOnline {
+		from.IndexesOnline()
+		to.IndexesOnline()
+	}
+	w, err := o.work(source, target, from, to, diff, renames, kept, excluded)
 	if err != nil {
 		return nil, err
 	}
 	if err := o.taken(w.Changes); err != nil {
 		return nil, err
 	}
-	return w.plan(o)
+	p, err := w.plan(o)
+	if err != nil {
+		return nil, err
+	}
+	p.source, p.platform, p.written, p.variables = given, platform, written, o.Variables
+	return p, nil
+}
+
+// compatible refuses a source for another kind of server, or another kind of names.
+func (o *PublishOptions) compatible(source, target *model.Model, platform model.Platform) error {
+	from, err := source.Platform()
+	if err != nil {
+		return err
+	}
+	name := func(p model.Platform) string {
+		if p.Azure {
+			return "Azure SQL Database"
+		}
+		return fmt.Sprintf("version %d of SQL Server", p.Major)
+	}
+	// Microsoft's takes one for Azure on any SQL Server.
+	if !o.AllowIncompatiblePlatform && !from.Azure && (platform.Azure || from.Major > platform.Major) {
+		return fmt.Errorf("%w: it is for %s, and the target is of %s", ErrPlatform, name(from), name(platform))
+	}
+	if o.VerifyCollationCompatibility && !source.CaseSensitive && target.CaseSensitive {
+		return ErrCollation
+	}
+	return nil
 }
 
 // plan settles what makes way for the changes, and in which order all is done.
@@ -130,6 +265,10 @@ func (w *work) plan(o PublishOptions) (*Plan, error) {
 		if err := o.rebuilds(w, changes); err != nil {
 			return nil, err
 		}
+		checks, err := o.deferChecks(w, changes)
+		if err != nil {
+			return nil, err
+		}
 		changes = append(changes, w.Refreshes(changes, o.ScriptRefreshModule)...)
 		statements, err := ddl.Migrate(w.Source, w.Target, changes)
 		if cycle, ok := errors.AsType[*ddl.CycleError](err); ok && replaceIn(w, cycle) {
@@ -139,14 +278,23 @@ func (w *work) plan(o PublishOptions) (*Plan, error) {
 			return nil, err
 		}
 		alerts := w.Alerts(changes)
+		var guards []ddl.Statement
 		if o.BlockOnPossibleDataLoss {
-			statements = append(w.Guards(alerts), statements...)
+			guards = w.Guards(alerts)
 		}
+		if w.renames.way != nil {
+			guards = append(guards, w.renames.way.Statements...)
+		}
+		statements = append(guards, statements...)
 		p := w.planOf(around, statements)
-		p.Alerts = alerts
+		p.Alerts, p.Checks = alerts, checks
+		p.Triggers, p.Stays = w.triggers(changes)
 		for _, c := range changes {
 			if c.Rebuild {
 				p.Rebuilt = append(p.Rebuilt, c.Target)
+			}
+			if c.Refresh {
+				p.Refreshed = append(p.Refreshed, c.Source)
 			}
 		}
 		return p, nil
@@ -173,13 +321,64 @@ func (o *PublishOptions) rebuilds(w *work, changes []ddl.Change) error {
 // work is the differences of two models, as far as the options are for them.
 type work struct {
 	ddl.Work
+	target      *model.Model
 	differences []compare.Change // of Work.Changes, in the same order
 	doubtful    []ddl.Refused    // tables, for what does not change as it may be no difference
+
+	renames  *renames
+	shown    []compare.Change // what differs of what made way for the renames
+	restored []*model.Element // the rest of that
+	paired   map[*model.Element]bool
+}
+
+// deferChecks marks the new constraints, on tables that are there, whose rows are looked at later, and gives the statements for that.
+func (o *PublishOptions) deferChecks(w *work, changes []ddl.Change) (checks []ddl.Statement, err error) {
+	for i, c := range changes {
+		if c.Target == nil && c.Source.Type == "SqlSequence" {
+			changes[i].Advance = o.RestoreSequenceCurrentValue
+		}
+		isNew := c.Source != nil && c.Source != c.Target && (c.Target == nil || c.Replace) && !slices.Contains(w.renames.again, c.Source) &&
+			slices.ContainsFunc(w.Changes, func(x ddl.Change) bool { return x.Source == c.Source })
+		if !o.DeferConstraintChecks || !isNew || !w.Source.CanValidate(c.Source) || !slices.ContainsFunc(w.Source.On(c.Source), func(t *model.Element) bool { return w.paired[t] }) {
+			continue
+		}
+		changes[i].Unchecked = true
+		if !o.ScriptNewConstraintValidation {
+			continue
+		}
+		s, err := w.Source.Validation(c.Source)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(checks, func(x ddl.Statement) bool { return x.SQL == s[0].SQL }) {
+			checks = append(checks, s...)
+		}
+	}
+	return checks, nil
+}
+
+// triggers is the triggers of the database that are on before the changes, and those of them that are on after them too.
+func (w *work) triggers(changes []ddl.Change) (on []*model.Element, stays map[*model.Element]bool) {
+	stays = map[*model.Element]bool{}
+	off := func(e *model.Element) bool {
+		p := e.Property("IsDisabled")
+		return p != nil && p.Value == "True"
+	}
+	for _, e := range w.target.Elements {
+		if e.Type != "SqlDatabaseDdlTrigger" || off(e) {
+			continue
+		}
+		on = append(on, e)
+		if !slices.ContainsFunc(changes, func(c ddl.Change) bool { return c.Target == e && (c.Source == nil || off(c.Source)) }) {
+			stays[e] = true
+		}
+	}
+	return on, stays
 }
 
 // planOf is what it comes to.
 func (w *work) planOf(around ddl.Around, statements []ddl.Statement) *Plan {
-	p := &Plan{Changes: w.differences, Kept: slices.Concat(around.Kept, w.doubtful), Statements: statements}
+	p := &Plan{Changes: slices.Concat(w.differences, w.shown), Restored: slices.Clone(w.restored), Renames: w.renames.done, Skipped: w.renames.skipped, Kept: slices.Concat(around.Kept, w.doubtful), Statements: statements}
 	for _, e := range around.Drop {
 		p.Changes = append(p.Changes, compare.Change{Kind: compare.Drop, Target: e})
 	}
@@ -240,23 +439,22 @@ func replaceIn(w *work, cycle *ddl.CycleError) (found bool) {
 }
 
 // work is what o makes of the differences. The generators are of the two models.
-func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, from, to *ddl.Generator) (*work, error) {
-	kept, excluded, err := o.types()
-	if err != nil {
-		return nil, err
-	}
-	unknown, whole := unknownOf(target)
-	if len(whole) > 0 {
-		return nil, &UnsupportedError{Refused: whole, ofDatabase: true}
-	}
-	diff, err := compare.Compare(ctx, source, target, o.Compare)
-	if err != nil {
-		return nil, err
-	}
-	w := &work{Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder, SmartDefaults: o.GenerateSmartDefaults,
+func (o *PublishOptions) work(source, target *model.Model, from, to *ddl.Generator, diff *compare.Diff, renames *renames, kept, excluded map[string]bool) (*work, error) {
+	unknown, _ := unknownOf(target)
+	w := &work{target: target, renames: renames, paired: map[*model.Element]bool{}, Work: ddl.Work{Source: from, Target: to, Pairs: diff.Pairs, Absent: map[*model.Element]bool{}, Refused: unknown, AnyOrder: o.Compare.IgnoreColumnOrder, SmartDefaults: o.GenerateSmartDefaults, Former: renames.former,
 		Wanted: func(e *model.Element) bool { return o.drops(e.Type) && !kept[e.Type] }}}
+	for _, e := range diff.Pairs {
+		w.paired[e] = true
+	}
+	differs := map[*model.Element]bool{}
 	for _, c := range diff.Changes {
 		if c = o.scripted(c); c.Kind == 0 {
+			continue
+		}
+		if renames.dropped[c.Target] {
+			if c.Kind == compare.Alter || renames.gone[c.Target] {
+				w.shown, differs[c.Target] = append(w.shown, c), true
+			}
 			continue
 		}
 		switch {
@@ -282,7 +480,8 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 			continue
 		}
 		change := w.Alteration(c.Source, c.Target, pathsOf(c.Properties))
-		if change.Rebuild {
+		differs[c.Target] = true
+		if change.Rebuild && renames.columns[c.Target] == nil {
 			// Not for what may be no difference.
 			certain := slices.DeleteFunc(slices.Clone(c.Properties), func(p compare.PropertyChange) bool { return p.Uncertain != "" })
 			if less := w.Alteration(c.Source, c.Target, pathsOf(certain)); !less.Rebuild {
@@ -295,12 +494,32 @@ func (o *PublishOptions) work(ctx context.Context, source, target *model.Model, 
 		}
 		w.differences, w.Changes = append(w.differences, c), append(w.Changes, change)
 	}
+	for _, e := range renames.again {
+		w.Changes = append(w.Changes, ddl.Change{Source: e})
+	}
+	if renames.way != nil {
+		for _, e := range renames.way.Drop {
+			if e := renames.now[e]; !differs[e] {
+				w.restored = append(w.restored, e)
+			}
+		}
+	}
+	for _, t := range renames.tables() {
+		if !differs[t] {
+			w.Changes, w.restored = append(w.Changes, w.Alteration(diff.Pairs[t], t, nil)), append(w.restored, t)
+		}
+	}
+	o.leftOut(target, unknown)
+	return w, nil
+}
+
+// leftOut adds to unknown, what of the target cannot go, what was left out of its model is on.
+func (o *PublishOptions) leftOut(target *model.Model, unknown map[*model.Element]error) {
 	for e, on := range leftOutOn(target, o.LeftOut) {
 		for _, r := range on {
 			unknown[e] = errors.Join(unknown[e], fmt.Errorf("%s, which would go with it", r))
 		}
 	}
-	return w, nil
 }
 
 func pathsOf(properties []compare.PropertyChange) (out []string) {
@@ -316,12 +535,19 @@ func (o *PublishOptions) scripted(c compare.Change) compare.Change {
 		return c
 	}
 	switch c.Source.Type {
+	case "SqlCheckConstraint", "SqlForeignKeyConstraint":
+		if c.Kind == compare.Alter && !o.ScriptNewConstraintValidation && !slices.ContainsFunc(c.Properties, func(p compare.PropertyChange) bool { return p.Path != "IsNotTrusted" }) {
+			return compare.Change{}
+		}
 	case "SqlGenericDatabaseScopedConfigurationOptions":
 		if !o.ScriptDatabaseOptions {
 			return compare.Change{}
 		}
 	case "SqlDatabaseOptions":
 		if c.Kind != compare.Alter {
+			if !o.ScriptDatabaseOptions {
+				return compare.Change{}
+			}
 			return c
 		}
 		c.Properties = slices.DeleteFunc(slices.Clone(c.Properties), func(p compare.PropertyChange) bool {

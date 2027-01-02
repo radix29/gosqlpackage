@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day. Next: W35. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02. Next: W36. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -532,8 +532,9 @@ seeded changes are all found, and nothing else.
 - **W34 (M)** Done. Alerts (`Plan.Alerts`, `dac/ddl/alert.go`), with what the defaults drop (safeguard 3); the guards (`Statement.Guard`), which come before all else as Microsoft's do and end `ddl.Run` at once; the changes
   of a type (`convert.go`); `GenerateSmartDefaults`. `TestLiveGuards` finds the guards of Microsoft's Script for the pairs of `alter.sql` and `guards.sql`, and the rows of its Publish. For W35: the kind
   `DroppedPart`, and each `DataIssue` that its report lacks, are ours (`docs/decisions.md`).
-- **W35 (M)** SQLCMD script and DeployReport writers; profiles, variables,
-  pre- and post-deployment scripts, rename log.
+- **W35 (M)** Done. SQLCMD script and DeployReport writers (`dac/script.go`, `report.go`); profiles (`internal/cli/profile.go`), variables,
+  pre- and post-deployment scripts, rename log (`dac/refactor.go`, `dac/ddl/rename.go`), and the options that only a script shows. `TestLiveScript` has sqlcmd run our scripts for the
+  pairs of `alter.sql`, also in transactions, and of `rename.sql`; `TestLiveScriptNew` for new databases of the whole corpus; `TestLiveScriptOwn` the package's scripts and variables. Microsoft's strict script finds no difference.
 
 *Usable:* `/Action:Script`, `/Action:DeployReport`: reviewed and run by hand.
 Nothing here writes to a target. *Done when* our script, run by sqlcmd, leaves a

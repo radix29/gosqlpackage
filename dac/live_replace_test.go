@@ -40,7 +40,7 @@ func (s *liveServer) between(t *testing.T, source, target *model.Model) *work {
 	o := DefaultPublishOptions()
 	o.BlockOnPossibleDataLoss = false
 	o.Compare = compare.Options{}
-	w, err := o.work(t.Context(), source, target, ddl.New(source, platform), ddl.New(target, platform))
+	w, err := o.workOf(t, source, target, platform)
 	if err != nil {
 		t.Fatal(err)
 	}

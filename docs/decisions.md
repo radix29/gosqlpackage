@@ -54,3 +54,14 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **The columns of a new period get their values from us**, so they have no guard; Microsoft's Publish stops if there are rows.
 - **A smart default is a value of the new type**: an `int` that becomes a `varchar` gets an empty text, where Microsoft's gives `0`.
 - **A computed column that becomes a stored one keeps its values**, as with Microsoft's: the table is made anew for it.
+- **The DeployReport has our alerts too**, in our words: the kind `DroppedPart`, for what the defaults drop, and each `DataIssue` that Microsoft's lacks. A `PRIMARY KEY` or `UNIQUE` without a name is an item of its own.
+- **A rename whose new name the source does not have is skipped**, where Microsoft's does it: the rows would stay under a name that nobody knows. So is one of an excluded object.
+- **Renames that follow each other are done one by one**, not as one.
+- **What a rename needs out of the way, and only the target has, comes back** if its text does not have the old name; otherwise it is refused, as with Microsoft's.
+- **New constraints are checked before the triggers of the database are on again**, where Microsoft's does it after: one for `ALTER_TABLE` can refuse that.
+- **The script switches off the triggers of the database by name**, where Microsoft's has `ALL`, so that one that was left out as not supported does not stay off. It can refuse the script.
+- **A script that creates a database drops one of that name only with `CreateNewDatabase=True`**. Microsoft's does so also when the target was only not there when it was planned.
+- **The pre- and post-deployment scripts are outside the transaction** of `IncludeTransactionalScripts`, as with Microsoft's, and our transaction ends at the first error with the script.
+- **With `DeployDatabaseInSingleUserMode` all users are let in before the first full-text index**: the server fills none in that mode (7656).
+- **A profile's target server has no effect beside `/TargetFile:`**, with a warning. Microsoft's takes the server.
+- **A batch with a `$(` that is no variable goes to the server as a literal** in `EXEC`, as sqlcmd would ask for its value. Microsoft's Script writes it as it is, and fails.

@@ -60,6 +60,11 @@ type Statement struct {
 	// has its logins there.
 	Master bool
 
+	// Rename marks a batch of [Generator.MakeWay] that gives its element another name or schema.
+	Rename bool
+	// Alone marks a batch that the server does not run in a transaction.
+	Alone bool
+
 	// Guard marks a batch of [Work.Guards], which changes nothing. Its error is the answer: nothing else may run after it.
 	Guard bool
 
@@ -69,6 +74,7 @@ type Statement struct {
 
 // Generator writes the statements for the elements of one model.
 type Generator struct {
+	model          *model.Model
 	elements       []*model.Element
 	index          *model.Index
 	isTop          map[*model.Element]bool // not a part of another
@@ -89,7 +95,15 @@ type Generator struct {
 	rests, resting map[*model.Element][]*model.Element
 	// inline is the keys and indexes of each memory-optimized table.
 	inline map[*model.Element][]*model.Element
+
+	online, withoutFiles bool
 }
+
+// IndexesOnline has the indexes of tables created WITH (ONLINE = ON), which not every edition of the server takes.
+func (g *Generator) IndexesOnline() { g.online = true }
+
+// WithoutFiles leaves new filegroups without a file: whoever asks for it has to add one before anything is put there.
+func (g *Generator) WithoutFiles() { g.withoutFiles = true }
 
 // New makes a Generator of the elements of m, for a server of the version of
 // target. A Major of 0 is taken for the newest version. The model must not change
@@ -97,7 +111,7 @@ type Generator struct {
 func New(m *model.Model, target model.Platform) *Generator {
 	index := m.Index()
 	source, _ := m.Platform() // the caller's model.Check tells one that is not known
-	g := &Generator{elements: m.Elements, index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index),
+	g := &Generator{model: m, elements: m.Elements, index: index, isTop: map[*model.Element]bool{}, lexicon: newLexicon(m), source: source, target: target, graphIndexes: graphIndexes(m), granted: grantedByDefault(m, index),
 		fullText: fullTextIndexes(m, index), unsaidFilegroup: unsaidFilegroup(m)}
 	for _, e := range m.Elements {
 		g.isTop[e] = true
@@ -269,6 +283,7 @@ type builder struct {
 	spells, spellsXML bool                      // the compression in full: see spell
 	defaults          map[string]*model.Element // those that come with the columns of a table, by column
 	smart             bool                      // Work.SmartDefaults
+	unchecked         bool                      // Change.Unchecked
 	only              map[string]bool           // the options of the database that differ; nil to write all
 }
 
@@ -318,8 +333,31 @@ func (b *builder) add(sql string, scripts ...model.Script) *Statement {
 			s.AnsiNulls = s.AnsiNulls && x.Settings.AnsiNulls
 		}
 	}
-	b.out = append(b.out, Statement{Element: b.element, SQL: sql, Settings: s, AfterRows: b.afterRows})
+	b.out = append(b.out, Statement{Element: b.element, SQL: sql, Settings: s, AfterRows: b.afterRows, Alone: b.isAlone()})
 	return &b.out[len(b.out)-1]
+}
+
+// isAlone reports whether the batches for b's element cannot be in a transaction.
+func (b *builder) isAlone() bool {
+	switch e := b.element; e.Type {
+	case "SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions",
+		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty":
+		return true
+	case "SqlTable", "SqlTableType":
+		return inMemory(e)
+	case "SqlPermissionStatement", "SqlExtendedProperty":
+		return false
+	default:
+		if b.inlineIn(e) != nil || isTrue(e, "IsNativeCompiled") {
+			return true
+		}
+		for _, n := range e.Relationship("FunctionBody") {
+			if n.Element != nil && isTrue(n.Element, "IsNativeCompiled") {
+				return true
+			}
+		}
+		return slices.ContainsFunc(b.On(e), inMemory)
+	}
 }
 
 // name checks that a name has as many parts as it must, and quotes each.

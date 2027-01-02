@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/radix29/gosmo/tsql"
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
@@ -87,7 +88,7 @@ func (b *builder) checkConstraint(c model.CheckConstraint) {
 // checked adds a constraint that the server can trust or not.
 func (b *builder) checked(table, constraint string, disabled bool, scripts ...model.Script) {
 	check := "CHECK"
-	if disabled || b.element.IsNotTrusted() {
+	if disabled || b.unchecked || b.element.IsNotTrusted() {
 		check = "NOCHECK"
 	}
 	b.add("ALTER TABLE "+table+" WITH "+check+" ADD "+constraint+";", scripts...)
@@ -100,6 +101,39 @@ func (b *builder) checked(table, constraint string, disabled bool, scripts ...mo
 		return
 	}
 	b.add("ALTER TABLE " + table + " NOCHECK CONSTRAINT " + b.quotedLast(b.element.Name) + ";")
+}
+
+// Validation gives the batch that has the server look at the rows for a constraint that Migrate created with
+// Change.Unchecked, and trust it. One without a name is found by being the server's own and not trusted, so that others of the table that are
+// are looked at too.
+func (g *Generator) Validation(e *model.Element) ([]Statement, error) {
+	b := &builder{Generator: g, element: e}
+	table, ok := b.dropOn("DefiningTable")
+	switch {
+	case !ok:
+	case e.Name != "":
+		b.add("ALTER TABLE " + table + " WITH CHECK CHECK CONSTRAINT " + b.quotedLast(e.Name) + ";")
+	default:
+		view := "check_constraints"
+		if e.Type == "SqlForeignKeyConstraint" {
+			view = "foreign_keys"
+		}
+		b.add("DECLARE @sql nvarchar(max) = N'';\nSELECT @sql += " + tsql.QuoteLiteral("ALTER TABLE "+table+" WITH CHECK CHECK CONSTRAINT ") + " + QUOTENAME(name) + N';'\nFROM sys." + view +
+			" WHERE parent_object_id = OBJECT_ID(" + tsql.QuoteLiteral(table) + ") AND is_system_named = 1 AND is_not_trusted = 1 AND is_disabled = 0;\nEXEC (@sql);")
+	}
+	for i := range b.out {
+		b.out[i].Action = Alter
+	}
+	return b.result("check")
+}
+
+// CanValidate reports whether e is a constraint that can be created first and looked at later.
+func (g *Generator) CanValidate(e *model.Element) bool {
+	if e.Type != "SqlCheckConstraint" && e.Type != "SqlForeignKeyConstraint" || isTrue(e, "IsDisabled") || e.IsNotTrusted() {
+		return false
+	}
+	on := g.On(e)
+	return len(on) == 1 && on[0].Type == "SqlTable" && !inMemory(on[0])
 }
 
 func (b *builder) defaultConstraint(d model.DefaultConstraint) {

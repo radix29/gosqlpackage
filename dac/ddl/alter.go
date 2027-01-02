@@ -15,7 +15,8 @@ import (
 type Touch uint8
 
 const (
-	Masked   Touch = iota + 1 // gets another mask, or none
+	Renamed  Touch = iota + 1 // see [Generator.MakeWay]
+	Masked                    // gets another mask, or none
 	Nullable                  // takes NULL from now on
 	Wider                     // the same type of varying length, but longer
 	NotNull
@@ -28,6 +29,12 @@ const (
 func (t Touch) lets(e *model.Element, relationship string) bool {
 	if t >= Retyped {
 		return false
+	}
+	if t == Renamed {
+		if e.Type == "SqlSecurityPolicy" {
+			return isFalse(e, "IsSchemaBound")
+		}
+		return !isDependency(relationship)
 	}
 	switch e.Type {
 	case "SqlCheckConstraint", "SqlDefaultConstraint":
@@ -423,8 +430,8 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 	if wasStart != "" && !samePeriod {
 		b.add(alter + "DROP PERIOD FOR SYSTEM_TIME;")
 	}
-	option := func(name string, value int) {
-		b.add(fmt.Sprintf("EXEC sys.sp_tableoption %s, N'%s', %d;", tsql.QuoteLiteral(table), name, value))
+	option := func(name string, value int) *Statement {
+		return b.add(fmt.Sprintf("EXEC sys.sp_tableoption %s, N'%s', %d;", tsql.QuoteLiteral(table), name, value))
 	}
 	if a.differs["TextInRowSize"] && s.TextInRowSize == 0 { // refused once the last such column is gone
 		option("text in row", 0)
@@ -450,7 +457,7 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 		option("large value types out of row", 1)
 	}
 	if a.differs["IsTableLockOnBulkLoad"] {
-		option("table lock on bulk load", map[bool]int{true: 1}[s.IsTableLockOnBulkLoad])
+		option("table lock on bulk load", map[bool]int{true: 1}[s.IsTableLockOnBulkLoad]).Alone = true // the others can be in a transaction
 	}
 	if a.differs["LockEscalation"] {
 		b.add(alter + "SET (LOCK_ESCALATION = " + keyword(b, "lock escalation", s.LockEscalation,

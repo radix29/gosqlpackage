@@ -144,7 +144,13 @@ What the server cannot alter makes the table anew (`Change.Rebuild`, `dac/ddl/re
 but where the table has to let go of something first (`Change.free`, `freeScheme`): a type, a function or a partition scheme that is replaced.
 `Work.Alerts` tells from the same changes what the rows can lose, and `Work.Guards` makes of it the batches that come first and end the plan if there are rows.
 When `Migrate` answers with a `CycleError`, an alteration of the cycle becomes a drop and a creation, and it starts again.
-`Plan.Restored` is what does not differ but is dropped and created again, `Plan.Kept` what the options would drop but stays, and why. No action uses it yet.
+`Plan.Restored` is what does not differ but is dropped and created again, `Plan.Kept` what the options would drop but stays, and why.
+
+The rename log of a package (`RefactorLog`, `dac/refactor.go`) comes before the comparison: `NewPlan` renames in a copy of the target (`model.Rename`), has `Generator.MakeWay` (`dac/ddl/rename.go`) write the
+renames and what has to go for them, and compares the source with that copy, without what is gone. What has to come back is then no more than something to create. SQLCMD variables have their values in a copy of the
+source (`Model.Substitute`), which notes what it replaced, so that the script can have the names again.
+`Plan.Script` (`dac/script.go`) writes the plan for sqlcmd and `Plan.Report` (`dac/report.go`) as a DeployReport. `Statement.Alone` is what cannot be in a transaction. `internal/cli/script.go` is the two actions: it
+reads both sides, the package's scripts and `dbo.__RefactorLog`, and maps the properties, `profile.go` the publish profile.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

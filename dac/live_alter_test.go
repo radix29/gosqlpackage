@@ -20,14 +20,17 @@ import (
 	"github.com/radix29/gosqlpackage/dac/model"
 )
 
-// alterCase is a pair of schemas of testdata/alter.sql or guards.sql.
+// alterCase is a pair of schemas of testdata/alter.sql, guards.sql or rename.sql.
 type alterCase struct {
 	name, schema string
 	batches      [2][]string
 	check        string   // a query whose rows are not to change
 	ours         []string // of guards.sql: what check gives afterwards, where sqlpackage fails
 	refused      bool     // both ways
-	anew         [2]bool  // a table has to be made anew: to get to the second, and back
+	log          []string // of rename.sql, as are the next two
+	renames      int
+	rows         int
+	anew         [2]bool // a table has to be made anew: to get to the second, and back
 }
 
 func alterCases(t *testing.T, file string, major int, fullText bool) (out []alterCase) {
@@ -59,15 +62,24 @@ func alterCases(t *testing.T, file string, major int, fullText bool) (out []alte
 				c.refused = true
 			case "check":
 				c.check = rest
+			case "log":
+				c.log = append(c.log, strings.NewReplacer("$", c.schema, "_@", "_"+c.schema).Replace(rest))
+			case "renames":
+				c.renames, _ = strconv.Atoi(rest)
+			case "rows":
+				c.rows, _ = strconv.Atoi(rest)
 			case "ours":
 				c.ours = strings.Split(rest, ";")
 			default:
 				t.Fatalf("%s: %s", c.name, line)
 			}
 		}
-		c.check = strings.NewReplacer("$.", c.schema+".", "'$'", "'"+c.schema+"'").Replace(c.check)
+		c.check = strings.NewReplacer("_@", "_"+c.schema, "$.", c.schema+".", "'$'", "'"+c.schema+"'").Replace(c.check)
 		if skip {
 			continue
+		}
+		if c.renames == 0 {
+			c.renames = len(c.log)
 		}
 		from, to, ok := strings.Cut(s, "-- @to\n")
 		if !ok {

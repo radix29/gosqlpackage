@@ -2,7 +2,7 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Extract`, `Export`, `Import`, and ours, `Inspect` and `Compare`; the others are read and checked in full, then
+`Extract`, `Export`, `Import`, `Script`, `DeployReport`, and ours, `Inspect` and `Compare`; the others are read and checked in full, then
 refused (exit 2) until their step of `docs/plan.md`.
 
 ## Syntax
@@ -183,6 +183,34 @@ Record: `source` and `target` (a file or a database), `sourceServer` and `target
 `equal`, `creates`, `alters`, `drops`, `uncertain` (of the alters). Sets: `changes` (`change`, which is `Create`, `Alter` or `Drop`, `type`, `object`, `uncertain`, the reason) and
 `properties` of the alters (`type`, `object`, `property`, `source`, `target`, `uncertain`). Of a column or parameter that only one side has,
 the value is its type there, and null on the other. Text shows of long values where they begin to differ; JSON has all of them.
+
+## Script and DeployReport
+
+`gosqlpackage /Action:Script /SourceFile:app.dacpac /TargetServerName:… /TargetDatabaseName:… /DeployScriptPath:deploy.sql /DeployReportPath:report.xml`:
+what Publish would do, as a script for sqlcmd (or SSMS in its SQLCMD mode) and as a report in XML. **Nothing is changed.** The script is for the database as
+it was then. Run it with `sqlcmd -b`, and look at the set `alerts` before.
+
+- **Files**: `/OutputPath:` is the script, or for `DeployReport` the report. `Script` takes `/DeployScriptPath:` and `/DeployReportPath:` instead, one or both. The
+  folder has to be there; a file that is there is replaced, unless `/OverwriteFiles:False`.
+- **Source**: a `.dacpac` or a database. `/ModelFilePath:` is a `model.xml` to take in place of that in the package. **Target**: a database, or a `.dacpac` with
+  `/TargetDatabaseName:` for the name in the script. A database that is not there is created by the script. `/p:CreateNewDatabase=True` drops one that is there first.
+- **Properties** are those of Publish, with its defaults: so constraints, indexes, triggers, statistics and extended properties that the source does not have are dropped, and objects are not
+  (`docs/format.md` § Publish). What a script has no use for gives a warning.
+- **`/Profile:`** is a publish profile. The command line wins over it; an element that is not known is a warning. Its target server counts when the command line has no target.
+- **SQLCMD variables** (`/v:Name=Value`, or the profile): the comparison takes their values, and the script has their names, with a `:setvar` for each. One without a value
+  is empty, with a warning; `/p:DoNotEvaluateSqlCmdVariables=False` makes that an error.
+- **The package's own scripts** are in the script, before and after the changes, unless `/p:IgnorePreDeployScript=True` or `/p:IgnorePostDeployScript=True`. Constraints on tables that
+  are there are created without a look at the rows, and checked after the last of these.
+- **Rename log** (`refactor.xml`): a column, table or other object that got another name or schema in the project gets it in the database too, and keeps its rows. Each is done once: its key goes
+  into `dbo.__RefactorLog`. What is not there, or has its name already, is skipped with a warning.
+- **Loss of data**: with `/p:BlockOnPossibleDataLoss=True`, the default, the script begins with guards that end it if a table has rows that a change could lose.
+- **`/p:IncludeTransactionalScripts=True`**: one transaction for what the server takes in one, which is not filegroups, options of the database, full-text search and memory-optimized tables. It is
+  committed before such a statement and begun again after.
+- **Refused** (`BLOCKED`, 7): a source for a newer version than the target (`/p:AllowIncompatiblePlatform=True`), or one that ignores the case of names for a target that does not
+  (`/p:VerifyCollationCompatibility=False`). What of the source is not supported is `UNSUPPORTED` (11), as with Import; such objects of the target stay as they are, with a warning.
+
+Record: `database`, `createsDatabase`, `creates`, `alters`, `drops`, `renames`, `rebuilds`, `script`, `report`. Sets: `changes` (`change`, `type`, `object`), and if there are any
+`alerts` (`kind`, `stops`, `alert`), `kept` (what differs and stays: `type`, `object`, `reason`) and `unsupported`.
 
 ## Output
 

@@ -32,6 +32,8 @@ type Work struct {
 	AnyOrder bool
 	// SmartDefaults is to put a value of its type in place of NULL in the rows of a column that is to take none.
 	SmartDefaults bool
+	// Former is the names that tables of the target have before they are renamed, which the guards come before too.
+	Former map[*model.Element]string
 }
 
 // Around is what [Work.Around] gives.

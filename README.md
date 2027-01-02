@@ -6,7 +6,7 @@ in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
 SqlPackage's command line and works with its DACPAC and BACPAC files. The goal is
 a drop-in replacement that does the same and is much faster.
 
-**Early development.** Today `/Action:Extract`, `/Action:Export`, `/Action:Import`, `/Action:Inspect` and `/Action:Compare` run;
+**Early development.** Today `/Action:Extract`, `/Action:Export`, `/Action:Import`, `/Action:Script`, `/Action:DeployReport`, `/Action:Inspect` and `/Action:Compare` run;
 Publish and the rest are planned (`docs/plan.md`). There are no releases
 yet.
 
@@ -17,6 +17,7 @@ gosqlpackage /a:Extract /ssn:server /sdn:app /su:sa /SourcePasswordEnv:SQL_PASSW
 gosqlpackage /a:Export /ssn:server /sdn:app /su:sa /SourcePasswordEnv:SQL_PASSWORD /tf:app.bacpac
 gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD
 gosqlpackage /a:Compare /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD
+gosqlpackage /a:Script /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD /dsp:deploy.sql /drp:report.xml
 gosqlpackage /?
 ```
 

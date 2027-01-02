@@ -45,6 +45,9 @@ func (r *Request) connect() error {
 	for _, side := range []string{"Source", "Target"} {
 		file := side + "File"
 		text, server := r.values[side+"ConnectionString"], r.values[side+"ServerName"]
+		if side == "Target" {
+			text = cmp.Or(text, r.profileTarget)
+		}
 		if text == "" && server == "" || r.values[file] != "" && !r.writesTo(file) {
 			continue
 		}
@@ -54,10 +57,13 @@ func (r *Request) connect() error {
 		c.options.Encrypt = "mandatory"
 		param, read := side+"ServerName", c.fromParameters
 		if text != "" {
-			param, read = side+"ConnectionString", c.fromString
+			param, read = side+"ConnectionString", func(r *Request) error { return c.fromString(r, text) }
 		}
 		if err := read(r); err != nil {
 			return err
+		}
+		if side == "Target" && text == r.profileTarget { // where /TargetDatabaseName: and the profile's are beside it
+			c.options.Database = cmp.Or(r.values["TargetDatabaseName"], r.profileDatabase, c.options.Database)
 		}
 		if c.options.TenantID = r.values["TenantId"]; c.entra() {
 			tenant = true
@@ -158,9 +164,9 @@ var (
 
 // fromString reads a connection string. No message has a value of it, nor a keyword
 // that comes after a password: with a ; in it the rest of one looks like a keyword.
-func (c *connection) fromString(r *Request) error {
+func (c *connection) fromString(r *Request, text string) error {
 	param := "/" + c.side + "ConnectionString"
-	words, ok := splitConnectionString(r.values[c.side+"ConnectionString"])
+	words, ok := splitConnectionString(text)
 	if !ok {
 		return usage(`Write Name=Value;Name=Value, and a value with a ; or a quote in it as "…".`, "%s is not a connection string", param)
 	}

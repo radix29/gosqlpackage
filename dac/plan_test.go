@@ -39,6 +39,20 @@ func without(t *testing.T, name string, parts ...string) *model.Model {
 	return m
 }
 
+// workOf is what NewPlan works with, where there is no rename log.
+func (o *PublishOptions) workOf(t *testing.T, source, target *model.Model, platform model.Platform) (*work, error) {
+	t.Helper()
+	kept, excluded, err := o.types()
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff, err := compare.Compare(t.Context(), source, target, o.Compare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o.work(source, target, ddl.New(source, platform), ddl.New(target, platform), diff, &renames{}, kept, excluded)
+}
+
 func statementsOf(p *Plan) string {
 	var out []string
 	for _, s := range p.Statements {
@@ -407,7 +421,7 @@ func TestPlanCycle(t *testing.T) {
 
 	// One that is left alone although it differs is not to come back as in the source.
 	o.ExcludeObjectTypes = []string{"Views"}
-	w, err := o.work(t.Context(), source, target, ddl.New(source, model.Platform{Major: 17}), ddl.New(target, model.Platform{Major: 17}))
+	w, err := o.workOf(t, source, target, model.Platform{Major: 17})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -683,10 +683,25 @@ From scripts and reports generated against drifted databases. [O] unless noted.
 - A memory-optimized table is copied to another and back, without a transaction. Edges may lose the nodes of a rebuilt node table: a message (SQL72002).
 - DDL triggers are disabled for the run and only those meant to be on are
   re-enabled.
-- `refactor.xml` becomes `sp_rename`, recorded in `dbo.__RefactorLog`.
+- **The order of the script**: a comment, `SET`s, the variables (`/v:` and the profile's first, then `DatabaseName`, `DefaultFilePrefix`, `DefaultDataPath`, `DefaultLogPath`, then those of the package
+  without a value as `""`), `:on error exit`, the mode check, `ScriptDeployStateChecks`, `CreateNewDatabase`, `BackupDatabaseBeforeChanges`, `USE`, single user, triggers off, options of the database, the script
+  before, renames that are skipped (as messages), guards, renames, the changes, `__RefactorLog`, the script after, triggers on, the check of new constraints, `Update complete.`
+- **Variables**: the comparison takes the values, the text keeps `$(Name)`. A name counts in any case. `DoNotEvaluateSqlCmdVariables=False` refuses a missing value. In sqlcmd a `$(x)` of a text
+  is a variable wherever it stands but in a line comment; `GO` and commands in a literal or a comment are none.
+- **Rename log** (`refactor.xml`): `Rename Refactor` becomes `sp_rename`, `Move Schema` (`NewSchema`, `IsNewSchemaExternal`) `ALTER SCHEMA … TRANSFER`. One whose element is missing, or whose new name is taken, is skipped.
+  `ElementType` is not looked at, names count in any case, and one without brackets is an error. Several for one column become one; it is done also if the source does not have the new name. Roles, users,
+  statistics, schemas and parameters are not renamed. Each key goes into `dbo.__RefactorLog (OperationKey uniqueidentifier)`, also of a skipped one, and is not looked at again. Neither
+  Script nor Extract shows that table. What is in the way is dropped and created again; only in the target, it is an error (SQL72031, SQL72032).
+- **What the server does in a rename**: it refuses a column that a check, a computed column, a filter, a policy bound to the schema or such a module names (15336, 4922), and a `TRANSFER` of what these name (15348). Triggers and
+  other modules keep the old name in their text. A column of a versioned table gets it in the history too. `TRANSFER` takes constraints and triggers along and **loses all permissions**. In a memory-optimized table
+  columns have no other name (12352), and the rest from 2017.
+- **What sqlpackage refuses** is a source for a newer version than the target, or for SQL Server with a target in Azure, unless `AllowIncompatiblePlatform`; Azure to SQL Server is taken. And one that ignores the case of names for a target that
+  does not (SQL72030), unless `VerifyCollationCompatibility=False`.
+- Without an effect on the script: `VerifyDeployment`, `RegisterDataTierApplication`, `DatabaseEdition` and its like, `UnmodifiableObjectWarnings`, `PreserveIdentityLastValues`, `ScriptFileSize`, `IgnoreFileSize`; and rows in the package.
 - **DeployReport**: `DeploymentReport` (`…/dac/DeployReport/2012/02`) with
   `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`
-  (`Drop`, `Create`, `Alter`, `TableRebuild`; others exist [I]).
+  (`Drop`, `Create`, `Alter`, `Rename`, `MoveSchema`, `TableRebuild`, `Refresh`, `UnbindTable`, `RebindTable`, `UnbindSchemabinding`, `RebindSchemabinding`) of `Item Value Type`. An `Issue` of an item has the `Id` of a `DataIssue`. A new
+  constraint without a name is `Check Constraint: unnamed constraint on [s].[t]`, or `Default Constraint:`, `Foreign Key:`; a permission is only `Permission`. Options of the database are not in it.
 - **DriftReport**: `DriftReport` (`…/dac/DriftReport/2012/02`) with
   `Additions`, `Removals`, `Modifications` of `Object Name Parent Type`. It
   needs a registered database: `RegisterDataTierApplication` stores the package
@@ -701,8 +716,9 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   `IgnoreRoleMembership=False`, when given, win over `Permissions` and `RoleMembership` in it. Names are taken in any case; `Schemas`, constraints and indexes have none.
 - **Publish profile**: an MSBuild `Project` whose `PropertyGroup` elements are
   the `/p:` names plus `TargetDatabaseName`, and whose `ItemGroup` holds
-  `SqlCmdVariable Include` + `Value`. A minimal one was accepted, and
-  so were unknown elements.
+  `SqlCmdVariable Include` + `Value`; a `DefaultValue` alone is no value. Unknown elements are accepted, a wrong value is an error, and without the
+  namespace of MSBuild the whole file is passed over. `TargetConnectionString` counts when the command line names no server, even beside `/tf:`. `<ExcludeTables>True` is there for
+  `/p:ExcludeObjectType=Tables`; `ExcludeObjectTypes` in a profile does nothing.
 
 ### What the server does beside a drop
 

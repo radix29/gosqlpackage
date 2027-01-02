@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02; W36 (`dac/ddl/broker.go`, `dac/internal/catalog/broker.go`) the same day, and with it phase 8, without signatures; W37 (`dac/run.go`, `dac/sqlcmd.go`) the same day. Next: W38. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02; W36 (`dac/ddl/broker.go`, `dac/internal/catalog/broker.go`) the same day, and with it phase 8, without signatures; W37 (`dac/run.go`, `dac/sqlcmd.go`) and W38 (`internal/cli/publish.go`) the same day, but for the rows of a package (`docs/open-threads.md`). Next: W39. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -554,7 +554,9 @@ database in which the strict oracle finds no difference.
   `RunOptions.Confirm` for `/ConfirmDatabase:`, cancellation, failure report (`RunResult`), backup first, single user. The package's scripts go through `dac/sqlcmd.go`. `TestLiveRun` runs the pairs
   of `alter.sql`, also in transactions, after which Microsoft's strict script and a second plan find nothing; `TestLiveRunFails` ends it in the middle in seven ways. For W38: the value of
   `$(DatabaseName)` in `PublishOptions.Variables`, and the SQL of no `Statement` that is `Secret`.
-- **W38 (S)** `/Action:Publish`.
+- **W38 (S)** Done. `/Action:Publish` (`internal/cli/publish.go`, `docs/cli.md` § Publish), over the `deployment` of Script. `DatabaseName` and the other variables that every script has get their values before the
+  comparison. A package with rows is refused: Microsoft's replaces those of the target, which is work of its own (`docs/open-threads.md`). `TestLivePublish` makes, repeats, blocks and replaces; `TestLivePublishVariable` has a second Publish
+  find nothing. For W39: `RegisterDataTierApplication=True` is refused in `publish`, and `BlockWhenDriftDetected` does nothing.
 - **W39 (M)** Registration, `BlockWhenDriftDetected`, `/Action:DriftReport`.
 - **W41 (S)** Documentation: `docs/cli.md`, README line; the list of Azure checks
   for the later test (S4).

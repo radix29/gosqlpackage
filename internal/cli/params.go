@@ -45,7 +45,7 @@ var actions = []struct {
 	{Extract, "Extract", "Write a database's schema to a DACPAC, with data if asked for, or unpack one", extract},
 	{Export, "Export", "Write a database's schema and data to a BACPAC", export},
 	{Import, "Import", "Create a database from a BACPAC", importPackage},
-	{Publish, "Publish", "Bring a database to the schema of a DACPAC", nil},
+	{Publish, "Publish", "Bring a database to the schema of a DACPAC", publish},
 	{Script, "Script", "Write the script that Publish would run", script},
 	{DeployReport, "DeployReport", "Report what Publish would change", script},
 	{DriftReport, "DriftReport", "Report what changed in a database since it was registered", nil},

@@ -21,6 +21,46 @@ import (
 
 var liveDSN = flag.String("livedb", "", "SQL Server DSN for the live tests")
 
+// liveDatabase drops a database of that name, now and after the test. run runs a batch as the administrator, and side is the parameters for the
+// database as the source (s) or the target (t).
+func liveDatabase(t *testing.T, name string) (db *sql.DB, run func(context.Context, string), side func(string) []string) {
+	t.Helper()
+	if *liveDSN == "" {
+		t.Skip("no -livedb DSN given")
+	}
+	u, err := url.Parse(*liveDSN)
+	if err != nil {
+		t.Fatal("parse -livedb DSN")
+	}
+	if db, err = sql.Open("sqlserver", *liveDSN); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	run = func(ctx context.Context, q string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	drop := "IF DB_ID('" + name + "') IS NOT NULL BEGIN ALTER DATABASE " + name + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE " + name + "; END"
+	run(t.Context(), drop)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		run(ctx, drop)
+	})
+	host := u.Hostname()
+	if port := u.Port(); port != "" {
+		host += "," + port
+	} else if u.Path != "" {
+		host += `\` + strings.TrimPrefix(u.Path, "/")
+	}
+	password, _ := u.User.Password()
+	return db, run, func(s string) []string {
+		return []string{"/" + s + "sn:" + host, "/" + s + "dn:" + name, "/" + s + "u:" + u.User.Username(), "/" + s + "p:" + password, "/" + s + "tsc:True"}
+	}
+}
+
 // TestLiveConnect connects with command lines, and has the server refuse some.
 func TestLiveConnect(t *testing.T) {
 	if *liveDSN == "" {

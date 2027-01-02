@@ -38,6 +38,9 @@ type Request struct {
 	Secrets  []string
 	Warnings []string
 
+	// notice shows a warning that cannot wait for the end; nil shows none.
+	notice func(string)
+
 	connections map[string]*connection // by side; none for a side that is no database
 	timeouts    timeouts
 

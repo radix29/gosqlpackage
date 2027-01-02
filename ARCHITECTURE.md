@@ -155,6 +155,7 @@ reads both sides, the package's scripts and `dbo.__RefactorLog`, and maps the pr
 `Plan.Run` (`dac/run.go`) makes the changes itself. Before the first it reads the target again and compares it with the one of the plan, and asks the guards; up to there, and after a backup that failed, there is no result. Then all is on one
 session, which single-user mode and temporary tables of the package's scripts need: `ddl.Run` over the statements, or, in transactions, one after the other. Whatever ends it, `giveBack` rolls back, switches the triggers on and lets all users in, on
 another session if its own is gone. `batchesOf` (`dac/sqlcmd.go`) does what sqlcmd does with the package's scripts.
+`internal/cli/publish.go` is the action: the `deployment` of `script.go`, whose connection it goes on with, and the codes of what ends a run.
 
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 

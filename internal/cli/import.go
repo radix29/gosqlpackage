@@ -95,21 +95,28 @@ func (r *Request) importOptions() (dac.ImportOptions, error) {
 		KeepIndexes:                !is("DisableIndexesForDataPhase"),
 		SerialIndexes:              is("DisableParallelismForEnablingIndexes"),
 		PreserveIdentityLastValues: is("PreserveIdentityLastValues"),
-		ServiceObjective:           r.property("DatabaseServiceObjective"),
 		CommandTimeout:             r.timeouts.command,
 		LongCommandTimeout:         r.timeouts.long,
 		Progress:                   logImport,
 	}
-	if e := r.property("DatabaseEdition"); e != "Default" {
-		o.Edition = e
-	}
-	// check has read both numbers.
-	if o.MaxSizeGB, _ = strconv.Atoi(r.property("DatabaseMaximumSize")); o.MaxSizeGB < 0 {
-		return o, usage("It is in GB; 0 is the default of the edition.", "/p:DatabaseMaximumSize=%d is not a valid value", o.MaxSizeGB)
-	}
 	var err error
+	if o.Edition, o.ServiceObjective, o.MaxSizeGB, err = r.serviceTier(); err != nil {
+		return o, err
+	}
 	o.MaxParallelism, err = r.parallelism()
 	return o, err
+}
+
+// serviceTier is that of a new Azure SQL Database.
+func (r *Request) serviceTier() (edition, objective string, maxSizeGB int, err error) {
+	if edition = r.property("DatabaseEdition"); edition == "Default" {
+		edition = ""
+	}
+	// check has read the number.
+	if maxSizeGB, _ = strconv.Atoi(r.property("DatabaseMaximumSize")); maxSizeGB < 0 {
+		return "", "", 0, usage("It is in GB; 0 is the default of the edition.", "/p:DatabaseMaximumSize=%d is not a valid value", maxSizeGB)
+	}
+	return edition, r.property("DatabaseServiceObjective"), maxSizeGB, nil
 }
 
 // logImport puts the progress in the diagnostic log.

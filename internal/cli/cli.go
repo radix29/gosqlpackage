@@ -52,6 +52,7 @@ func Main(ctx context.Context, argv []string, env Env, stdout, stderr io.Writer)
 			break
 		}
 		defer d.close()
+		req.notice = func(text string) { fmt.Fprintf(stderr, "gosqlpackage: warning: %s\n", text) }
 		var got *output.Result
 		if got, err = call(ctx, req, d.w, Run); got != nil {
 			res = got

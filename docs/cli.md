@@ -2,8 +2,8 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Extract`, `Export`, `Import`, `Script`, `DeployReport`, and ours, `Inspect` and `Compare`; the others are read and checked in full, then
-refused (exit 2) until their step of `docs/plan.md`.
+`Extract`, `Export`, `Import`, `Publish`, `Script`, `DeployReport`, and ours, `Inspect` and `Compare`; `DriftReport` is read and checked in full, then
+refused (exit 2) until its step of `docs/plan.md`.
 
 ## Syntax
 
@@ -211,6 +211,26 @@ it was then. Run it with `sqlcmd -b`, and look at the set `alerts` before.
 
 Record: `database`, `createsDatabase`, `creates`, `alters`, `drops`, `renames`, `rebuilds`, `script`, `report`. Sets: `changes` (`change`, `type`, `object`), and if there are any
 `alerts` (`kind`, `stops`, `alert`), `kept` (what differs and stays: `type`, `object`, `reason`) and `unsupported`.
+
+## Publish
+
+`gosqlpackage /Action:Publish /SourceFile:app.dacpac /TargetServerName:… /TargetDatabaseName:…`: the changes of § Script and DeployReport, made at once. The source, the properties, the
+profile, the rename log and what is refused are as there; the target is a database. What is different:
+
+- **Before the first change** the target is read again, and the guards are asked. Rows that could be lost, or a target that somebody changed meanwhile, are `BLOCKED` (7), and nothing was done. A
+  pre-deployment script runs before the guards count, as it may see to the rows.
+- **After it** Publish ends at the first error or Ctrl+C and **leaves the database as it is then**, open to all and with its triggers on. `applied` of `statements` are done, and the set `failed` has what the
+  server refused. With `/p:IncludeTransactionalScripts=True` it rolls back the transaction that is open.
+- `/p:CreateNewDatabase=True` drops a database of that name, **without a question**, and says so on stderr when it does. With `/ConfirmDatabase:<name>` another name than the target's is `BLOCKED`.
+- `/p:BackupDatabaseBeforeChanges=True` puts a backup into the default folder of the server: `backup`.
+- `/DeployScriptPath:` and `/DeployReportPath:` are written before the changes, and stay when these fail.
+- A SQLCMD variable without a value is an error.
+- **Rows in the package are not loaded yet**: such a package is `UNSUPPORTED` (11). `/p:AllowUnsupportedObjects=True` publishes the schema alone. Microsoft's puts them in the place of the rows of the target.
+- `/p:RegisterDataTierApplication=True` is refused, and `/p:BlockWhenDriftDetected=` has no effect yet: whether a registered database has drifted is not looked at.
+- `/p:CommandTimeout=` is for reading the catalog and for the guards, `/p:LongRunningCommandTimeout=` for each statement and each batch of the package's scripts.
+
+Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`. Sets: those of Script, and if there are any `messages`
+of the package's scripts (`phase`, `message`) and `failed` (`action`, `type`, `object`). The diagnostic log has the progress.
 
 ## Output
 

@@ -83,6 +83,9 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 ## Publish
 
+- **The rows of a DACPAC are not loaded**: `internal/cli/script.go` refuses such a package for Publish. Microsoft's puts them in the place of those of the target (`docs/format.md` § Publish). The loaders
+  of `dac/import_rows.go` would do; to be seen first: tables of the target that refer to one that is emptied, triggers, and tables without rows in the package. `PreserveIdentityLastValues` and the three
+  properties of the indexes belong to it.
 - A disabled constraint that the server named has that name as its own after we create it, and `compare` then sees two constraints: each Publish would drop and create it
   again. Pair them in `compare.matchUnnamed` (seen by `TestLivePlan`, which passes over it).
 - A DML trigger that `ReadModel` left out, as an encrypted one, does not say on which table it is, so that `NewPlan` keeps all tables and views of its schema. `catalog.Refused` could have the table.
@@ -93,8 +96,6 @@ planned features are in `docs/plan.md`, its open questions there too.
 - An index or key in a read-only filegroup cannot be dropped (3740, 1924), which `Work.Around` does not know: the plan fails when it runs. `IsReadOnly` of the filegroup tells.
 - A split partition takes over the compression of the one that it is cut from. When the source has another there, without a difference in the numbers of the partitions, only the next Publish sees it.
 - With `ScriptDatabaseCollation=True` the columns that had the old collation by default keep it, and only the next Publish sees that.
-- `$(DatabaseName)` in an object of a package is compared as it is written, so that each Publish alters the object again: `deployment` in `internal/cli/script.go` has to add the name of the target to `PublishOptions.Variables`
-  (found in W37, by reading; `Plan.Run` and sqlcmd put in the value all the same).
 - A rule or default that is also bound to a table that only the target has, and keeps, stays among `Plan.Changes` of each Publish, without a statement.
 
 - A function or procedure that is gone, while a view that reads it stays and is read by it, cannot be created again: the server binds the view first (4413). `Work.Around` only sees

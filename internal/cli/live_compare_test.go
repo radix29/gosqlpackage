@@ -3,60 +3,21 @@
 package cli
 
 import (
-	"context"
-	"database/sql"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/radix29/gosqlpackage/internal/output"
 )
 
 // TestLiveCompare compares a database with its own package and with one of a project's text, on either side, and two databases.
 func TestLiveCompare(t *testing.T) {
-	if *liveDSN == "" {
-		t.Skip("no -livedb DSN given")
-	}
-	u, err := url.Parse(*liveDSN)
-	if err != nil {
-		t.Fatal("parse -livedb DSN")
-	}
-	db, err := sql.Open("sqlserver", *liveDSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
 	const name = "gsp_cli_compare"
-	run := func(ctx context.Context, q string) {
-		t.Helper()
-		if _, err := db.ExecContext(ctx, q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	drop := "IF DB_ID('" + name + "') IS NOT NULL BEGIN ALTER DATABASE " + name + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE " + name + "; END"
-	run(t.Context(), drop)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		run(ctx, drop)
-	})
+	_, run, side := liveDatabase(t, name)
 	run(t.Context(), "CREATE DATABASE "+name)
 	run(t.Context(), "CREATE TABLE "+name+".dbo.T (id int NOT NULL CONSTRAINT C CHECK (id BETWEEN 1 AND 2))")
 	run(t.Context(), "USE "+name+"; EXEC ('CREATE USER u WITHOUT LOGIN'); EXEC ('CREATE PROCEDURE dbo.X WITH ENCRYPTION AS SELECT 1'); USE master")
 
-	host := u.Hostname()
-	if port := u.Port(); port != "" {
-		host += "," + port
-	} else if u.Path != "" {
-		host += `\` + strings.TrimPrefix(u.Path, "/")
-	}
-	password, _ := u.User.Password()
-	// side is the database as the source (s) or the target (t).
-	side := func(s string) []string {
-		return []string{"/" + s + "sn:" + host, "/" + s + "dn:" + name, "/" + s + "u:" + u.User.Username(), "/" + s + "p:" + password, "/" + s + "tsc:True"}
-	}
 	allow := "/p:AllowUnsupportedObjects=True"
 	file := filepath.Join(t.TempDir(), "own.dacpac")
 	r, err := Read(append(side("s"), "/a:Extract", "/tf:"+file, allow), Env{})

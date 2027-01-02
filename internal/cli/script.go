@@ -37,12 +37,17 @@ func script(ctx context.Context, r *Request) (*output.Result, error) {
 	if err != nil {
 		return res, err
 	}
+	return res, d.write(files, res)
+}
+
+// write writes the files, and says in res where.
+func (d *deployment) write(files []planFile, res *output.Result) error {
 	// Both are written before one is put in its place.
 	var done []*fileutil.Stream
 	for _, f := range files {
 		to, err := fileutil.CreateStream(f.path, 0o666)
 		if err != nil {
-			return nil, usage("", "/%s: %v", f.param, err)
+			return usage("", "/%s: %v", f.param, err)
 		}
 		defer to.Abort()
 		write := d.plan.Report
@@ -50,13 +55,13 @@ func script(ctx context.Context, r *Request) (*output.Result, error) {
 			write = func(w io.Writer) error { return d.plan.Script(w, d.script) }
 		}
 		if err := write(to); err != nil {
-			return res, planError(err)
+			return planError(err, nothingWritten)
 		}
 		done = append(done, to)
 	}
 	for i, to := range done {
 		if err := to.Commit(); err != nil {
-			return res, fmt.Errorf("write /%s: %w", files[i].param, err)
+			return fmt.Errorf("write /%s: %w", files[i].param, err)
 		}
 	}
 	for _, key := range []bool{true, false} {
@@ -68,7 +73,7 @@ func script(ctx context.Context, r *Request) (*output.Result, error) {
 		}
 		res.Fields = append(res.Fields, f)
 	}
-	return res, nil
+	return nil
 }
 
 type planFile struct {
@@ -87,7 +92,7 @@ func (r *Request) planFiles() ([]planFile, error) {
 		files = append(files, planFile{"OutputPath", out, r.Action == Script})
 	case r.Action == DeployReport:
 		return nil, usage(helpHint, "the DeployReport action needs /OutputPath:")
-	case script == "" && report == "":
+	case script == "" && report == "" && r.Action == Script:
 		return nil, usage(helpHint, "the Script action needs /OutputPath:, /DeployScriptPath: or /DeployReportPath:")
 	}
 	if script != "" {
@@ -117,11 +122,20 @@ func (r *Request) planFiles() ([]planFile, error) {
 	return files, nil
 }
 
-// deployment is a plan with what a script of it needs.
+// deployment is a plan with what a script or a run of it needs.
 type deployment struct {
-	plan   *dac.Plan
-	script dac.ScriptOptions
+	plan     *dac.Plan
+	script   dac.ScriptOptions
+	platform model.Platform
+	server   *gosmo.Server // of the target, for Publish, which closes it; nil otherwise
+	exists   bool          // the database, when it was planned
 }
+
+// What an error says that comes before all else.
+const (
+	nothingWritten = "Nothing was written."
+	nothingChanged = "Nothing was changed."
+)
 
 // deployment plans what Publish does. The result explains an error, or tells of the plan.
 func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, error) {
@@ -130,10 +144,11 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 		return nil, nil, err
 	}
 	d := &deployment{script: r.scriptOptions()}
-	for _, name := range []string{"RegisterDataTierApplication", "PreserveIdentityLastValues", "ScriptFileSize", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize"} {
-		if p := findProperty(r.Action, name); r.property(name) != p.def {
-			r.Warnings = append(r.Warnings, fmt.Sprintf("/p:%s= has no effect in a script, as with Microsoft's.", name))
-		}
+	publishes, nothing := r.Action == Publish, nothingWritten
+	if publishes {
+		nothing = nothingChanged
+	} else {
+		r.withoutEffect("in a script, as with Microsoft's", "RegisterDataTierApplication", "PreserveIdentityLastValues", "ScriptFileSize", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize")
 	}
 	source := &schemaSide{name: "Source"}
 	target := &schemaSide{name: "Target"}
@@ -161,6 +176,9 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 		}
 		d.script.Database = target.conn.options.Database
 	}
+	// Without its value an object that has it would differ from what was made of it, each time.
+	setDefault(o.Variables, "DatabaseName", d.script.Database)
+	setDefault(o.Variables, "DefaultFilePrefix", d.script.Database)
 
 	res := &output.Result{}
 	if got, err := r.readSource(ctx, source, d, &o); err != nil {
@@ -170,31 +188,35 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 		defer source.s.Close()
 	}
 	if unset := dac.Unset(source.Model, o.Variables); len(unset) > 0 {
-		if r.property("DoNotEvaluateSqlCmdVariables") == "False" {
+		if publishes || r.property("DoNotEvaluateSqlCmdVariables") == "False" {
 			return nil, nil, usage("Give them as /v:Name=Value.", "SQLCMD variables of the package have no value: %s", strings.Join(unset, ", "))
 		}
 		res.Warnings = append(res.Warnings, "These SQLCMD variables have no value, and the script sets them to an empty text: "+strings.Join(unset, ", ")+
 			". What uses them counts as a difference. Give them as /v:Name=Value.")
 	}
-	var platform model.Platform
 	server := &limitedServer{limit: r.timeouts.command}
 	defer server.release()
 	if target.conn == nil {
 		if got, err := target.read(ctx, r, o.Compare); err != nil {
 			return nil, got, err
 		}
-		if platform, err = target.Model.Platform(); err != nil {
+		if d.platform, err = target.Model.Platform(); err != nil {
 			return nil, nil, target.fail(err)
 		}
 	} else {
 		there, err := r.openTarget(ctx, target, isNew)
 		if target.s != nil {
-			defer target.s.Close()
+			defer func() {
+				if d.server == nil {
+					target.s.Close()
+				}
+			}()
 		}
 		if err != nil {
 			return nil, nil, target.fail(err)
 		}
-		platform = dac.PlatformOf(target.s.Info())
+		d.exists = there
+		d.platform = dac.PlatformOf(target.s.Info())
 		if !isNew && there {
 			limited, cancel := withLimit(ctx, r.timeouts.command)
 			defer cancel()
@@ -210,25 +232,27 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 			server.db = target.s.DB()
 			o.Compare.Normalize = server
 		} else if !isNew {
-			res.Warnings = append(res.Warnings, fmt.Sprintf("The database %s is not there: the script creates it.", d.script.Database))
+			res.Warnings = append(res.Warnings, fmt.Sprintf(map[bool]string{false: "The database %s is not there: the script creates it.", true: "The database %s was not there."}[publishes], d.script.Database))
 		}
 		d.script.Create, d.script.Drop = isNew || !there, isNew
 		if d.script.DataPath, d.script.LogPath, err = dac.DefaultPaths(ctx, target.s); err != nil {
 			return nil, nil, target.fail(err)
 		}
+		setDefault(o.Variables, "DefaultDataPath", d.script.DataPath)
+		setDefault(o.Variables, "DefaultLogPath", d.script.LogPath)
 	}
 	if isNew {
 		d.script.Create, d.script.Drop = true, true
-		if target.conn == nil || d.script.Drop {
+		if !publishes { // which says it when it is about to
 			res.Warnings = append(res.Warnings, fmt.Sprintf("The script drops the database %s if it is there, with all that is in it, as CreateNewDatabase=True asks.", d.script.Database))
 		}
 	}
 	if d.script.Create {
-		target.ReadResult = dac.ReadResult{Model: dac.NewDatabase(source.Model, platform)}
+		target.ReadResult = dac.ReadResult{Model: dac.NewDatabase(source.Model, d.platform)}
 	}
 	o.LeftOut = target.LeftOut
 
-	supported, refused, err := dac.Supported(source.Model, platform)
+	supported, refused, err := dac.Supported(source.Model, d.platform)
 	if err != nil {
 		return nil, nil, source.fail(err)
 	}
@@ -237,17 +261,41 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 		res.Sets = append(res.Sets, refusedSet(refused))
 		if r.property("AllowUnsupportedObjects") != "True" {
 			return nil, res, output.NewError(output.CodeUnsupported, fmt.Sprintf("%d objects or attributes of the source are not supported", len(refused)),
-				"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. Nothing was written.")
+				"The set unsupported lists all of them. /p:AllowUnsupportedObjects=True leaves them out. "+nothing)
 		}
 		res.Warnings = append(res.Warnings, fmt.Sprintf("%d objects or attributes of the source are not supported and were left out: see unsupported.", len(refused)))
 	}
 	start := time.Now()
 	if d.plan, err = dac.NewPlan(ctx, supported, target.Model, o); err != nil {
-		return nil, res, planError(err)
+		return nil, res, planError(err, nothing)
 	}
 	slog.Info("planned", "statements", len(d.plan.Statements), "elapsed", time.Since(start))
 	r.planned(res, d, target)
+	if publishes {
+		d.server = target.s
+	}
 	return d, res, nil
+}
+
+// setDefault gives a variable that every script has its value, unless it has one or there is none.
+func setDefault(variables map[string]string, name, value string) {
+	for k := range variables {
+		if strings.EqualFold(k, name) {
+			return
+		}
+	}
+	if value != "" {
+		variables[name] = value
+	}
+}
+
+// withoutEffect warns of properties that are not at their defaults.
+func (r *Request) withoutEffect(where string, names ...string) {
+	for _, name := range names {
+		if p := findProperty(r.Action, name); r.property(name) != p.def {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("/p:%s= has no effect %s.", name, where))
+		}
+	}
 }
 
 func isDacpac(param, file string) error {
@@ -299,7 +347,14 @@ func (r *Request) readSource(ctx context.Context, source *schemaSide, d *deploym
 		}
 		*x.to = text
 	}
-	if p.DataSize() > 0 {
+	if p.DataSize() > 0 && r.Action == Publish {
+		// Microsoft's puts them in the place of those that the tables of the target have.
+		if r.property("AllowUnsupportedObjects") != "True" {
+			return nil, output.NewError(output.CodeUnsupported, "the package has rows of tables, which Publish does not load yet",
+				"/p:AllowUnsupportedObjects=True publishes the schema without them, and leaves the rows of the target as they are. "+nothingChanged)
+		}
+		r.Warnings = append(r.Warnings, "The package has rows of tables, which were not loaded: the tables of the target keep theirs.")
+	} else if p.DataSize() > 0 {
 		r.Warnings = append(r.Warnings, "The package has rows of tables, which are not in the script.")
 	}
 	return nil, nil
@@ -379,9 +434,9 @@ func (r *Request) scriptOptions() dac.ScriptOptions {
 }
 
 // planError gives the error of a plan its code.
-func planError(err error) error {
+func planError(err error, nothing string) error {
 	fail := func(code output.Code, hint string) error {
-		return output.NewError(code, strings.ReplaceAll(err.Error(), "\n", "; "), strings.TrimSpace(hint+" Nothing was written."))
+		return output.NewError(code, strings.ReplaceAll(err.Error(), "\n", "; "), strings.TrimSpace(hint+" "+nothing))
 	}
 	switch {
 	case errors.Is(err, dac.ErrOptions):
@@ -430,7 +485,7 @@ func (r *Request) planned(res *output.Result, d *deployment, target *schemaSide)
 			alerts.add(string(a.Kind), map[bool]string{true: "if there are rows", false: ""}[a.Blocks && blocks], a.Message)
 		}
 		res.Sets = append(res.Sets, alerts.done())
-		res.Warnings = append(res.Warnings, fmt.Sprintf("%d things to know before it runs: see alerts.", len(p.Alerts)))
+		res.Warnings = append(res.Warnings, fmt.Sprintf(map[bool]string{false: "%d things to know before it runs: see alerts.", true: "%d things to know of what it does: see alerts."}[r.Action == Publish], len(p.Alerts)))
 	}
 	if len(p.Kept) > 0 {
 		kept := newSet("kept", textual("type"), textual("object"), textual("reason"))

@@ -384,7 +384,11 @@ func (d *deployer) session(ctx context.Context) error {
 	}
 	db := d.s.DatabaseRef(name)
 	on := func(ctx context.Context, f func(context.Context) error) error {
-		return db.InSession(gosmo.WithMessages(ctx, func(m gosmo.ServerMessage) { d.tell(RunProgress{Message: m.Message}) }), func(ctx context.Context, conn *sql.Conn) error {
+		return db.InSession(gosmo.WithMessages(ctx, func(m gosmo.ServerMessage) {
+			if m.Number != 5701 && m.Number != 5703 { // the database or the language has changed: sqlcmd does not show these either
+				d.tell(RunProgress{Message: m.Message})
+			}
+		}), func(ctx context.Context, conn *sql.Conn) error {
 			d.conn = conn
 			defer gosmo.DiscardConn(conn) // whatever the scripts did to it
 			return f(ctx)

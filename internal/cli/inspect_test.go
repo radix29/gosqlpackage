@@ -172,7 +172,7 @@ func TestInspectFindings(t *testing.T) {
 }
 
 func TestRunNotAvailable(t *testing.T) {
-	r, err := Read([]string{"/a:Publish", "/ssn:s"}, Env{})
+	r, err := Read([]string{"/a:DriftReport", "/tsn:s"}, Env{})
 	if err != nil {
 		t.Fatal(err)
 	}

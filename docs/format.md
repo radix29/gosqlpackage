@@ -730,6 +730,8 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   server, which refuses it; `GO;` is a call of a procedure `GO`. A variable without a value is an error, but not in a comment. `DatabaseName`, `DefaultFilePrefix`, `DefaultDataPath` and `__IsSqlCmdEnabled` have values. A batch goes on after
   a `RAISERROR`, and no other batch runs after it. Messages of `PRINT` are shown. Not seen: what it leaves after a failure in single-user mode or with the triggers off.
 - Without an effect on the script: `VerifyDeployment`, `RegisterDataTierApplication`, `DatabaseEdition` and its like, `UnmodifiableObjectWarnings`, `PreserveIdentityLastValues`, `ScriptFileSize`, `IgnoreFileSize`; and rows in the package.
+- **Publish loads the rows of a DACPAC** (`ExtractAllTableData=True`), after the changes and with the nonclustered indexes disabled, and **they replace those of the table** (2025): a row that only the target had was gone,
+  a changed one was as in the package, without a word or a guard. Foreign keys are trusted afterwards; the identity goes on after what it was.
 - **DeployReport**: `DeploymentReport` (`…/dac/DeployReport/2012/02`) with
   `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`
   (`Drop`, `Create`, `Alter`, `Rename`, `MoveSchema`, `TableRebuild`, `Refresh`, `UnbindTable`, `RebindTable`, `UnbindSchemabinding`, `RebindSchemabinding`) of `Item Value Type`. An `Issue` of an item has the `Id` of a `DataIssue`. A new

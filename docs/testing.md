@@ -54,6 +54,7 @@ Commands: `CLAUDE.md` § Build & verify.
   What rows can lose goes into `guards.sql` there, and the answer for a pair of types into `dac/ddl/testdata/types.txt`.
   The parts that it goes through are random: try other seeds (`rand.NewPCG`) after a change to the order.
 - A change to `dac/run.go` or `dac/sqlcmd.go` runs `go test -tags livedb ./dac -parallel 4 -run 'TestLiveRun(|New|Own|Changed|Fails|Backup)$'`, on every version.
+- A change to `internal/cli/publish.go` or `script.go` runs `go test -tags livedb ./internal/cli -run TestLivePublish`, on every version.
 - A change to `dac/internal/module` runs `go test -tags livedb ./dac/internal/module -run TestLive`
   on every version: it reads every module of the server.
 - A change to `dac/internal/catalog` runs `go test -tags livedb ./dac/internal/catalog -parallel 4 -run TestLive`

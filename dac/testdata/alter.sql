@@ -1,5 +1,5 @@
 -- Pairs of schemas with one change each: a batch after "-- @case name" makes the first, one after "-- @to" the second. $. is the schema
--- of the case. "-- @anew" says that a table has to be made anew to get there, "-- @anew back" on the way back, "-- @anew both" both.
+-- of the case, [$] its name alone. "-- @anew" says that a table has to be made anew to get there, "-- @anew back" on the way back, "-- @anew both" both.
 -- "-- @refused" says that it cannot be done either way, "-- @check" has a query whose rows stay the same, and "-- @fulltext" needs that on the server.
 -- There are filegroups one and two. Other tests than that of the alterations can use them too.
 -- @case column widened, and its index
@@ -944,3 +944,163 @@ GO
 CREATE TABLE $.t (z int NULL, id int NOT NULL)
 GO
 SET ANSI_NULLS ON
+-- @case message type: validation, owner, with what is on it
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a" type="xs:int"/></xs:schema>';
+CREATE MESSAGE TYPE m_@ VALIDATION = NONE; CREATE MESSAGE TYPE n_@ AUTHORIZATION u_@ VALIDATION = WELL_FORMED_XML; CREATE CONTRACT k_@ (m_@ SENT BY ANY, n_@ SENT BY TARGET);
+GRANT ALTER ON MESSAGE TYPE::n_@ TO v_@;
+EXEC sp_addextendedproperty 'p', 'v', 'MESSAGE TYPE', 'n_@';
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE XML SCHEMA COLLECTION $.x AS N'<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a" type="xs:int"/></xs:schema>';
+CREATE MESSAGE TYPE m_@ VALIDATION = VALID_XML WITH SCHEMA COLLECTION $.x; CREATE MESSAGE TYPE n_@ AUTHORIZATION v_@ VALIDATION = EMPTY; CREATE CONTRACT k_@ (m_@ SENT BY ANY, n_@ SENT BY TARGET);
+GRANT ALTER ON MESSAGE TYPE::n_@ TO u_@;
+EXEC sp_addextendedproperty 'p', 'w', 'MESSAGE TYPE', 'n_@';
+-- @case message types whose schema collection is made anew: one stays, one is altered, one goes
+CREATE XML SCHEMA COLLECTION $.x AS N'<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="a" type="xs:int"/></xs:schema>';
+GO
+CREATE MESSAGE TYPE m_@ VALIDATION = VALID_XML WITH SCHEMA COLLECTION $.x; CREATE MESSAGE TYPE n_@ VALIDATION = VALID_XML WITH SCHEMA COLLECTION $.x; CREATE MESSAGE TYPE o_@ VALIDATION = VALID_XML WITH SCHEMA COLLECTION $.x;
+CREATE CONTRACT k_@ (m_@ SENT BY ANY);
+CREATE TABLE $.t (id int NOT NULL, d xml ($.x) NULL);
+-- @to
+CREATE XML SCHEMA COLLECTION $.x AS N'<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="b" type="xs:int"/></xs:schema>';
+GO
+CREATE MESSAGE TYPE m_@ VALIDATION = VALID_XML WITH SCHEMA COLLECTION $.x; CREATE MESSAGE TYPE n_@ VALIDATION = WELL_FORMED_XML;
+CREATE CONTRACT k_@ (m_@ SENT BY ANY);
+CREATE TABLE $.t (id int NOT NULL, d xml ($.x) NULL);
+-- @case contract: other messages, with a service, a priority and a permission that stay; the conversation stays too
+-- @check SELECT CONVERT(varchar(40), e.conversation_handle) FROM sys.conversation_endpoints e JOIN sys.services s ON s.service_id = e.service_id WHERE s.name = 's_@'
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE QUEUE $.q;
+CREATE MESSAGE TYPE m_@ VALIDATION = NONE; CREATE CONTRACT k_@ (m_@ SENT BY INITIATOR); CREATE CONTRACT other_@ (m_@ SENT BY ANY);
+CREATE SERVICE s_@ ON QUEUE $.q (k_@, other_@);
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (CONTRACT_NAME = k_@, LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 7);
+GRANT ALTER ON CONTRACT::k_@ TO u_@; GRANT SEND ON SERVICE::s_@ TO u_@;
+EXEC sp_addextendedproperty 'p', 'v', 'CONTRACT', 'k_@';
+DECLARE @h uniqueidentifier; BEGIN DIALOG @h FROM SERVICE s_@ TO SERVICE 'away' ON CONTRACT other_@ WITH ENCRYPTION = OFF;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE QUEUE $.q;
+CREATE MESSAGE TYPE m_@ VALIDATION = NONE; CREATE MESSAGE TYPE new_@; CREATE CONTRACT k_@ (m_@ SENT BY ANY, new_@ SENT BY TARGET, [DEFAULT] SENT BY ANY); CREATE CONTRACT other_@ (m_@ SENT BY ANY);
+CREATE SERVICE s_@ ON QUEUE $.q (k_@, other_@);
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (CONTRACT_NAME = k_@, LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 7);
+GRANT ALTER ON CONTRACT::k_@ TO u_@; GRANT SEND ON SERVICE::s_@ TO u_@;
+EXEC sp_addextendedproperty 'p', 'v', 'CONTRACT', 'k_@';
+DECLARE @h uniqueidentifier; BEGIN DIALOG @h FROM SERVICE s_@ TO SERVICE 'away' ON CONTRACT other_@ WITH ENCRYPTION = OFF;
+-- @case contract: other messages and owner, and all on it others
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE QUEUE $.q;
+CREATE MESSAGE TYPE m_@; CREATE CONTRACT k_@ AUTHORIZATION u_@ (m_@ SENT BY INITIATOR); CREATE CONTRACT other_@ (m_@ SENT BY ANY);
+CREATE SERVICE s_@ ON QUEUE $.q (k_@); CREATE SERVICE gone_@ ON QUEUE $.q (k_@);
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (CONTRACT_NAME = k_@, LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 7);
+GRANT ALTER ON CONTRACT::k_@ TO v_@;
+EXEC sp_addextendedproperty 'p', 'v', 'CONTRACT', 'k_@';
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER v_@ WITHOUT LOGIN;
+CREATE QUEUE $.q;
+CREATE MESSAGE TYPE m_@; CREATE CONTRACT k_@ AUTHORIZATION v_@ (m_@ SENT BY ANY); CREATE CONTRACT other_@ (m_@ SENT BY ANY);
+CREATE SERVICE s_@ ON QUEUE $.q (other_@);
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (CONTRACT_NAME = other_@, LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 7);
+GRANT CONTROL ON CONTRACT::k_@ TO u_@;
+EXEC sp_addextendedproperty 'p', 'w', 'CONTRACT', 'k_@';
+-- @case contract, service and queue go, or come
+CREATE QUEUE $.q; CREATE MESSAGE TYPE m_@; CREATE CONTRACT k_@ (m_@ SENT BY ANY); CREATE SERVICE s_@ ON QUEUE $.q (k_@);
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (CONTRACT_NAME = k_@, LOCAL_SERVICE_NAME = s_@);
+CREATE USER u_@ WITHOUT LOGIN; CREATE REMOTE SERVICE BINDING b_@ TO SERVICE 'x_@' WITH USER = u_@; CREATE APPLICATION ROLE a_@ WITH PASSWORD = 'not-A-secret-1', DEFAULT_SCHEMA = [$];
+GO
+CREATE PROCEDURE $.p AS RECEIVE * FROM $.q;
+GO
+CREATE VIEW $.v AS SELECT status FROM $.q;
+-- @to
+SELECT 1 AS one;
+-- @case service: another queue, contracts, owner
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE QUEUE $.q; CREATE QUEUE $.r; CREATE CONTRACT k_@ ([DEFAULT] SENT BY ANY); CREATE CONTRACT l_@ ([DEFAULT] SENT BY ANY);
+CREATE SERVICE s_@ ON QUEUE $.q (k_@, [DEFAULT]); CREATE SERVICE t_@ ON QUEUE $.q;
+GRANT SEND ON SERVICE::s_@ TO public;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN;
+CREATE QUEUE $.q; CREATE QUEUE $.r; CREATE CONTRACT k_@ ([DEFAULT] SENT BY ANY); CREATE CONTRACT l_@ ([DEFAULT] SENT BY ANY);
+CREATE SERVICE s_@ AUTHORIZATION u_@ ON QUEUE $.r (l_@); CREATE SERVICE t_@ ON QUEUE $.q ([DEFAULT], l_@);
+GRANT SEND ON SERVICE::s_@ TO public;
+-- @case queue: options, procedure, filegroup
+CREATE USER u_@ WITHOUT LOGIN; GRANT CONTROL ON SCHEMA::[$] TO u_@;
+GO
+CREATE PROCEDURE $.p AS RETURN 0;
+GO
+CREATE PROCEDURE $.r AS RETURN 1;
+GO
+CREATE QUEUE $.q; CREATE QUEUE $.a WITH ACTIVATION (PROCEDURE_NAME = $.p, MAX_QUEUE_READERS = 1, EXECUTE AS OWNER);
+CREATE QUEUE $.b WITH RETENTION = ON, POISON_MESSAGE_HANDLING (STATUS = OFF) ON one; CREATE QUEUE $.d ON one;
+CREATE QUEUE $.w WITH ACTIVATION (STATUS = OFF, PROCEDURE_NAME = $.p, MAX_QUEUE_READERS = 3, EXECUTE AS 'u_@');
+GRANT RECEIVE ON $.q TO u_@;
+-- @to
+CREATE USER u_@ WITHOUT LOGIN; GRANT CONTROL ON SCHEMA::[$] TO u_@;
+GO
+CREATE PROCEDURE $.r AS RETURN 1;
+GO
+CREATE QUEUE $.q WITH STATUS = OFF, RETENTION = ON, ACTIVATION (STATUS = ON, PROCEDURE_NAME = $.r, MAX_QUEUE_READERS = 2, EXECUTE AS OWNER) ON two; CREATE QUEUE $.a;
+CREATE QUEUE $.b; CREATE QUEUE $.d ON two;
+CREATE QUEUE $.w WITH ACTIVATION (STATUS = ON, PROCEDURE_NAME = $.r, MAX_QUEUE_READERS = 4, EXECUTE AS OWNER);
+GRANT ALTER ON $.q TO u_@;
+-- @case remote service binding, and the user that it had goes; and two change places
+CREATE USER u_@ WITHOUT LOGIN; CREATE USER w_@ WITHOUT LOGIN;
+CREATE REMOTE SERVICE BINDING b_@ TO SERVICE 'x_@' WITH USER = u_@; CREATE REMOTE SERVICE BINDING d_@ AUTHORIZATION w_@ TO SERVICE 'y_@' WITH USER = w_@, ANONYMOUS = ON;
+GRANT ALTER ON REMOTE SERVICE BINDING::d_@ TO public;
+EXEC sp_addextendedproperty 'p', 'v', 'REMOTE SERVICE BINDING', 'b_@'; EXEC sp_addextendedproperty 'p', 'v', 'REMOTE SERVICE BINDING', 'd_@';
+CREATE REMOTE SERVICE BINDING e_@ TO SERVICE 'e_@' WITH USER = w_@; CREATE REMOTE SERVICE BINDING f_@ TO SERVICE 'f_@' WITH USER = w_@;
+-- @to
+CREATE USER v_@ WITHOUT LOGIN; CREATE USER w_@ WITHOUT LOGIN;
+CREATE REMOTE SERVICE BINDING b_@ TO SERVICE 'x_@' WITH USER = v_@, ANONYMOUS = ON; CREATE REMOTE SERVICE BINDING d_@ TO SERVICE 'y''_@' WITH USER = w_@, ANONYMOUS = ON;
+GRANT ALTER ON REMOTE SERVICE BINDING::d_@ TO public;
+EXEC sp_addextendedproperty 'p', 'v', 'REMOTE SERVICE BINDING', 'b_@'; EXEC sp_addextendedproperty 'p', 'v', 'REMOTE SERVICE BINDING', 'd_@';
+CREATE REMOTE SERVICE BINDING e_@ TO SERVICE 'f_@' WITH USER = w_@; CREATE REMOTE SERVICE BINDING f_@ TO SERVICE 'e_@' WITH USER = w_@;
+-- @case priorities swapped, and one renamed
+CREATE QUEUE $.q; CREATE SERVICE s_@ ON QUEUE $.q; CREATE SERVICE t_@ ON QUEUE $.q;
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 1); CREATE BROKER PRIORITY q_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = t_@, PRIORITY_LEVEL = 1);
+CREATE BROKER PRIORITY old_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = t_@, REMOTE_SERVICE_NAME = 'x');
+-- @to
+CREATE QUEUE $.q; CREATE SERVICE s_@ ON QUEUE $.q; CREATE SERVICE t_@ ON QUEUE $.q;
+CREATE BROKER PRIORITY p_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = t_@, PRIORITY_LEVEL = 1); CREATE BROKER PRIORITY q_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = s_@, PRIORITY_LEVEL = 9);
+CREATE BROKER PRIORITY new_@ FOR CONVERSATION SET (LOCAL_SERVICE_NAME = t_@, REMOTE_SERVICE_NAME = 'x');
+-- @case application role, its schema and what is on it
+CREATE APPLICATION ROLE a_@ WITH PASSWORD = 'not-A-secret-1'; CREATE APPLICATION ROLE b_@ WITH PASSWORD = 'not-A-secret-1', DEFAULT_SCHEMA = [$];
+CREATE TABLE $.t (id int NULL); GRANT SELECT ON $.t TO a_@;
+-- @to
+CREATE APPLICATION ROLE a_@ WITH PASSWORD = 'not-A-secret-2', DEFAULT_SCHEMA = [$]; CREATE APPLICATION ROLE b_@ WITH PASSWORD = 'not-A-secret-2';
+CREATE TABLE $.t (id int NULL); GRANT INSERT ON $.t TO a_@; GRANT ALTER ON APPLICATION ROLE::b_@ TO a_@;
+-- @case selective XML index: paths, and its secondary ones
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, x xml NULL, y xml NULL);
+CREATE SELECTIVE XML INDEX sxi ON $.t (x) FOR (one = '/a/b' AS SQL int, two = '/a/c' AS XQUERY 'xs:string' MAXLENGTH(10) SINGLETON);
+CREATE XML INDEX sec ON $.t (x) USING XML INDEX sxi FOR (one); CREATE SELECTIVE XML INDEX other ON $.t (y) FOR (one = '/a');
+INSERT $.t VALUES (1, '<a><b>1</b><c>x</c></a>', NULL);
+-- @to
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, x xml NULL, y xml NULL);
+CREATE SELECTIVE XML INDEX sxi ON $.t (x) WITH XMLNAMESPACES ('urn:a' AS n) FOR (one = '/a/b' AS SQL bigint, three = '/a/n:d') WITH (PAD_INDEX = ON, FILLFACTOR = 70);
+CREATE XML INDEX sec ON $.t (x) USING XML INDEX sxi FOR (one); CREATE SELECTIVE XML INDEX renamed ON $.t (y) FOR (one = '/a');
+-- @case selective XML index around other changes of its table, and disabled
+CREATE TABLE $.t (id int NOT NULL CONSTRAINT pk PRIMARY KEY, x xml NULL);
+CREATE SELECTIVE XML INDEX sxi ON $.t (x) FOR (one = '/a/b' AS SQL int); CREATE XML INDEX sec ON $.t (x) USING XML INDEX sxi FOR (one);
+INSERT $.t VALUES (1, '<a><b>1</b></a>');
+-- @to
+CREATE TABLE $.t (id bigint NOT NULL CONSTRAINT pk PRIMARY KEY, x xml NULL);
+CREATE SELECTIVE XML INDEX sxi ON $.t (x) FOR (one = '/a/b' AS SQL int); CREATE XML INDEX sec ON $.t (x) USING XML INDEX sxi FOR (one); ALTER INDEX sec ON $.t DISABLE;
+-- @case sensitivity classifications
+-- @since 15
+CREATE TABLE $.t (id int NOT NULL, a int NULL, b varchar(10) NULL, c int NULL, d int NULL);
+ADD SENSITIVITY CLASSIFICATION TO $.t.a WITH (LABEL = 'one', LABEL_ID = 'i', INFORMATION_TYPE = 'n', INFORMATION_TYPE_ID = 'j', RANK = LOW); ADD SENSITIVITY CLASSIFICATION TO $.t.b WITH (LABEL = 'it''s');
+ADD SENSITIVITY CLASSIFICATION TO $.t.c WITH (LABEL = 'gone');
+INSERT $.t VALUES (1, 2, 'x', 3, 4);
+-- @to
+CREATE TABLE $.t (id int NOT NULL, a int NULL, b varchar(20) NULL, c int NULL, d int NULL, e int NULL);
+ADD SENSITIVITY CLASSIFICATION TO $.t.a WITH (INFORMATION_TYPE = 'n', RANK = NONE); ADD SENSITIVITY CLASSIFICATION TO $.t.b WITH (LABEL = 'it''s');
+ADD SENSITIVITY CLASSIFICATION TO $.t.d WITH (LABEL = 'new', RANK = CRITICAL); ADD SENSITIVITY CLASSIFICATION TO $.t.e WITH (LABEL = 'added');
+-- @case sensitivity classifications of a table that is made anew
+-- @since 15
+-- @anew
+CREATE TABLE $.t (id int NOT NULL, a int NULL, b int NULL);
+ADD SENSITIVITY CLASSIFICATION TO $.t.a WITH (LABEL = 'stays'); ADD SENSITIVITY CLASSIFICATION TO $.t.b WITH (LABEL = 'one', RANK = HIGH);
+INSERT $.t VALUES (1, 2, 3);
+-- @to
+CREATE TABLE $.t (id int NOT NULL, a int NULL, m int NULL, b int NULL);
+ADD SENSITIVITY CLASSIFICATION TO $.t.a WITH (LABEL = 'stays'); ADD SENSITIVITY CLASSIFICATION TO $.t.b WITH (LABEL = 'two'); ADD SENSITIVITY CLASSIFICATION TO $.t.m WITH (LABEL = 'm');

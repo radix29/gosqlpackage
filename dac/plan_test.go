@@ -244,7 +244,7 @@ func TestPlanRefuses(t *testing.T) {
 
 // TestPlanWholeCorpus drops all that there is: nothing is in the way of another.
 func TestPlanWholeCorpus(t *testing.T) {
-	for _, name := range []string{"schema", "names", "types", "attributes", "heads", "fulltext", "search", "memory"} {
+	for _, name := range []string{"schema", "names", "types", "attributes", "heads", "fulltext", "search", "memory", "broker", "server"} {
 		o := DefaultPublishOptions()
 		dropAll(&o)
 		for _, major := range []int{13, 17} {

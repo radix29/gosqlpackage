@@ -1,7 +1,8 @@
-SqlApplicationRole 17/server 0 refused
+SqlApplicationRole 17/broker 0 noticed
 SqlApplicationRole.Password unnoticed
-SqlBrokerPriority 17/server 0 noticed
-SqlBrokerPriority.PriorityLevel 17/server 0 noticed
+SqlBrokerPriority 17/broker 0 noticed
+SqlBrokerPriority.PriorityLevel 17/broker 0 noticed
+SqlBrokerPriority.RemoteService 17/broker 0 noticed
 SqlCheckConstraint 17/memory 0 noticed
 SqlCheckConstraint.CheckExpressionScript 17/heads 0 noticed
 SqlCheckConstraint.IsDisabled 17/memory 0 noticed IgnoreWithNocheckOnCheckConstraints
@@ -16,9 +17,10 @@ SqlComputedColumn 17/heads 0 noticed
 SqlComputedColumn.ExpressionScript 17/heads 0 noticed
 SqlComputedColumn.IsPersisted 17/memory 0 noticed
 SqlComputedColumn.IsPersistedNullable 17/types 0 noticed
-SqlContract 17/server 0 refused
-SqlContractMessageSpecifier 17/server 0 noticed
-SqlContractMessageSpecifier.SentBy 17/server 0 noticed
+SqlContract 17/broker 0 refused
+SqlContractMessageSpecifier 17/broker 0 noticed
+SqlContractMessageSpecifier.IsDefault 17/broker 0 noticed
+SqlContractMessageSpecifier.SentBy 17/broker 0 noticed
 SqlDataCompressionOption 17/attributes 0 noticed IgnoreIndexOptions
 SqlDataCompressionOption.CompressionLevel 17/attributes 0 noticed IgnoreIndexOptions
 SqlDataCompressionOption.PartitionNumber 17/attributes 0 noticed IgnoreIndexOptions
@@ -116,8 +118,8 @@ SqlEdgeConstraint 17/options 0 noticed
 SqlEdgeConstraint.IsDisabled 17/options 0 noticed
 SqlEdgeConstraint.OnDeleteAction 17/schema 0 noticed
 SqlEdgeConstraintClause 17/options 0 refused
-SqlExtendedProperty 17/names 0 noticed IgnoreExtendedProperties
-SqlExtendedProperty.Value 17/names 0 noticed IgnoreExtendedProperties
+SqlExtendedProperty 17/broker 0 noticed IgnoreExtendedProperties
+SqlExtendedProperty.Value 17/broker 0 noticed IgnoreExtendedProperties
 SqlFilegroup 17/attributes 1 refused
 SqlFilegroup.ContainsMemoryOptimizedData unnoticed
 SqlFilegroup.IsReadOnly unnoticed
@@ -175,8 +177,8 @@ SqlLogin.IsMappedToWindowsLogin unnoticed
 SqlLogin.IsPasswordMustChange unnoticed
 SqlLogin.Password unnoticed
 SqlLogin.Sid unnoticed
-SqlMessageType 17/server 0 refused
-SqlMessageType.ValidationMethod 17/server 0 noticed
+SqlMessageType 17/broker 0 refused
+SqlMessageType.ValidationMethod 17/broker 0 noticed
 SqlMultiStatementTableValuedFunction 17/heads 0 noticed
 SqlMultiStatementTableValuedFunction.IsAnsiNullsOn 17/heads 0 noticed IgnoreAnsiNulls
 SqlMultiStatementTableValuedFunction.IsCaller 17/heads 0 noticed
@@ -191,9 +193,9 @@ SqlPartitionScheme 17/attributes 0 refused
 SqlPartitionValue 17/attributes 0 noticed IgnorePartitionSchemes
 SqlPartitionValue.ExpressionScript 17/attributes 0 noticed IgnorePartitionSchemes
 SqlPermissionStatement 17/attributes 0 noticed IgnorePermissions
-SqlPermissionStatement.IsWithGrantOption 17/fulltext 0 noticed IgnorePermissions
+SqlPermissionStatement.IsWithGrantOption 17/broker 0 noticed IgnorePermissions
 SqlPermissionStatement.Permission 17/attributes 0 noticed IgnorePermissions
-SqlPermissionStatement.PermissionAction 17/fulltext 0 noticed IgnorePermissions
+SqlPermissionStatement.PermissionAction 17/broker 0 noticed IgnorePermissions
 SqlPrimaryKeyConstraint 17/attributes 0 noticed
 SqlPrimaryKeyConstraint.BucketCount 17/memory 0 noticed
 SqlPrimaryKeyConstraint.DoAllowPageLocks unnoticed
@@ -217,22 +219,24 @@ SqlProcedure.IsQuotedIdentifierOn 17/schema 0 noticed IgnoreQuotedIdentifiers
 SqlProcedure.IsRecompiled 17/heads 0 noticed
 SqlProcedure.IsSchemaBound 17/memory 0 noticed
 SqlProcedure.IsSelf 17/heads 0 noticed
-SqlPromotedNodePathForSqlType 17/server 0 refused
-SqlPromotedNodePathForSqlType.NodePath 17/server 0 noticed
-SqlPromotedNodePathForXQueryType 17/server 0 noticed
-SqlPromotedNodePathForXQueryType.IsSingleton 17/server 0 noticed
-SqlPromotedNodePathForXQueryType.NodePath 17/server 0 noticed
-SqlPromotedNodePathForXQueryType.Type 17/server 0 noticed
-SqlQueue 17/options 0 noticed
-SqlQueue.IsActivationOn 17/server 0 noticed
-SqlQueue.IsOwner 17/server 0 noticed
-SqlQueue.IsPoisonMessageHandlingEnabled 17/server 0 noticed
-SqlQueue.IsRetentionOn 17/server 0 noticed
-SqlQueue.IsStatusOn 17/server 0 noticed
-SqlQueue.MaxQueueReaders 17/server 0 refused
-SqlRemoteServiceBinding 17/server 0 noticed
-SqlRemoteServiceBinding.IsAnonymousOn 17/server 0 noticed
-SqlRemoteServiceBinding.Service 17/server 0 noticed
+SqlPromotedNodePathForSqlType 17/broker 0 noticed
+SqlPromotedNodePathForSqlType.IsSingleton 17/broker 0 noticed
+SqlPromotedNodePathForSqlType.NodePath 17/broker 0 noticed
+SqlPromotedNodePathForXQueryType 17/broker 0 noticed
+SqlPromotedNodePathForXQueryType.IsSingleton 17/broker 0 noticed
+SqlPromotedNodePathForXQueryType.MaxLength 17/broker 0 noticed
+SqlPromotedNodePathForXQueryType.NodePath 17/broker 0 noticed
+SqlPromotedNodePathForXQueryType.Type 17/broker 0 noticed
+SqlQueue 17/broker 0 noticed
+SqlQueue.IsActivationOn 17/broker 0 noticed
+SqlQueue.IsOwner 17/broker 0 noticed
+SqlQueue.IsPoisonMessageHandlingEnabled 17/broker 0 noticed
+SqlQueue.IsRetentionOn 17/broker 0 noticed
+SqlQueue.IsStatusOn 17/broker 0 noticed
+SqlQueue.MaxQueueReaders 17/broker 0 refused
+SqlRemoteServiceBinding 17/broker 0 noticed
+SqlRemoteServiceBinding.IsAnonymousOn 17/broker 0 noticed
+SqlRemoteServiceBinding.Service 17/broker 0 noticed
 SqlRole 17/fulltext 0 refused
 SqlRoleMembership 17/schema 0 noticed IgnoreRoleMembership
 SqlRule 17/server 0 noticed
@@ -247,7 +251,7 @@ SqlScalarFunction.IsOwner 17/options 0 noticed
 SqlScalarFunction.IsQuotedIdentifierOn 17/options 0 noticed IgnoreQuotedIdentifiers
 SqlScalarFunction.IsSchemaBound 17/heads 0 noticed
 SqlScalarFunction.IsSelf 17/options 0 noticed
-SqlSchema 17/heads 0 refused
+SqlSchema 17/broker 0 noticed
 SqlScriptFunctionImplementation 17/attributes 0 noticed
 SqlScriptFunctionImplementation.BodyScript 17/attributes 0 noticed
 SqlSearchProperty 17/search 0 noticed
@@ -263,8 +267,13 @@ SqlSecurityPredicate 17/memory 0 noticed
 SqlSecurityPredicate.BodyScript 17/memory 0 noticed
 SqlSecurityPredicate.Operation 17/options 0 noticed
 SqlSecurityPredicate.PredicateType 17/options 0 noticed
-SqlSelectiveXmlIndex 17/server 0 noticed
-SqlSelectiveXmlIndex.IsPrimary 17/server 0 noticed
+SqlSelectiveXmlIndex 17/broker 0 noticed
+SqlSelectiveXmlIndex.DoAllowPageLocks 17/broker 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlSelectiveXmlIndex.DoAllowRowLocks 17/broker 0 noticed IgnoreIndexOptions IgnoreLockHintsOnIndexes
+SqlSelectiveXmlIndex.FillFactor 17/broker 0 noticed IgnoreFillFactor IgnoreIndexOptions
+SqlSelectiveXmlIndex.IsDisabled 17/broker 1 noticed
+SqlSelectiveXmlIndex.IsPadded 17/broker 0 noticed IgnoreIndexOptions IgnoreIndexPadding
+SqlSelectiveXmlIndex.IsPrimary 17/broker 0 noticed
 SqlSequence 17/options 0 noticed
 SqlSequence.CacheSize 17/schema 0 noticed
 SqlSequence.HasNoMaxValue 17/options 0 noticed
@@ -276,6 +285,7 @@ SqlSequence.MaxValue 17/options 0 noticed
 SqlSequence.MinValue 17/options 0 noticed
 SqlSequence.StartValue 17/options 0 noticed
 SqlService 17/server 0 noticed
+SqlService.UseDefaultContract 17/broker 0 noticed
 SqlSimpleColumn 17/attributes 0 noticed
 SqlSimpleColumn.Collation 17/heads 0 noticed IgnoreColumnCollation
 SqlSimpleColumn.GeneratedAlwaysType 17/attributes 0 refused
@@ -287,13 +297,13 @@ SqlSimpleColumn.IsHidden 17/memory 0 noticed
 SqlSimpleColumn.IsIdentity 17/heads 0 noticed
 SqlSimpleColumn.IsNullable 17/attributes 0 noticed
 SqlSimpleColumn.IsRowGuidColumn 17/heads 0 noticed
-SqlSimpleColumn.IsSparse 17/types 0 noticed
+SqlSimpleColumn.IsSparse 17/broker 0 noticed
 SqlSimpleColumn.MaskingFunction 17/schema 0 noticed
-SqlSimpleColumn.SensitivityInformationType 17/server 0 noticed IgnoreSensitivityClassifications
-SqlSimpleColumn.SensitivityInformationTypeId 17/server 0 noticed IgnoreSensitivityClassifications
-SqlSimpleColumn.SensitivityLabel 17/server 0 noticed IgnoreSensitivityClassifications
-SqlSimpleColumn.SensitivityLabelId 17/server 0 noticed IgnoreSensitivityClassifications
-SqlSimpleColumn.SensitivityRank 17/server 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityInformationType 17/broker 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityInformationTypeId 17/broker 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityLabel 17/broker 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityLabelId 17/broker 0 noticed IgnoreSensitivityClassifications
+SqlSimpleColumn.SensitivityRank 17/broker 0 noticed IgnoreSensitivityClassifications
 SqlSpatialIndex 17/options 0 noticed
 SqlSpatialIndex.CellsPerObject 17/schema 0 noticed
 SqlSpatialIndex.GridDensityLevel1 17/options 0 noticed
@@ -316,8 +326,8 @@ SqlSubroutineParameter.IsNullable 17/memory 0 noticed
 SqlSubroutineParameter.IsOutput 17/heads 0 noticed
 SqlSubroutineParameter.IsReadOnly 17/heads 0 noticed
 SqlSubroutineParameter.IsVarying 17/heads 0 noticed
-SqlSynonym 17/schema 0 noticed
-SqlSynonym.ForObjectScript 17/fulltext 0 noticed
+SqlSynonym 17/broker 0 noticed
+SqlSynonym.ForObjectScript 17/broker 0 noticed
 SqlTable 17/attributes 0 noticed
 SqlTable.Durability 17/memory 0 noticed
 SqlTable.IsAnsiNullsOn 17/attributes 0 noticed IgnoreAnsiNulls
@@ -387,7 +397,7 @@ SqlUniqueConstraint.IsPadded 17/options 0 noticed IgnoreIndexOptions IgnoreIndex
 SqlUser projects/principals 0 noticed
 SqlUser.AuthenticationType 17/options 0 noticed IgnoreUserSettingsObjects
 SqlUser.DefaultLanguage projects/principals 0 noticed IgnoreUserSettingsObjects
-SqlUser.IsWithoutLogin 17/fulltext 0 noticed IgnoreUserSettingsObjects
+SqlUser.IsWithoutLogin 17/broker 0 noticed IgnoreUserSettingsObjects
 SqlUser.LoginIdentifierScript unnoticed
 SqlUser.Password unnoticed
 SqlUserDefinedDataType 17/heads 0 refused
@@ -413,7 +423,10 @@ SqlXmlCompressionOption.PartitionNumber 17/attributes 0 noticed IgnoreIndexOptio
 SqlXmlIndex 17/attributes 0 noticed
 SqlXmlIndex.IsPrimary 17/attributes 0 noticed
 SqlXmlIndex.PrimaryXmlIndexUsage 17/attributes 0 noticed
-SqlXmlSchemaCollection 17/heads 0 refused
-SqlXmlSchemaCollection.SchemaExpression 17/heads 0 noticed
+SqlXmlNamespace 17/broker 0 noticed
+SqlXmlNamespace.NamespaceUri 17/broker 0 noticed
+SqlXmlNamespace.Prefix 17/broker 0 noticed
+SqlXmlSchemaCollection 17/broker 0 refused
+SqlXmlSchemaCollection.SchemaExpression 17/broker 0 noticed
 SqlXmlTypeSpecifier 17/heads 0 noticed
 SqlXmlTypeSpecifier.XmlStyle 17/schema 0 noticed

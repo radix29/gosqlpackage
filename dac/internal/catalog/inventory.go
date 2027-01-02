@@ -33,13 +33,14 @@ const (
 	lost                          // an attribute that Extract was seen to lose: a warning
 	lostProperty                  // the same, unless Options has no extended properties
 	lostPermission                // the same, unless it has no permissions
+	lostRoute                     // the same, unless it has the routes
 )
 
 // The attributes have the value that a new object has, or else are listed.
 var searches = []search{
 	// Objects.
 	{"", whole, `SELECT RTRIM(o.type), o.schema_id, o.name, NULL, LOWER(REPLACE(o.type_desc, '_', ' ')) FROM sys.objects o WHERE o.is_ms_shipped = 0
-	AND o.type NOT IN ('U', 'V', 'P', 'FN', 'IF', 'TF', 'TR', 'R', 'D', 'C', 'F', 'PK', 'UQ', 'EC', 'SO', 'SN', 'SP', 'RF', 'TT', 'S', 'IT', 'ST')`},
+	AND o.type NOT IN ('U', 'V', 'P', 'FN', 'IF', 'TF', 'TR', 'R', 'D', 'C', 'F', 'PK', 'UQ', 'EC', 'SO', 'SN', 'SP', 'RF', 'TT', 'S', 'IT', 'ST', 'SQ')`},
 	{"", whole, `SELECT 'SqlDatabaseDdlTrigger', 0, g.name, NULL, 'clr trigger' FROM sys.triggers g WHERE g.parent_class = 0 AND g.type = 'TA' AND g.is_ms_shipped = 0`},
 	{"", whole, `SELECT 'SqlAssembly', 0, a.name, NULL, '' FROM sys.assemblies a WHERE a.is_user_defined = 1`},
 	{"", whole, `SELECT 'SqlUserDefinedType', t.schema_id, t.name, NULL, 'clr type' FROM sys.types t WHERE t.is_assembly_type = 1 AND t.is_user_defined = 1`},
@@ -52,12 +53,8 @@ var searches = []search{
 	{"", whole, `SELECT 'SqlFilegroup', 0, g.name, NULL, 'a filegroup of FILESTREAM data' FROM sys.filegroups g WHERE g.type = 'FD'`},
 	{"", whole, `SELECT 'SqlPartitionFunction', 0, f.name, NULL, 'the collation ' + p.collation_name + ' of its parameter' FROM sys.partition_functions f JOIN sys.partition_parameters p ON p.function_id = f.function_id
 	WHERE p.collation_name <> CONVERT(sysname, DATABASEPROPERTYEX(DB_NAME(), 'Collation'))`},
-	{"", whole, `SELECT 'SqlMessageType', 0, m.name, NULL, '' FROM sys.service_message_types m WHERE m.message_type_id >= 65536`},
-	{"", whole, `SELECT 'SqlContract', 0, c.name, NULL, '' FROM sys.service_contracts c WHERE c.service_contract_id >= 65536`},
-	{"", whole, `SELECT 'SqlService', 0, s.name, NULL, '' FROM sys.services s WHERE s.service_id >= 65536`},
-	{"", whole, `SELECT 'SqlRoute', 0, r.name, NULL, '' FROM sys.routes r WHERE r.name <> N'AutoCreatedLocal' OR r.address <> N'LOCAL' OR r.remote_service_name IS NOT NULL`},
-	{"", whole, `SELECT 'SqlRemoteServiceBinding', 0, b.name, NULL, '' FROM sys.remote_service_bindings b`},
-	{"", whole, `SELECT 'SqlBrokerPriority', 0, p.name, NULL, '' FROM sys.conversation_priorities p`},
+	// Extract writes them only with ExtractApplicationScopedObjectsOnly=False.
+	{"", lostRoute, `SELECT 'SqlRoute', 0, r.name, NULL, 'a route of Service Broker' FROM sys.routes r WHERE r.name <> N'AutoCreatedLocal' OR r.address <> N'LOCAL' OR r.remote_service_name IS NOT NULL`},
 	{"", whole, `SELECT IIF(n.parent_class = 0, 'SqlDatabaseEventNotification', 'SqlQueueEventNotification'), 0, n.name, NULL, '' FROM sys.event_notifications n`},
 	{"", whole, `SELECT 'SqlCertificate', 0, c.name, NULL, '' FROM sys.certificates c`},
 	{"", whole, `SELECT 'SqlAsymmetricKey', 0, k.name, NULL, '' FROM sys.asymmetric_keys k`},
@@ -95,8 +92,6 @@ var searches = []search{
 	(IIF(o.type = 'U' AND c.is_ansi_padded = 0 AND c.system_type_id IN (165, 167, 173, 175), 1, 0), 'ANSI_PADDING OFF'),
 	(IIF(y.is_user_defined = 1 AND c.collation_name <> y.collation_name, 1, 0), 'another collation than that of its type')) a (is_on, problem)
 	WHERE o.type IN ('U', 'TT') AND (o.is_ms_shipped = 0 OR tt.name IS NOT NULL) AND a.is_on = 1`},
-	{"sensitivity_classifications", held, `SELECT 'SqlTable', o.schema_id, o.name, c.name, 'a sensitivity classification' FROM sys.sensitivity_classifications s JOIN sys.objects o ON o.object_id = s.major_id
-	JOIN sys.columns c ON c.object_id = s.major_id AND c.column_id = s.minor_id WHERE s.class = 1`},
 
 	// Of keys, indexes and statistics.
 	{"", lost, `SELECT IIF(i.is_primary_key = 1, 'SqlPrimaryKeyConstraint', 'SqlUniqueConstraint'), o.schema_id, i.name, NULL, 'it is disabled' FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id
@@ -180,7 +175,7 @@ SELECT v.name, c.name FROM sys.all_objects v JOIN sys.all_columns c ON c.object_
 	// One statement for each: SQL Server 2025 compiled their UNION ALL anew each time, for 1.4 s.
 	var parts []string
 	for i, s := range searches {
-		if s.kind == lostProperty && r.o.IgnoreExtendedProperties || s.kind == lostPermission && r.o.IgnorePermissions {
+		if s.kind == lostProperty && r.o.IgnoreExtendedProperties || s.kind == lostPermission && r.o.IgnorePermissions || s.kind == lostRoute && r.o.Routes {
 			continue
 		}
 		if s.needs == "" || there[s.needs] {

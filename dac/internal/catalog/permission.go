@@ -16,6 +16,11 @@ const (
 	onIndex             = 7
 	onTableTypeColumn   = 8
 	onXMLSchemas        = 10
+	onMessageType       = 15
+	onContract          = 16
+	onService           = 17
+	onServiceBinding    = 18
+	onRoute             = 19
 	onDataSpace         = 20
 	onPartitionFunction = 21
 	onFullTextCatalog   = 23
@@ -36,7 +41,7 @@ func (r *reader) permissions() error {
 	of := map[key]*model.Element{} // those on whole objects
 	return r.query("permissions", `
 SELECT p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_principal_id, p.permission_name, RTRIM(p.state),
-	ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name, fc.name, fl.name, pl.name), N''), ISNULL(c.name, N'')
+	ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name, fc.name, fl.name, pl.name, mt.name COLLATE DATABASE_DEFAULT, sc.name COLLATE DATABASE_DEFAULT, sv.name COLLATE DATABASE_DEFAULT, rb.name COLLATE DATABASE_DEFAULT, rt.name COLLATE DATABASE_DEFAULT), N''), ISNULL(c.name, N'')
 FROM sys.database_permissions p
 LEFT JOIN sys.objects o ON p.class = 1 AND o.object_id = p.major_id AND o.is_ms_shipped = 0 AND `+objectRead+`
 LEFT JOIN sys.columns c ON c.object_id = o.object_id AND c.column_id = p.minor_id
@@ -45,13 +50,21 @@ LEFT JOIN sys.xml_schema_collections x ON p.class = 10 AND x.xml_collection_id =
 LEFT JOIN sys.fulltext_catalogs fc ON p.class = 23 AND fc.fulltext_catalog_id = p.major_id
 LEFT JOIN sys.fulltext_stoplists fl ON p.class = 29 AND fl.stoplist_id = p.major_id
 LEFT JOIN sys.registered_search_property_lists pl ON p.class = 31 AND pl.property_list_id = p.major_id
-WHERE p.class IN (0, 1, 3, 4, 6, 10, 23, 29, 31) AND p.major_id >= 0 AND NOT (p.class = 0 AND p.grantee_principal_id = 1)
+LEFT JOIN sys.service_message_types mt ON p.class = 15 AND mt.message_type_id = p.major_id AND mt.message_type_id >= 65536
+LEFT JOIN sys.service_contracts sc ON p.class = 16 AND sc.service_contract_id = p.major_id AND sc.service_contract_id >= 65536
+LEFT JOIN sys.services sv ON p.class = 17 AND sv.service_id = p.major_id AND sv.service_id >= 65536
+LEFT JOIN sys.remote_service_bindings rb ON p.class = 18 AND rb.remote_service_binding_id = p.major_id
+LEFT JOIN sys.routes rt ON p.class = 19 AND rt.route_id = p.major_id
+WHERE p.class IN (0, 1, 3, 4, 6, 10, 15, 16, 17, 18, 19, 23, 29, 31) AND p.major_id >= 0 AND NOT (p.class = 0 AND p.grantee_principal_id = 1)
 ORDER BY p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_principal_id, p.type`, func(scan func(...any) error) error {
 		var k key
 		var minor, schema int
 		var state, name, column string
 		if err := scan(&k.class, &k.id, &minor, &k.grantee, &k.grantor, &k.name, &state, &schema, &name, &column); err != nil {
 			return err
+		}
+		if k.class == onRoute && !r.o.Routes { // which is listed
+			return nil
 		}
 		if k.class != onDatabase && k.class != onSchema && k.class != onPrincipal && name == "" {
 			return nil
@@ -126,6 +139,9 @@ ORDER BY p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_prin
 		case onPropertyList:
 			class = "SearchPropertyList"
 			to, names = on(name)
+		case onMessageType, onContract, onService, onServiceBinding, onRoute:
+			class = map[int]string{onMessageType: "MessageType", onContract: "Contract", onService: "Service", onServiceBinding: "RemoteServiceBinding", onRoute: "Route"}[k.class]
+			to, names = on(name)
 		}
 		if state == "R" { // of one column, when the permission is on the table
 			e := of[k]
@@ -174,6 +190,6 @@ func (r *reader) ofDatabase() model.Entry {
 }
 
 // objectRead is the condition that the model has the object o of sys.objects.
-const objectRead = `o.type IN ('U', 'V', 'P', 'RF', 'FN', 'IF', 'TF', 'TR', 'R', 'D', 'C', 'F', 'PK', 'UQ', 'EC', 'SO', 'SN', 'SP')
+const objectRead = `o.type IN ('U', 'V', 'P', 'RF', 'FN', 'IF', 'TF', 'TR', 'R', 'D', 'C', 'F', 'PK', 'UQ', 'EC', 'SO', 'SN', 'SP', 'SQ')
 	AND NOT EXISTS (SELECT 1 FROM sys.extended_properties w
 	WHERE w.class = 1 AND w.major_id IN (o.object_id, o.parent_object_id) AND w.minor_id = 0 AND w.name = N'microsoft_database_tools_support')`

@@ -109,6 +109,18 @@ func (b *builder) securable(class string, r model.Reference) string {
 		return " ON FULLTEXT STOPLIST::" + b.name(r.Name, 1)
 	case "SearchPropertyList":
 		return " ON SEARCH PROPERTY LIST::" + b.name(r.Name, 1)
+	case "ApplicationRole":
+		return " ON APPLICATION ROLE::" + b.name(r.Name, 1)
+	case "MessageType":
+		return " ON MESSAGE TYPE::" + b.name(r.Name, 1)
+	case "Contract":
+		return " ON CONTRACT::" + b.name(r.Name, 1)
+	case "Service":
+		return " ON SERVICE::" + b.name(r.Name, 1)
+	case "RemoteServiceBinding":
+		return " ON REMOTE SERVICE BINDING::" + b.name(r.Name, 1)
+	case "Route":
+		return " ON ROUTE::" + b.name(r.Name, 1)
 	}
 	b.unsupported("a permission on an object of class %s", class)
 	return ""

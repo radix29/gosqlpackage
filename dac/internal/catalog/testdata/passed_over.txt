@@ -14,13 +14,13 @@ spatial_indexes: spatial_index_tessellations has what matters
 xml_schema_attributes xml_schema_component_placements xml_schema_components xml_schema_elements xml_schema_facets xml_schema_model_groups xml_schema_namespaces xml_schema_types xml_schema_wildcard_namespaces xml_schema_wildcards: xml_schema_namespace() gives the text
 assembly_files assembly_modules assembly_references assembly_types module_assembly_usages type_assembly_usages function_order_columns: of assemblies, which are refused
 conversation_endpoints conversation_groups transmission_queue: messages of Service Broker under way
-service_contract_message_usages service_contract_usages service_queue_usages service_queues message_type_xml_schema_collection_usages: of Service Broker, whose objects are refused
+service_queue_usages message_type_xml_schema_collection_usages: told by the services and message types
 fulltext_document_types fulltext_languages fulltext_semantic_languages fulltext_semantic_language_statistics_database fulltext_system_stopwords: of the server's full-text search
 fulltext_index_catalog_usages fulltext_index_fragments: where and how the index is stored
 column_encryption_key_values key_encryptions openkeys master_key_passwords database_credentials: of keys and credentials, which are refused
 external_language_files external_libraries_installed external_library_files external_library_setup_errors external_stream_columns external_job_streams external_table_columns external_table_partitioning_columns external_tables external_table_schema_changed_mdsync: of external objects, which are refused
 filetables filetable_system_defined_objects: of FileTables, which are refused
-json_indexes json_index_paths selective_xml_index_namespaces selective_xml_index_paths vector_indexes: of indexes that are refused by their type
+json_indexes json_index_paths vector_indexes: of indexes that are refused by their type
 ledger_column_history ledger_table_history database_ledger_blocks database_ledger_digest_locations database_ledger_transactions: of the ledger, whose tables are refused
 remote_data_archive_databases remote_data_archive_tables: of Stretch Database, which is refused at the table
 database_audit_specification_details: of audit specifications, which are refused
@@ -36,15 +36,15 @@ trace_categories trace_columns trace_event_bindings trace_events trace_subclass_
 
 # Views that repeat another.
 check_constraints=objects default_constraints=objects edge_constraints=objects foreign_keys=objects key_constraints=objects internal_tables=objects: the same columns
-sequences=objects synonyms=objects security_policies=objects tables=objects views=objects: the same columns
+sequences=objects synonyms=objects service_queues=objects security_policies=objects tables=objects views=objects: the same columns
 computed_columns=columns identity_columns=columns masked_columns=columns masked_columns=computed_columns: the same columns
 hash_indexes=indexes xml_indexes=indexes table_types=types filegroups=data_spaces partition_schemes=data_spaces: the same columns
 
 # Views whose objects are refused, or an attribute as a whole.
 assemblies.* asymmetric_keys.* certificates.* column_encryption_keys.* column_master_keys.* symmetric_keys.* crypt_properties.* database_scoped_credentials.*: refused
-conversation_priorities.* event_notifications.* remote_service_bindings.* routes.* service_contracts.* service_message_types.* services.*: refused
+event_notifications.*: refused
 external_data_sources.* external_file_formats.* external_languages.* external_libraries.* external_models.* external_streams.* external_streaming_jobs.*: refused
-database_audit_specifications.* plan_guides.* sensitivity_classifications.*: refused
+database_audit_specifications.* plan_guides.*: refused
 
 # Columns.
 *.create_date *.modify_date: when it was made; no schema
@@ -97,4 +97,8 @@ triggers.is_not_for_replication triggers.is_instead_of_trigger views.with_check_
 views.has_opaque_metadata: the text has it, as VIEW_METADATA
 views.is_date_correlation_view: made by the server for DATE_CORRELATION_OPTIMIZATION, and a view like any other to Extract
 views.is_tracked_by_cdc views.has_snapshot: not of SQL Server
-xml_indexes.xml_index_type_description xml_indexes.path_id: another word for the type, and of a selective index, which is refused
+xml_indexes.xml_index_type_description: another word for the type
+selective_xml_index_paths.xml_component_id selective_xml_index_paths.is_xquery_type_inferred selective_xml_index_paths.is_xquery_max_length_inferred selective_xml_index_paths.system_type_id: of a type that is there
+selective_xml_index_paths.collation_name: that of the database; the statement takes none
+service_queues.is_enqueue_enabled: STATUS sets it and is_receive_enabled
+remote_service_bindings.service_contract_id: always 0; the statement takes none

@@ -26,7 +26,7 @@ const (
 	stageTables   // periods, versioning and change tracking
 	stageBindings // rules and defaults
 	stageModules  // that read those tables, and what is on them; full-text indexes, and the modules that search them
-	stageTriggers // and security policies
+	stageTriggers // and security policies, and the procedures that queues run
 	stageDisable  // indexes: without its clustered index a table or view takes no other
 	stagePermissions
 	stageProperties
@@ -60,7 +60,7 @@ func (s Statement) stageOf() stage {
 		return stageTables
 	case "SqlRule", "SqlDefault":
 		return stageBindings
-	case "SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSecurityPolicy":
+	case "SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSecurityPolicy", "SqlQueue":
 		return stageTriggers
 	}
 	return stageModules
@@ -71,10 +71,11 @@ func (s Statement) stageOf() stage {
 var ranks = func() map[string]int {
 	out := map[string]int{}
 	for i, t := range []string{
-		"SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlSchema", "SqlPartitionFunction", "SqlPartitionScheme",
+		"SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlApplicationRole", "SqlRoleMembership", "SqlSchema", "SqlPartitionFunction", "SqlPartitionScheme",
 		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList", "SqlSearchProperty", "SqlXmlSchemaCollection", "SqlUserDefinedDataType", "SqlRule", "SqlDefault", "SqlSequence", "SqlTable", "SqlPrimaryKeyConstraint", "SqlIndex",
-		"SqlColumnStoreIndex", "SqlUniqueConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex", "SqlDefaultConstraint", "SqlCheckConstraint",
-		"SqlForeignKeyConstraint", "SqlEdgeConstraint", "SqlTableType", "SqlSynonym", "SqlScalarFunction", "SqlInlineTableValuedFunction",
+		"SqlColumnStoreIndex", "SqlUniqueConstraint", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex", "SqlDefaultConstraint", "SqlCheckConstraint",
+		"SqlForeignKeyConstraint", "SqlEdgeConstraint", "SqlTableType", "SqlMessageType", "SqlContract", "SqlQueue", "SqlService", "SqlRemoteServiceBinding", "SqlBrokerPriority", "SqlRoute",
+		"SqlSynonym", "SqlScalarFunction", "SqlInlineTableValuedFunction",
 		"SqlMultiStatementTableValuedFunction", "SqlView", "SqlProcedure",
 	} {
 		out[t] = i + 1
@@ -205,8 +206,11 @@ func (g *Generator) needs(elements []*model.Element, bound func(e *model.Element
 }
 
 // tooEarly reports whether the first of an edge has to be there before the rows, and what
-// it needs only comes after them.
-func tooEarly(x deporder.Edge[int], batches [][]Statement) bool {
+// it needs only comes after them. A queue is given its procedure later.
+func tooEarly(x deporder.Edge[int], elements []*model.Element, batches [][]Statement) bool {
+	if elements[x.From].Type == "SqlQueue" && elements[x.To].Type == "SqlProcedure" {
+		return false
+	}
 	late := func(i int) bool { return len(batches[i]) > 0 && batches[i][0].AfterRows }
 	return x.Bound && late(x.To) && len(batches[x.From]) > 0 && !late(x.From)
 }
@@ -216,7 +220,7 @@ func tooEarly(x deporder.Edge[int], batches [][]Statement) bool {
 func checkEarly(edges []deporder.Edge[int], elements []*model.Element, batches [][]Statement) error {
 	var problems []error
 	for _, x := range edges {
-		if tooEarly(x, batches) {
+		if tooEarly(x, elements, batches) {
 			err := fmt.Errorf("ddl: create %s: %w: %s", label(elements[x.From]), ErrUnsupported, needsLate(elements[x.To]))
 			if n := len(problems); n == 0 || problems[n-1].Error() != err.Error() { // each column that calls it
 				problems = append(problems, err)
@@ -298,7 +302,7 @@ func (g *Generator) indexed(e *model.Element) *model.Element {
 	switch e.Type {
 	case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint":
 		relationship = "DefiningTable"
-	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex":
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex":
 		relationship = "IndexedObject"
 	case "SqlStatistic":
 		relationship = "Subject"
@@ -345,6 +349,8 @@ var targetTypes = map[string][]string{
 	"PartitionFunction":                         {"SqlPartitionFunction"}, "PartitionScheme": {"SqlPartitionScheme"},
 	"Type": {"SqlUserDefinedDataType", "SqlTableType"}, "XmlSchemaCollection": {"SqlXmlSchemaCollection"},
 	"Catalog": {"SqlFullTextCatalog"}, "StopList": {"SqlFullTextStopList"}, "SearchPropertyList": {"SqlSearchPropertyList"}, "KeyName": fullTextKeys,
+	"MessageType": {"SqlMessageType"}, "Contract": {"SqlContract"}, "Contracts": {"SqlContract"}, "Queue": {"SqlQueue"}, "LocalService": {"SqlService"}, "ActivationProcedure": {"SqlProcedure"},
+	"UsingPrimarySelectiveXmlIndex": {"SqlSelectiveXmlIndex"},
 }
 
 // targets is the elements of the model, not parts of one, that an entry refers to. A

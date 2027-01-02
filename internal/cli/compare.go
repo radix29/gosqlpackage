@@ -102,7 +102,7 @@ func (x *schemaSide) read(ctx context.Context, r *Request, o compare.Options) (*
 		}
 		got, err := dac.ReadModel(ctx, x.s.DatabaseRef(x.conn.options.Database), dac.ReadOptions{
 			AllowUnsupportedObjects: r.property("AllowUnsupportedObjects") == "True", Permissions: !o.IgnorePermissions,
-			IgnoreExtendedProperties: o.IgnoreExtendedProperties, CommandTimeout: r.timeouts.command})
+			IgnoreExtendedProperties: o.IgnoreExtendedProperties, Routes: x.name == "Target", CommandTimeout: r.timeouts.command})
 		if err != nil {
 			res, err := refusal(err, "Nothing was compared.")
 			return res, x.fail(err)

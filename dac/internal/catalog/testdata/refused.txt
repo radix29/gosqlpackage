@@ -4,7 +4,6 @@
 13 SqlAggregate [dbo].[ClrSum]: not supported: aggregate function
 13 SqlMultiStatementTableValuedFunction [dbo].[ClrTable]: not supported: clr table valued function
 13 SqlDmlTrigger [dbo].[ClrTrigger]: not supported: clr trigger
-13 SqlQueue [dbo].[Q]: not supported: service queue
 13 SqlDatabaseDdlTrigger [ClrDatabaseTrigger]: not supported: clr trigger
 13 SqlAssembly [gosmo_clr]: not supported
 13 SqlUserDefinedType [dbo].[Clr]: not supported: clr type
@@ -17,12 +16,7 @@
 13 SqlTable [dbo].[Hidden]: not supported: the column [s] is encrypted
 17 SqlFilegroup [streams]: not supported: a filegroup of FILESTREAM data
 13 SqlPartitionFunction [pf_collated]: not supported: the collation Greek_BIN of its parameter
-13 SqlMessageType [//g/req]: not supported
-13 SqlContract [//g/c]: not supported
-13 SqlService [//g/s]: not supported
-13 SqlRoute [r1]: not supported
-13 SqlRemoteServiceBinding [rsb]: not supported
-13 SqlBrokerPriority [bp]: not supported
+13 lost SqlRoute [r1]: not supported: a route of Service Broker
 13 SqlDatabaseEventNotification [en]: not supported
 13 SqlQueueEventNotification [enq]: not supported
 13 SqlCertificate [cert]: not supported
@@ -41,7 +35,6 @@
 17 SqlTable [dbo].[Streamed].[f]: not supported: FILESTREAM
 13 lost SqlTable [dbo].[Unpadded].[c]: not supported: ANSI_PADDING OFF
 13 lost SqlTable [dbo].[Unpadded].[v]: not supported: ANSI_PADDING OFF
-17 SqlTable [dbo].[Keys].[b]: not supported: a sensitivity classification
 13 lost SqlUniqueConstraint [dbo].[UQ_Keys]: not supported: it is disabled
 13 lost SqlPrimaryKeyConstraint [dbo].[PK_Keys]: not supported: the extended property [on key] of its index
 14 lost SqlIndex [dbo].[Quiet].[ix_quiet]: not supported: SUPPRESS_MESSAGES
@@ -67,8 +60,6 @@
 14 lost SqlDatabaseOptions: not supported: AUTOMATIC_TUNING of FORCE_LAST_GOOD_PLAN
 13 SqlProcedure [dbo].[Secret]: the module is encrypted
 13 SqlView [dbo].[SecretView]: the module is encrypted
-13 SqlSelectiveXmlIndex [dbo].[Keys].[sxi]: not supported: an index of the type XML
-13 SqlSelectiveXmlIndex [dbo].[Keys].[sxi2]: not supported: an index of the type XML
 17 SqlJsonIndex [dbo].[Half].[jx]: not supported: an index of the type JSON
 17 SqlVectorIndex [dbo].[Vectors].[vx]: not supported: an index of the type VECTOR
 13 SqlRole [of_cert_user]: not supported: its owner [of_cert], which is refused
@@ -76,6 +67,10 @@
 13 SqlTable [dbo].[UsesClr]: not supported: it needs SqlUserDefinedType [dbo].[Clr], which is refused
 13 SqlView [dbo].[OverSecret]: not supported: it needs SqlView [dbo].[SecretView], which is refused
 13 SqlView [dbo].[OverOver]: not supported: it needs SqlView [dbo].[OverSecret], which is refused
+13 SqlQueue [dbo].[RunsSecret]: not supported: it needs SqlProcedure [dbo].[Secret], which is refused
+13 SqlService [//g/secret]: not supported: it needs SqlQueue [dbo].[RunsSecret], which is refused
+13 SqlBrokerPriority [of_secret]: not supported: it needs SqlService [//g/secret], which is refused
+13 SqlContract [of_cert_user]: not supported: its owner [of_cert], which is refused
 13 SqlProcedure [dbo].[TakesClr]: not supported: it needs SqlUserDefinedType [dbo].[Clr], which is refused
 17 SqlView [dbo].[CallsClr]: not supported: it needs SqlScalarFunction [dbo].[ClrFunction], which is refused
 13 SqlForeignKeyConstraint [dbo].[FK_ToHidden]: not supported: it needs SqlTable [dbo].[Hidden], which is refused

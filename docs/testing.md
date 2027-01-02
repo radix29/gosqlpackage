@@ -48,7 +48,7 @@ Commands: `CLAUDE.md` § Build & verify.
 - A change to `dac/compare/normal.go` or `trial.go` runs `go test -tags livedb ./dac/compare -parallel 4 -run TestLiveNormal`, on every version. A new kind of
   expression goes into the lists of `TestLiveNormal`.
 - A change to `dac/read.go` or `internal/cli/compare.go` runs `go test -tags livedb ./dac ./internal/cli -p 1 -parallel 4 -run TestLiveCompare`, on every version.
-- A change to `dac/plan.go`, or to `drop.go`, `around.go`, `refresh.go`, `migrate.go`, `settle.go`, `rebuild.go`, `owner.go`, `alert.go`, `convert.go` or the `alter….go` of `dac/ddl`, runs `go test -tags livedb ./dac -parallel 4 -run 'TestLive(Alter|AlterDatabase|AlterKept|RebuildLarge|Plan|PlanAround|Replace|DropOptions|Guards)$'`,
+- A change to `dac/plan.go`, or to `drop.go`, `around.go`, `refresh.go`, `migrate.go`, `migrate_order.go`, `broker.go`, `settle.go`, `rebuild.go`, `owner.go`, `alert.go`, `convert.go` or the `alter….go` of `dac/ddl`, runs `go test -tags livedb ./dac -parallel 4 -run 'TestLive(Alter|AlterDatabase|AlterKept|RebuildLarge|Plan|PlanAround|Replace|DropOptions|Guards)$'`,
   all but the last on every version. A new kind of alteration goes into `dac/testdata/alter.sql` as a pair of schemas.
   Add `|Script|ScriptNew|ScriptOwn` to them for `dac/script.go`, `dac/refactor.go` and `rename.go` of `dac/ddl`, on every version: these need `sqlcmd`, and a new kind of rename goes into `rename.sql`.
   What rows can lose goes into `guards.sql` there, and the answer for a pair of types into `dac/ddl/testdata/types.txt`.

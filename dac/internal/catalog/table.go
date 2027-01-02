@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"database/sql"
+	"strconv"
 	"strings"
 
 	"github.com/radix29/gosqlpackage/dac/model"
@@ -240,6 +241,41 @@ ORDER BY c.object_id, c.column_id`, func(scan func(...any) error) error {
 		relateParts(o.Element, "Columns", columns)
 	}
 	return nil
+}
+
+// sensitivity reads the classifications of columns, which computed ones and those of views cannot have.
+func (r *reader) sensitivity() error {
+	const since = 15 // SQL Server 2019
+	if r.major < since {
+		return nil
+	}
+	return r.query("sensitivity classifications", `
+SELECT major_id, minor_id, CONVERT(nvarchar(max), label), CONVERT(nvarchar(max), label_id), CONVERT(nvarchar(max), information_type), CONVERT(nvarchar(max), information_type_id), rank
+FROM sys.sensitivity_classifications WHERE class = 1 ORDER BY major_id, minor_id`, func(scan func(...any) error) error {
+		var id, minor int
+		var texts [4]sql.NullString
+		var rank sql.NullInt64
+		if err := scan(&id, &minor, &texts[0], &texts[1], &texts[2], &texts[3], &rank); err != nil {
+			return err
+		}
+		o := r.objects[id]
+		if o == nil {
+			return nil // left out
+		}
+		c := o.columns[minor]
+		if c == nil || c.Element == nil {
+			return changed("column", minor)
+		}
+		for i, name := range []string{"SensitivityLabel", "SensitivityLabelId", "SensitivityInformationType", "SensitivityInformationTypeId"} {
+			if texts[i].String != "" {
+				set(c.Element, name, texts[i].String)
+			}
+		}
+		if rank.Valid { // 0 is NONE
+			set(c.Element, "SensitivityRank", strconv.FormatInt(rank.Int64, 10))
+		}
+		return nil
+	})
 }
 
 // returnedColumn writes a computed column of a returned table, whose expression is only in the

@@ -41,6 +41,7 @@ var elementViews = map[string]reflect.Type{
 	"SqlFullTextIndexColumnSpecifier":  reflect.TypeFor[FullTextIndexColumn](),
 	"SqlPromotedNodePathForSqlType":    reflect.TypeFor[PromotedSQLPath](),
 	"SqlPromotedNodePathForXQueryType": reflect.TypeFor[PromotedXQueryPath](),
+	"SqlXmlNamespace":                  reflect.TypeFor[XMLNamespace](),
 
 	"SqlTableType":                           reflect.TypeFor[TableType](),
 	"SqlTableTypeSimpleColumn":               reflect.TypeFor[TableTypeColumn](),
@@ -87,6 +88,7 @@ var elementViews = map[string]reflect.Type{
 	"SqlService":                  reflect.TypeFor[Service](),
 	"SqlBrokerPriority":           reflect.TypeFor[BrokerPriority](),
 	"SqlRemoteServiceBinding":     reflect.TypeFor[RemoteServiceBinding](),
+	"SqlRoute":                    reflect.TypeFor[Route](),
 }
 
 var annotationProperties = map[string][]string{
@@ -96,6 +98,7 @@ var annotationProperties = map[string][]string{
 	annInlineConstraint: nil,
 	annInlineIndex:      nil,
 	annGloballyScoped:   nil,
+	annUndeployable:     nil,
 	annModuleText:       {"Length", "StartLine", "StartColumn", "HeaderContents", "FooterContents", "CreateOffset", "Offset"},
 }
 
@@ -147,7 +150,7 @@ type Column struct {
 	SensitivityLabel, SensitivityLabelId string
 	SensitivityInformationType           string
 	SensitivityInformationTypeId         string
-	SensitivityRank                      int
+	SensitivityRank                      *int // nil when none was given; 0 is NONE, 10 LOW, 20 MEDIUM, 30 HIGH, 40 CRITICAL
 }
 
 // ComputedColumn is an element of type SqlComputedColumn. The columns of views
@@ -342,29 +345,45 @@ type XMLIndex struct {
 	XmlCompressionOptions []XMLCompression
 }
 
-// SelectiveXMLIndex is an element of type SqlSelectiveXmlIndex.
+// SelectiveXMLIndex is an element of type SqlSelectiveXmlIndex: a primary one, with its
+// paths, or a secondary one on a path of that.
 type SelectiveXMLIndex struct {
 	*Element
 	IndexedObject                 Reference `dac:"required"`
 	Column                        Reference `dac:"required"`
 	IsPrimary                     bool
+	XmlNamespaces                 []XMLNamespace
 	PromotedPaths                 []*Element // PromotedSQLPath or PromotedXQueryPath
 	UsingPrimarySelectiveXmlIndex *Reference
 	ForPrimaryPromotedPath        *Reference
+	FillFactor                    int
+	IsPadded                      bool
+	DoAllowRowLocks               bool `dac:"default=True"`
+	DoAllowPageLocks              bool `dac:"default=True"`
+	IsDisabled                    bool
+}
+
+// XMLNamespace is an element of type SqlXmlNamespace. The default one has no Prefix.
+type XMLNamespace struct {
+	*Element
+	NamespaceUri string
+	Prefix       string
 }
 
 // PromotedSQLPath is an element of type SqlPromotedNodePathForSqlType.
 type PromotedSQLPath struct {
 	*Element
-	NodePath string   `dac:"required"`
-	Type     DataType `dac:"required"`
+	NodePath    string   `dac:"required"`
+	Type        DataType `dac:"required"`
+	IsSingleton bool
 }
 
 // PromotedXQueryPath is an element of type SqlPromotedNodePathForXQueryType.
 type PromotedXQueryPath struct {
 	*Element
 	NodePath    string `dac:"required"`
-	Type        string
+	Type        string // such as xs:double or node(); empty when none was given
+	MaxLength   int
 	IsSingleton bool
 }
 

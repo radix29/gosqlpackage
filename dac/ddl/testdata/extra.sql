@@ -237,3 +237,8 @@ CREATE TABLE dbo.Joined (w int NULL,
 	CONNECTION (dbo.Node TO dbo.PartNode, dbo.PartNode TO dbo.Node, dbo.Node TO dbo.Node)) AS EDGE;
 ALTER TABLE dbo.Joined WITH NOCHECK ADD CONSTRAINT EC_untrusted CONNECTION (dbo.Node TO dbo.PartNode, dbo.PartNode TO dbo.Node, dbo.Node TO dbo.Node);
 GO
+-- A path whose name has to be quoted, which Microsoft's Publish does not do.
+CREATE TABLE dbo.QuotedPath (id int NOT NULL PRIMARY KEY, x xml NULL);
+CREATE SELECTIVE XML INDEX sxi ON dbo.QuotedPath (x) FOR ([a b] = '/a/b' AS XQUERY 'xs:date', [c] = '/a/c');
+CREATE XML INDEX quoted ON dbo.QuotedPath (x) USING XML INDEX sxi FOR ([a b]);
+GO

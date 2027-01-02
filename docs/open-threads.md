@@ -39,8 +39,11 @@ planned features are in `docs/plan.md`, its open questions there too.
 
 - Seen in Extract's packages and written by `catalog.Read`, but not known to the views of `dac/model` or to
   `dac/ddl`, so refused: `ExcludedColumns` of a permission (`REVOKE` of a column), `ChangeTrackingRetentionUnit`,
-  `DefaultSchema` of an application role, an extended property of a table type's column
+  an extended property of a table type's column
   (`SqlTableTypeColumn`). `dac/internal/catalog/testdata/principals.sql` has all of them; the corpus needs them first.
+
+- An XML schema collection of a project stays different from the database made of it, as `xsd:element name="a"` against the server's `type="xsd:anyType"`, and each Script makes it anew
+  (`dac/testdata/projects/broker`). Microsoft's finds them equal. It needs a normal form, such as by the server in `compare.Options.Normalize`.
 
 ## Extract
 

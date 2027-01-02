@@ -28,21 +28,32 @@ func named(t *testing.T, m *Model, typ, name string) *Element {
 
 // Each rename leaves a file without a reference to nothing, and its way back gives the one that it came from.
 func TestRename(t *testing.T) {
-	file := corpusModel(t, schemaPackage)
-	before := mustRead(t, file)
-	was := written(t, before)
-	clean := len(before.Check())
-	for _, c := range []struct {
-		typ, from, to string
-		names, still  []string // what is in the file then, and what is no longer
-	}{
+	testRename(t, schemaPackage, []renameCase{
 		{"SqlTable", "[sales].[Order]", "[sales].[Orders]", []string{`"[sales].[Orders].[state]"`, `"[sales].[Orders].[CX_Order]"`}, []string{`"[sales].[Order]"`, `"[sales].[Order].[`}},
 		{"SqlTable", "[sales].[Order]", "[hist].[Order]", []string{`"[hist].[Order].[CX_Order]"`, `"[hist].[CK_Order_state]"`, `"[hist].[TR_Order1]"`}, []string{`"[sales].[Order]`, `"[sales].[CK_Order`, `"[sales].[TR_Order`}},
 		{"SqlSimpleColumn", "[sales].[Order].[state]", "[sales].[Order].[s]", []string{`"[sales].[Order].[s]"`}, []string{`"[sales].[Order].[state]"`}},
 		{"SqlIndex", "[sales].[Order].[CX_Order]", "[sales].[Order].[state]", []string{`"[sales].[Order].[state]"`}, []string{`"[sales].[Order].[CX_Order]"`}},
 		{"SqlUserDefinedDataType", "[dbo].[Code]", "[dbo].[Kode]", []string{`"[dbo].[Kode]"`}, []string{`"[dbo].[Code]"`}},
 		{"SqlCheckConstraint", "[sales].[CK_Order_state]", "[sales].[c]", []string{`"[sales].[c]"`}, []string{`"[sales].[CK_Order_state]"`}},
-	} {
+	})
+	// The paths of a selective XML index have its name in theirs, and its secondary ones refer to both.
+	testRename(t, "../testdata/packages/17/broker.dacpac", []renameCase{
+		{"SqlSelectiveXmlIndex", "[dbo].[Sxi].[sxi]", "[dbo].[Sxi].[z]", []string{`"[dbo].[Sxi].[z]"`, `"[dbo].[Sxi].[z].[ab]"`}, []string{`"[dbo].[Sxi].[sxi]`}},
+		{"SqlTable", "[dbo].[Sxi]", "[dbo].[T]", []string{`"[dbo].[T].[sxi].[ab]"`}, []string{`"[dbo].[Sxi]`}},
+	})
+}
+
+type renameCase struct {
+	typ, from, to string
+	names, still  []string // what is in the file then, and what is no longer
+}
+
+func testRename(t *testing.T, file string, cases []renameCase) {
+	t.Helper()
+	before := mustRead(t, corpusModel(t, file))
+	was := written(t, before)
+	clean := len(before.Check())
+	for _, c := range cases {
 		m := before.Clone()
 		if err := m.Rename(named(t, m, c.typ, c.from), c.to); err != nil {
 			t.Fatal(err)
@@ -74,7 +85,10 @@ func TestRename(t *testing.T) {
 	if !bytes.Equal(written(t, before), was) {
 		t.Error("the first was changed through its clone")
 	}
-	m := before.Clone()
+}
+
+func TestRenameRefuses(t *testing.T) {
+	m := mustRead(t, corpusModel(t, schemaPackage))
 	if err := m.Rename(named(t, m, "SqlTable", "[sales].[Order]"), "[x]"); err == nil {
 		t.Error("a table without a schema")
 	}

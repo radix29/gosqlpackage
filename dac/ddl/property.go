@@ -13,11 +13,12 @@ var (
 	ofDatabase = map[string]string{
 		"SqlSchema": "SCHEMA", "SqlDatabaseSecurityPrincipal": "USER", "SqlDatabaseDdlTrigger": "TRIGGER",
 		"SqlFilegroup": "FILEGROUP", "SqlPartitionFunction": "PARTITION FUNCTION", "SqlPartitionScheme": "PARTITION SCHEME",
+		"SqlMessageType": "MESSAGE TYPE", "SqlContract": "CONTRACT", "SqlService": "SERVICE", "SqlRemoteServiceBinding": "REMOTE SERVICE BINDING", "SqlRoute": "ROUTE",
 	}
 	ofSchema = map[string]string{
 		"SqlTableBase": "TABLE", "SqlView": "VIEW", "SqlProcedure": "PROCEDURE", "SqlFunction": "FUNCTION",
 		"SqlType": "TYPE", "SqlXmlSchemaCollection": "XML SCHEMA COLLECTION", "SqlSequence": "SEQUENCE", "SqlSynonym": "SYNONYM",
-		"SqlRule": "RULE", "SqlDefault": "DEFAULT", "SqlSecurityPolicy": "SECURITY POLICY",
+		"SqlRule": "RULE", "SqlDefault": "DEFAULT", "SqlSecurityPolicy": "SECURITY POLICY", "SqlQueue": "QUEUE",
 	}
 	withParts = map[string]string{
 		"SqlTable": "TABLE", "SqlView": "VIEW", "SqlProcedure": "PROCEDURE", "SqlScalarFunction": "FUNCTION",

@@ -11,7 +11,7 @@ import (
 
 // sets are the relationships whose order says nothing. That of the Columns of a table and
 // its like, which have names, is compared apart.
-var sets = []string{"BoundTargets", "Contracts", "Messages", "Clauses", "Predicates", "EventType", "Constraints", "Indexes", "PromotedPaths",
+var sets = []string{"BoundTargets", "Contracts", "Messages", "Clauses", "Predicates", "EventType", "Constraints", "Indexes", "PromotedPaths", "XmlNamespaces",
 	"IncludedColumns", "OrderedColumns", // Extract has the latter in the order of the table, whatever the index has
 	"DataCompressionOptions", "XmlCompressionOptions"}
 
@@ -224,6 +224,10 @@ func (c *comparer) list(s *side, e *model.Element, name string) []model.Entry {
 	case "Type":
 		if isReal(e) {
 			return []model.Entry{{Reference: &model.Reference{Name: "[real]"}}}
+		}
+	case "User":
+		if len(r) == 0 && e.Type == "SqlQueue" && e.Property("IsSelf") != nil { // who creates it, which Microsoft's takes for dbo
+			return []model.Entry{{Reference: &model.Reference{Name: "[dbo]"}}}
 		}
 	case "DefaultFilegroup":
 		if len(r) == 0 {

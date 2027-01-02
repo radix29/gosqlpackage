@@ -153,7 +153,8 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 `SqlPartitionValue`, `SqlFilegroupSpecifier`, `SqlXmlSchemaCollection`,
 `SqlSecurityPolicy`, `SqlSecurityPredicate`, `SqlRule`, `SqlDefault`,
 `SqlMessageType`, `SqlContract`, `SqlQueue`, `SqlService`,
-`SqlDatabaseOptions`. [O]
+`SqlRemoteServiceBinding`, `SqlBrokerPriority`, `SqlRoute`,
+`SqlApplicationRole`, `SqlSelectiveXmlIndex`, `SqlDatabaseOptions`. [O]
 
 ### Details that will bite
 
@@ -274,7 +275,7 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - Permission element names encode grant, permission, class, grantee, grantor and
   object: `[Grant.Select.Object].[app_role].[dbo].[dbo].[Customer]`. [O]
 - `SqlLogin` and `SqlApplicationRole` have a `Password`: random text, new in each
-  package, never the real one. [O]
+  package, never the real one. The latter has a `DefaultSchema` if it is not `dbo`, unresolved if it is gone. [O]
 - An extracted login has nothing else but `IsDisabled`; a Windows one has
   `IsMappedToWindowsLogin` and its language. Export refuses a Windows login (SQL71627). [O]
 - **Only the `Name` of a permission or an extended property tells the class of its
@@ -320,6 +321,34 @@ Schema objects: `SqlTable`, `SqlSimpleColumn`, `SqlComputedColumn`,
 - The `Columns` of a view with `SELECT *` over a temporal table have its hidden
   columns, which the view does not. [O]
 - `rowversion`, not `timestamp`; geography is `[sys].[geography]`. [O]
+
+### Service Broker, selective XML indexes, classifications
+
+Extract on 2016, 2017 and 2025, and packages of projects. [O]
+
+- Each kind of Service Broker has names of its own, so one name can be a user, a message type, a contract and a service
+  (`Disambiguator`). Permissions and properties have the kind in their `Name`, as `[Grant.Send.Service]` and `[SqlMessageType].[m].[p]`; those of a queue are as of an object.
+- `SqlMessageType`: `ValidationMethod` 2 empty, 3 well-formed, 4 valid by its `XmlSchemaCollection`; absent is none. `SqlContract`: its `Messages` have `SentBy`
+  1 initiator, 2 target, 3 any. The message type `[DEFAULT]` is a built-in with `IsDefault`; the contract `[DEFAULT]` is `UseDefaultContract` of a service, and a built-in of a priority.
+- `SqlQueue` has all its columns, the last one as a `date` with `IsMax`. `IsActivationOn` and `MaxQueueReaders` are there, also as `False` and 0, whenever there is an `ActivationProcedure`, which
+  is unresolved if it was dropped. Who runs it is `IsOwner` or a `User`; `EXECUTE AS SELF` is `IsSelf` in a project and the user in a database. `Script` takes `IsSelf` for `dbo`. The owner is lost.
+- `SqlBrokerPriority`: what is not there is `ANY`, and a `PriorityLevel` of 5.
+- **Extract loses routes without a word**, with their permissions and properties, but with `ExtractApplicationScopedObjectsOnly=False`; a project has them. Publish creates one whose name is not there, and never
+  alters or drops any, also with `DropObjectsNotInSource=True`.
+- In the body of a module, `BodyDependencies` has the service after `FROM SERVICE`, the contract, the message type and the queue, but not the columns that `RECEIVE` takes. It does not find a queue behind a synonym.
+- `SqlSelectiveXmlIndex`: the primary has `IsPrimary`, `XmlNamespaces` (no `Prefix` is the default one) and `PromotedPaths` with names `[s].[t].[index].[path]`, the secondary `UsingPrimarySelectiveXmlIndex` and
+  `ForPrimaryPromotedPath`. Both can have the options of an index. **Microsoft's Publish writes the name of a path without brackets**, and fails on one with a space.
+- A classification is `SensitivityLabel`, `SensitivityInformationType`, each with an `Id`, and `SensitivityRank` (0 none, 10 to 40) of a column. Without a rank the last is absent.
+- A signature (`SqlSignature`) has an `UndeployableElementAnnotation`, and Microsoft's Script of that package fails (SQL74502).
+
+What the server does: [O]
+
+- A message type stays while a contract has it, a contract while a service or a priority has it, a queue while a service has it, a schema collection while a message type has it (6328), the user of a binding (33015) or of a queue (15136).
+  The procedure of a queue can go, but none can be given that is not there (2812).
+- Of a contract nothing can be altered but its owner, and that takes away the permissions on it, as on a message type, a service or a binding. `ALTER SERVICE` adds and drops contracts, and conversations go on. Microsoft's Publish drops the service for that.
+- **`DROP CONTRACT` ends its conversations and deletes the messages that wait**, without a word. `ALTER SERVICE … (DROP CONTRACT …)` and another queue do not.
+- Two priorities cannot be for the same contract and services (33303), nor two bindings for the same service (9619). A column takes one selective XML index (6379), which needs `QUOTED_IDENTIFIER ON` and takes its secondary ones along.
+- `ADD SENSITIVITY CLASSIFICATION` writes over all of the one that is there. It survives `ALTER COLUMN` and `sp_rename`.
 
 ### Dependencies
 

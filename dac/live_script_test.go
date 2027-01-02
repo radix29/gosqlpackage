@@ -74,7 +74,7 @@ func (s *liveServer) strictOptions() PublishOptions {
 func TestLiveScriptNew(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"schema", "attributes", "options", "types", "names", "heads", "memory", "fulltext", "search"} {
+	for _, name := range []string{"schema", "attributes", "options", "types", "names", "heads", "memory", "fulltext", "search", "broker", "server"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s.skipWithout(t, name)

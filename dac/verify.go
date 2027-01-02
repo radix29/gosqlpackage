@@ -255,6 +255,8 @@ func notInBacpac(m *model.Model) []model.Problem {
 			if is("AuthenticationType", fmt.Sprint(int(model.AuthenticationWindows))) {
 				add("it is a user of a Windows account")
 			}
+		case "SqlMessageType", "SqlContract", "SqlQueue", "SqlService", "SqlRemoteServiceBinding", "SqlBrokerPriority":
+			add("Azure SQL Database has no Service Broker")
 		case "SqlSearchPropertyList", "SqlSearchProperty":
 			add("Azure SQL Database has no search property lists")
 		case "SqlFullTextIndex":

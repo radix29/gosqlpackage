@@ -73,7 +73,8 @@ func kindOf(e *Element) kindOfName {
 	switch e.Type {
 	case "SqlUserDefinedDataType", "SqlTableType", "SqlUserDefinedType", "SqlXmlSchemaCollection":
 		return nameOfType
-	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlSelectiveXmlIndex", "SqlStatistic":
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlSelectiveXmlIndex", "SqlStatistic",
+		"SqlPromotedNodePathForSqlType", "SqlPromotedNodePathForXQueryType": // [s].[t].[index].[path]
 		return nameOfIndex
 	case "SqlSimpleColumn", "SqlComputedColumn", "SqlColumnSet":
 		return nameOfColumn
@@ -182,11 +183,11 @@ func (x renaming) element(top, e *Element) {
 	for _, r := range e.Relationships {
 		refers := x.kind
 		switch r.Name {
-		case "KeyName", "UsingPrimaryXmlIndex":
+		case "KeyName", "UsingPrimaryXmlIndex", "UsingPrimarySelectiveXmlIndex", "ForPrimaryPromotedPath":
 			refers = nameOfIndex
 		case "SecuredObject", "Host":
 			refers = x.onWhat(e)
-		case "IndexedObject", "Columns", "ColumnSpecifications", "IncludedColumns":
+		case "IndexedObject", "Column", "Columns", "ColumnSpecifications", "IncludedColumns":
 			if x.kind == nameOfIndex {
 				refers = nameOfColumn
 			}

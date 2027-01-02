@@ -55,12 +55,13 @@ type Around struct {
 // time. All else has rows, a value or an identity, or can only be in the way of something that does.
 var restorable = map[string]bool{
 	"SqlPrimaryKeyConstraint": true, "SqlUniqueConstraint": true, "SqlForeignKeyConstraint": true, "SqlCheckConstraint": true, "SqlDefaultConstraint": true, "SqlEdgeConstraint": true,
-	"SqlIndex": true, "SqlColumnStoreIndex": true, "SqlXmlIndex": true, "SqlSpatialIndex": true, "SqlStatistic": true, "SqlFullTextIndex": true,
+	"SqlIndex": true, "SqlColumnStoreIndex": true, "SqlXmlIndex": true, "SqlSelectiveXmlIndex": true, "SqlSpatialIndex": true, "SqlStatistic": true, "SqlFullTextIndex": true,
 	"SqlView": true, "SqlProcedure": true, "SqlScalarFunction": true, "SqlInlineTableValuedFunction": true, "SqlMultiStatementTableValuedFunction": true,
 	"SqlDmlTrigger": true, "SqlSecurityPolicy": true, "SqlTableType": true, "SqlPermissionStatement": true, "SqlExtendedProperty": true,
 	"SqlUserDefinedDataType": true, "SqlXmlSchemaCollection": true, "SqlSynonym": true, "SqlRule": true, "SqlDefault": true,
 	"SqlSequence": true, // Migrate takes it to its value
 	"SqlUser":     true, "SqlRoleMembership": true, "SqlFullTextCatalog": true, "SqlSearchProperty": true, "SqlPartitionFunction": true, "SqlPartitionScheme": true,
+	"SqlRemoteServiceBinding": true, "SqlBrokerPriority": true,
 }
 
 type fate uint8
@@ -214,7 +215,8 @@ func (a *around) loses(c Change) error {
 			return a.Refused[c.Target]
 		}
 	}
-	if !g.changesOwner(c) {
+	isMadeAnew := c.Target.Type == "SqlContract" && c.differing()["Messages"]
+	if !g.changesOwner(c) && !isMadeAnew {
 		return nil
 	}
 	if err := a.Refused[c.Target]; err != nil {
@@ -222,7 +224,7 @@ func (a *around) loses(c Change) error {
 	}
 	for _, p := range g.permissionsOn(c.Target) {
 		if err := errors.Join(append(g.build(p).problems, a.Refused[p])...); err != nil {
-			return fmt.Errorf("%s goes with another owner: %w", label(p), err)
+			return fmt.Errorf("%s goes with that: %w", label(p), err)
 		}
 	}
 	return nil
@@ -483,6 +485,9 @@ func (a *around) follow() map[*model.Element]fate {
 			}
 		}
 		for _, e := range a.resting[x] {
+			if e.Type == "SqlMessageType" && x.Type == "SqlXmlSchemaCollection" && fates[x] == returns {
+				continue // it lets go for that while: messagesOf
+			}
 			if !a.follows(e, x) {
 				continue
 			}

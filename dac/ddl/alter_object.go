@@ -47,6 +47,10 @@ func replacesObject(source, target *Generator, c Change) bool {
 		return d["IsDefault"] && !isTrue(c.Source, "IsDefault") && !slices.ContainsFunc(source.elements, func(e *model.Element) bool {
 			return e.Type == "SqlFullTextCatalog" && isTrue(e, "IsDefault")
 		})
+	case "SqlRemoteServiceBinding":
+		return d["Service"]
+	case "SqlBrokerPriority": // two cannot be for the same conversations, not even for a moment
+		return true
 	case "SqlPermissionStatement":
 		// What was granted by it goes along, and is in the way if it is to stay.
 		return !isTrue(c.Source, "IsWithGrantOption") && len(target.grantedBy(c.Target)) > 0 || hasOther(d, "IsWithGrantOption")
@@ -105,6 +109,45 @@ func alterObject(source, target *Generator, c Change, isDropped func(*model.Elem
 	case "SqlUser":
 		known("Login", "DefaultSchema", "DefaultLanguage")
 		create(b, func(u model.User) { b.alterUser(u, d) })
+	case "SqlApplicationRole":
+		known("DefaultSchema")
+		create(b, func(r model.ApplicationRole) {
+			schema := "[dbo]" // which the file leaves out
+			if s := r.DefaultSchema.Name(); s != "" {
+				schema = b.name(s, 1)
+			}
+			b.add("ALTER APPLICATION ROLE " + b.name(r.Name, 1) + " WITH DEFAULT_SCHEMA = " + schema + ";")
+		})
+	case "SqlMessageType":
+		known("Authorizer", "ValidationMethod", "XmlSchemaCollection")
+		b.authorize(target, c)
+		if d["ValidationMethod"] || d["XmlSchemaCollection"] {
+			create(b, func(t model.MessageType) { b.add("ALTER MESSAGE TYPE " + b.name(t.Name, 1) + b.validation(t) + ";") })
+		}
+	case "SqlContract":
+		known("Authorizer", "Messages")
+		if d["Messages"] { // with its owner
+			b.replaceContract(target, c, isDropped)
+		} else {
+			b.authorize(target, c)
+		}
+	case "SqlQueue":
+		known("IsStatusOn", "IsRetentionOn", "IsPoisonMessageHandlingEnabled", "IsActivationOn", "ActivationProcedure", "MaxQueueReaders", "IsOwner", "IsSelf", "User", "Filegroup")
+		create(b, func(q model.Queue) { b.alterQueue(q, d) })
+	case "SqlService":
+		known("Authorizer", "Queue", "Contracts", "UseDefaultContract")
+		b.authorize(target, c)
+		if d["Queue"] || d["Contracts"] || d["UseDefaultContract"] {
+			create(b, func(s model.Service) { b.alterService(s, c.Target, d) })
+		}
+	case "SqlRemoteServiceBinding":
+		known("Authorizer", "WithUser", "IsAnonymousOn")
+		b.authorize(target, c)
+		if d["WithUser"] || d["IsAnonymousOn"] {
+			create(b, func(r model.RemoteServiceBinding) {
+				b.add("ALTER REMOTE SERVICE BINDING " + b.name(r.Name, 1) + b.boundUser(r) + ";")
+			})
+		}
 	case "SqlLogin":
 		known("IsDisabled") // the SID cannot be altered, and a new login would lose its rights on the server
 		create(b, func(l model.Login) {

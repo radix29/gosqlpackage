@@ -155,3 +155,25 @@ GO
 -- @since 17
 CREATE FUNCTION dbo.VectorTable () RETURNS @r TABLE (v vector(5), h vector(3, float16)) AS BEGIN RETURN END
 GO
+-- Queues: in a filegroup that is not the default one, and with a procedure that is gone. A text that names a service,
+-- a contract and a message type of one name, and what it takes from queues and reads in them.
+CREATE QUEUE dbo.QueueInDefault;
+CREATE QUEUE dbo.QueueInPrimary ON [PRIMARY];
+CREATE MESSAGE TYPE same VALIDATION = NONE;
+CREATE CONTRACT same (same SENT BY ANY);
+CREATE SERVICE same ON QUEUE dbo.QueueInDefault (same);
+GO
+CREATE PROCEDURE dbo.ActivatedOnce AS RETURN 0;
+GO
+CREATE QUEUE dbo.QueueOfNothing WITH ACTIVATION (STATUS = OFF, PROCEDURE_NAME = dbo.ActivatedOnce, MAX_QUEUE_READERS = 1, EXECUTE AS OWNER);
+GO
+DROP PROCEDURE dbo.ActivatedOnce;
+GO
+CREATE PROCEDURE dbo.Converses AS
+DECLARE @h uniqueidentifier, @g uniqueidentifier;
+BEGIN DIALOG @h FROM SERVICE same TO SERVICE N'//x/away', N'CURRENT DATABASE' ON CONTRACT same WITH ENCRYPTION = OFF;
+SEND ON CONVERSATION @h MESSAGE TYPE same (N'x');
+WAITFOR (RECEIVE TOP (1) @h = conversation_handle FROM dbo.QueueInPrimary), TIMEOUT 10;
+GET CONVERSATION GROUP @g FROM dbo.QueueInPrimary;
+SELECT status, q.priority FROM dbo.QueueInDefault AS q;
+GO

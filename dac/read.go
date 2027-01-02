@@ -19,6 +19,8 @@ type ReadOptions struct {
 	Permissions              bool
 	IgnoreExtendedProperties bool
 	CommandTimeout           time.Duration
+	// Routes has those of Service Broker in the model, which no package of Extract has: what is to be changed needs them.
+	Routes bool
 }
 
 // ReadResult is what [ReadModel] read.
@@ -35,7 +37,7 @@ func ReadModel(ctx context.Context, db *gosmo.Database, o ReadOptions) (*ReadRes
 	res := &ReadResult{}
 	if err == nil {
 		res.Model, res.LeftOut, res.Lost, err = readCatalog(ctx, db, catalog.Options{AllowUnsupportedObjects: o.AllowUnsupportedObjects,
-			IgnorePermissions: !o.Permissions, IgnoreExtendedProperties: o.IgnoreExtendedProperties, Timeout: o.CommandTimeout})
+			IgnorePermissions: !o.Permissions, IgnoreExtendedProperties: o.IgnoreExtendedProperties, Timeout: o.CommandTimeout, Routes: o.Routes})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("dac: read: %w", err)

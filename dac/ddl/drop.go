@@ -14,7 +14,7 @@ import (
 // A table that versions its rows is made to stop first: its history stays. A rule or default
 // is taken off the columns and types that have it.
 //
-// Filegroups, logins and the options of the database are not dropped, nor is a type that is
+// Filegroups, logins, routes and the options of the database are not dropped, nor is a type that is
 // not known: these are an [ErrUnsupported]. [Work.Around] tells what else has to go, and
 // what cannot, and [Migrate] the order.
 func (g *Generator) Drop(e *model.Element) ([]Statement, error) { return g.buildDrop(e).result("drop") }
@@ -40,6 +40,8 @@ var dropped = map[string]struct {
 	"SqlMultiStatementTableValuedFunction": {"FUNCTION", 2}, "SqlDmlTrigger": {"TRIGGER", 2}, "SqlSequence": {"SEQUENCE", 2}, "SqlSynonym": {"SYNONYM", 2},
 	"SqlSecurityPolicy": {"SECURITY POLICY", 2}, "SqlStatistic": {"STATISTICS", 3},
 	"SqlFullTextCatalog": {"FULLTEXT CATALOG", 1}, "SqlFullTextStopList": {"FULLTEXT STOPLIST", 1}, "SqlSearchPropertyList": {"SEARCH PROPERTY LIST", 1},
+	"SqlApplicationRole": {"APPLICATION ROLE", 1}, "SqlMessageType": {"MESSAGE TYPE", 1}, "SqlContract": {"CONTRACT", 1}, "SqlQueue": {"QUEUE", 2}, "SqlService": {"SERVICE", 1},
+	"SqlRemoteServiceBinding": {"REMOTE SERVICE BINDING", 1}, "SqlBrokerPriority": {"BROKER PRIORITY", 1},
 }
 
 func (b *builder) drop() {
@@ -57,7 +59,7 @@ func (b *builder) drop() {
 		b.add("DROP TABLE " + name + ";")
 	case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint":
 		b.dropConstraint()
-	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex":
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex":
 		table, ok := b.dropOn("IndexedObject")
 		index := b.quotedLast(b.name(e.Name, 3))
 		switch {
@@ -233,6 +235,8 @@ var (
 		"SqlDatabaseDdlTrigger": {"SqlDatabaseDdlTrigger"}, "SqlFilegroup": {"SqlFilegroup"},
 		"SqlPartitionFunction": {"SqlPartitionFunction"}, "SqlPartitionScheme": {"SqlPartitionScheme"},
 		"FullTextCatalog": {"SqlFullTextCatalog"}, "FullTextStopList": {"SqlFullTextStopList"}, "SearchPropertyList": {"SqlSearchPropertyList"},
+		"MessageType": {"SqlMessageType"}, "SqlMessageType": {"SqlMessageType"}, "Contract": {"SqlContract"}, "SqlContract": {"SqlContract"}, "Service": {"SqlService"}, "SqlService": {"SqlService"},
+		"RemoteServiceBinding": {"SqlRemoteServiceBinding"}, "SqlRemoteServiceBinding": {"SqlRemoteServiceBinding"}, "Route": {"SqlRoute"}, "SqlRoute": {"SqlRoute"},
 	}
 	typesWithClass = func() map[string]bool {
 		m := map[string]bool{}
@@ -257,7 +261,7 @@ func isOfClass(class, typ string) bool {
 // lose what it reads, and the types of its variables, if not of its parameters.
 func holds(e *model.Element, relationship string, to *model.Element) bool {
 	switch {
-	case relationship == "BoundTargets":
+	case relationship == "BoundTargets" || relationship == "ActivationProcedure":
 		return false
 	case !isDependency(relationship):
 		return isBound(e, relationship, to)
@@ -331,7 +335,7 @@ func (g *Generator) restsOn(e *model.Element) []*model.Element {
 // a view, which goes with that without a word.
 func (g *Generator) needsClustered(e *model.Element) bool {
 	t := g.indexed(e)
-	return t != nil && !isClustered(e) && (e.Type == "SqlXmlIndex" || e.Type == "SqlSpatialIndex" || t.Type == "SqlView")
+	return t != nil && !isClustered(e) && (e.Type == "SqlXmlIndex" || e.Type == "SqlSelectiveXmlIndex" || e.Type == "SqlSpatialIndex" || t.Type == "SqlView")
 }
 
 // lastIndex is an index that the table e, which stays, cannot be without, when all that would do are taken: one of

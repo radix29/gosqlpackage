@@ -11,7 +11,7 @@ import (
 var propertyClasses = map[string]string{
 	"U": "SqlTableBase", "V": "SqlView", "P": "SqlProcedure", "RF": "SqlProcedure", "FN": "SqlFunction", "IF": "SqlFunction", "TF": "SqlFunction", "TR": "SqlDmlTrigger",
 	"R": "SqlRule", "D": "SqlConstraint", "C": "SqlConstraint", "F": "SqlConstraint", "PK": "SqlConstraint", "UQ": "SqlConstraint", "EC": "SqlConstraint",
-	"SO": "SqlSequence", "SN": "SqlSynonym", "SP": "SqlSecurityPolicy",
+	"SO": "SqlSequence", "SN": "SqlSynonym", "SP": "SqlSecurityPolicy", "SQ": "SqlQueue",
 }
 
 // extendedProperties reads those of what the model has. Extract leaves out one on the index of
@@ -20,7 +20,7 @@ var propertyClasses = map[string]string{
 func (r *reader) extendedProperties() error {
 	return r.query("extended properties", `
 SELECT p.class, p.major_id, p.minor_id, p.name, CONVERT(sysname, SQL_VARIANT_PROPERTY(p.value, 'BaseType')), `+constantText("p.value")+`,
-	ISNULL(RTRIM(o.type), ''), ISNULL(o.parent_object_id, 0), ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name, f.name, g.name), N''),
+	ISNULL(RTRIM(o.type), ''), ISNULL(o.parent_object_id, 0), ISNULL(COALESCE(o.schema_id, t.schema_id, x.schema_id), 0), ISNULL(COALESCE(o.name, t.name, x.name, f.name, g.name, mt.name COLLATE DATABASE_DEFAULT, sc.name COLLATE DATABASE_DEFAULT, sv.name COLLATE DATABASE_DEFAULT, rb.name COLLATE DATABASE_DEFAULT, rt.name COLLATE DATABASE_DEFAULT), N''),
 	ISNULL(COALESCE(c.name, a.name, i.name, tc.name), N''), CONVERT(bit, IIF(i.is_primary_key = 1 OR i.is_unique_constraint = 1, 1, 0)), ISNULL(k.is_system_named, 0)
 FROM sys.extended_properties p
 LEFT JOIN sys.objects o ON p.class IN (1, 2, 7) AND o.object_id = p.major_id AND o.is_ms_shipped = 0 AND `+objectRead+`
@@ -34,7 +34,12 @@ LEFT JOIN sys.columns tc ON tc.object_id = tt.type_table_object_id AND tc.column
 LEFT JOIN sys.xml_schema_collections x ON p.class = 10 AND x.xml_collection_id = p.major_id
 LEFT JOIN sys.partition_functions f ON p.class = 21 AND f.function_id = p.major_id
 LEFT JOIN sys.triggers g ON p.class = 1 AND g.object_id = p.major_id AND g.parent_class = 0 AND g.is_ms_shipped = 0
-WHERE p.class IN (0, 1, 2, 3, 4, 6, 7, 8, 10, 20, 21)
+LEFT JOIN sys.service_message_types mt ON p.class = 15 AND mt.message_type_id = p.major_id AND mt.message_type_id >= 65536
+LEFT JOIN sys.service_contracts sc ON p.class = 16 AND sc.service_contract_id = p.major_id AND sc.service_contract_id >= 65536
+LEFT JOIN sys.services sv ON p.class = 17 AND sv.service_id = p.major_id AND sv.service_id >= 65536
+LEFT JOIN sys.remote_service_bindings rb ON p.class = 18 AND rb.remote_service_binding_id = p.major_id
+LEFT JOIN sys.routes rt ON p.class = 19 AND rt.route_id = p.major_id
+WHERE p.class IN (0, 1, 2, 3, 4, 6, 7, 8, 10, 15, 16, 17, 18, 19, 20, 21)
 ORDER BY p.class, p.major_id, p.minor_id, p.name`, func(scan func(...any) error) error {
 		var class, major, minor, parent, schema int
 		var name, typ, object, part string
@@ -69,7 +74,7 @@ ORDER BY p.class, p.major_id, p.minor_id, p.name`, func(scan func(...any) error)
 			}
 			full = []string{s.name}
 		default:
-			if object == "" {
+			if object == "" || class == onRoute && !r.o.Routes {
 				return nil // of something that is not read
 			}
 			switch class {
@@ -97,6 +102,9 @@ ORDER BY p.class, p.major_id, p.minor_id, p.name`, func(scan func(...any) error)
 				kind = "SqlXmlSchemaCollection"
 			case onPartitionFunction:
 				kind, full = "SqlPartitionFunction", []string{object}
+			case onMessageType, onContract, onService, onServiceBinding, onRoute:
+				kind = map[int]string{onMessageType: "SqlMessageType", onContract: "SqlContract", onService: "SqlService", onServiceBinding: "SqlRemoteServiceBinding", onRoute: "SqlRoute"}[class]
+				full = []string{object}
 			}
 			if minor != 0 {
 				if o := r.objects[major]; class == onObject && o != nil && o.columns[minor] != nil {

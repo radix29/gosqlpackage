@@ -65,7 +65,9 @@ func (p *Plan) Report(w io.Writer) error {
 		case ddl.DataIssue:
 			n++
 			x.ID = n
-			issues[a.Table.Name] = append(issues[a.Table.Name], reportIssue{ID: n})
+			if a.Table != nil {
+				issues[a.Table.Name] = append(issues[a.Table.Name], reportIssue{ID: n})
+			}
 		}
 		report.Alerts.Alert[i].Issues = append(report.Alerts.Alert[i].Issues, x)
 	}

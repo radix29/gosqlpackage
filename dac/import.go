@@ -445,7 +445,7 @@ func differInCase(elements []*model.Element) (a, b string, ok bool) {
 // compares the two and changes what differs.
 func (im *importer) taken(ctx context.Context, r *runner) error {
 	there := map[[2]string]bool{}
-	if err := r.read(ctx, `SELECT CASE type WHEN 'R' THEN 'SqlRole' ELSE 'SqlUser' END, QUOTENAME(name) FROM sys.database_principals WHERE principal_id > 4 AND principal_id < 16384
+	if err := r.read(ctx, `SELECT CASE type WHEN 'R' THEN 'SqlRole' WHEN 'A' THEN 'SqlApplicationRole' ELSE 'SqlUser' END, QUOTENAME(name) FROM sys.database_principals WHERE principal_id > 4 AND principal_id < 16384
 UNION ALL SELECT 'SqlSchema', QUOTENAME(name) FROM sys.schemas WHERE schema_id > 4 AND schema_id < 16384
 UNION ALL SELECT 'SqlUserDefinedDataType', QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) FROM sys.types WHERE is_user_defined = 1
 UNION ALL SELECT 'SqlXmlSchemaCollection', QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) FROM sys.xml_schema_collections WHERE xml_collection_id > 1
@@ -454,6 +454,12 @@ UNION ALL SELECT 'SqlPartitionScheme', QUOTENAME(name) FROM sys.partition_scheme
 UNION ALL SELECT 'SqlFullTextCatalog', QUOTENAME(name) FROM sys.fulltext_catalogs
 UNION ALL SELECT 'SqlFullTextStopList', QUOTENAME(name) FROM sys.fulltext_stoplists
 UNION ALL SELECT 'SqlSearchPropertyList', QUOTENAME(name) FROM sys.registered_search_property_lists
+UNION ALL SELECT 'SqlMessageType', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.service_message_types WHERE message_type_id >= 65536
+UNION ALL SELECT 'SqlContract', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.service_contracts WHERE service_contract_id >= 65536
+UNION ALL SELECT 'SqlService', QUOTENAME(name) COLLATE DATABASE_DEFAULT FROM sys.services WHERE service_id >= 65536
+UNION ALL SELECT 'SqlRemoteServiceBinding', QUOTENAME(name) FROM sys.remote_service_bindings
+UNION ALL SELECT 'SqlBrokerPriority', QUOTENAME(name) FROM sys.conversation_priorities
+UNION ALL SELECT 'SqlRoute', QUOTENAME(name) FROM sys.routes WHERE name <> N'AutoCreatedLocal'
 UNION ALL SELECT 'SqlFilegroup', QUOTENAME(name) FROM sys.filegroups WHERE data_space_id > 1`, func(scan func(...any) error) error {
 		var typ, name string
 		err := scan(&typ, &name)

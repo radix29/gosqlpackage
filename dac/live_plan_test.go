@@ -148,7 +148,7 @@ func some(m *model.Model, create bool, pick func(*model.Element) bool, columns .
 			switch {
 			case e.Type == "SqlForeignKeyConstraint":
 				table = e.Relationship("ForeignTable")[0].Name()
-			case e.Type == "SqlXmlIndex", e.Type == "SqlSpatialIndex", e.Type == "SqlIndex" && slices.ContainsFunc(m.Elements, func(x *model.Element) bool {
+			case e.Type == "SqlXmlIndex", e.Type == "SqlSelectiveXmlIndex", e.Type == "SqlSpatialIndex", e.Type == "SqlIndex" && slices.ContainsFunc(m.Elements, func(x *model.Element) bool {
 				return x.Type == "SqlView" && x.Name == e.Relationship("IndexedObject")[0].Name()
 			}):
 				table = e.Relationship("IndexedObject")[0].Name()
@@ -397,7 +397,7 @@ func TestLiveDropOptions(t *testing.T) {
 		}
 	}
 	jobs = append(jobs, job{"schema", "all", nil, "", false}, job{"schema", "all", []string{"Objects"}, "", false}, job{"fulltext", "all", []string{"Objects"}, "", false}, job{"search", "all", []string{"Objects"}, "", false},
-		job{"memory", "all", []string{"Objects"}, "", false}, job{"types", "all", []string{"Objects"}, "", false})
+		job{"memory", "all", []string{"Objects"}, "", false}, job{"types", "all", []string{"Objects"}, "", false}, job{"broker", "all", []string{"Objects"}, "", false}, job{"broker", onSome, []string{"Indexes"}, "", false})
 	// Not Permissions and RoleMembership: the strict options of the oracle, IgnorePermissions=False and
 	// IgnoreRoleMembership=False, win over these. Without them sqlpackage leaves both alone.
 	for _, name := range strings.Fields("Tables Views ScalarValuedFunctions TableValuedFunctions StoredProcedures DatabaseTriggers ExtendedProperties Users DatabaseRoles " +
@@ -408,6 +408,9 @@ func TestLiveDropOptions(t *testing.T) {
 		jobs = append(jobs, job{"fulltext", "all", nil, name, true})
 	}
 	jobs = append(jobs, job{"search", "all", nil, "SearchPropertyLists", true})
+	for _, name := range strings.Fields("ApplicationRoles BrokerPriorities Contracts MessageTypes Queues RemoteServiceBindings Services") {
+		jobs = append(jobs, job{"broker", "all", nil, name, true})
+	}
 	for _, j := range jobs {
 		t.Run(fmt.Sprintf("%s/%s %s%s", j.file, strings.Fields(j.cut)[0], strings.Join(j.drop, " "), j.exclude), func(t *testing.T) {
 			t.Parallel()
@@ -472,6 +475,7 @@ func TestLiveDropOptions(t *testing.T) {
 				case j.create && j.file == "schema" && k == "Create SqlIndex" && n == -3: // those of graph tables
 				case n == -1 && k == "Create SqlDefaultConstraint": // in the table that a function returns
 				case j.exclude == "DatabaseRoles" && k == "Create SqlRoleMembership": // that of a role in a role of the server
+				case j.file == "broker" && (k == "Drop SqlPermissionStatement" || k == "Drop SqlExtendedProperty"): // go with the message type, the service and the like
 				case slices.Contains(j.drop, "Objects") && k == "Drop SqlPermissionStatement" && n == -1: // on a user, which the server would not drop
 				case slices.Contains(j.drop, "Indexes") && j.file == "schema" && j.cut != "all" && k != "Drop SqlStatistic": // it makes the table anew for a clustered index
 				default:

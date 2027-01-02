@@ -1,5 +1,7 @@
 package compare
 
+import "slices"
+
 // Options says which differences do not count. The names and what each covers are those of
 // Microsoft's sqlpackage, as observed (testdata); the zero value lets every difference count.
 //
@@ -71,9 +73,10 @@ type what struct{ typ, name string }
 const everywhere = ""
 
 var (
-	keys       = []string{"SqlIndex", "SqlPrimaryKeyConstraint", "SqlUniqueConstraint"}
-	constraint = []string{"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint"}
-	modules    = []string{"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
+	keys        = []string{"SqlIndex", "SqlPrimaryKeyConstraint", "SqlUniqueConstraint"}
+	withOptions = append(slices.Clone(keys), "SqlSelectiveXmlIndex")
+	constraint  = []string{"SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint"}
+	modules     = []string{"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 		"SqlDmlTrigger", "SqlDatabaseDdlTrigger"}
 )
 
@@ -108,9 +111,9 @@ func (o *Options) hidden() map[what]bool {
 		{o.IgnoreDmlTriggerOrder, only("SqlDmlTrigger", "InsertOrderRestriction", "UpdateOrderRestriction", "DeleteOrderRestriction")},
 		{o.IgnoreDmlTriggerState, only("SqlDmlTrigger", "IsDisabled")},
 		{o.IgnoreFilegroupPlacement, only(everywhere, "Filegroup", "FilegroupForTextImage")},
-		{o.IgnoreFillFactor || o.IgnoreIndexOptions, of(keys, "FillFactor")},
-		{o.IgnoreIndexPadding || o.IgnoreIndexOptions, of(keys, "IsPadded")},
-		{o.IgnoreLockHintsOnIndexes || o.IgnoreIndexOptions, of(keys, "DoAllowRowLocks", "DoAllowPageLocks")},
+		{o.IgnoreFillFactor || o.IgnoreIndexOptions, of(withOptions, "FillFactor")},
+		{o.IgnoreIndexPadding || o.IgnoreIndexOptions, of(withOptions, "IsPadded")},
+		{o.IgnoreLockHintsOnIndexes || o.IgnoreIndexOptions, of(withOptions, "DoAllowRowLocks", "DoAllowPageLocks")},
 		{o.IgnoreIndexOptions, of(keys, "DoIgnoreDuplicateKey", "DoRecomputeStatistics", "DataCompressionOptions", "XmlCompressionOptions")},
 		{o.IgnoreIndexOptions, only("SqlIndex", "DoIncrementalStatistics")},
 		{o.IgnoreIdentitySeed, only("SqlSimpleColumn", "IdentitySeed")},
@@ -159,6 +162,8 @@ var derived = func() map[what]bool {
 		// Extract does not say these of a SQL login, only a project does.
 		only("SqlLogin", "IsPasswordMustChange", "DefaultDatabase", "DefaultLanguage", "IsCheckPolicyOn", "IsCheckExpirationOn"),
 		only("SqlUser", "LoginIdentifierScript"), // Login says it
+		only("SqlQueue", "IsSelf"),               // the list of User says it
+		only("SqlRoute", ""),                     // one that is there stays as it is: onRoute
 	} {
 		for _, w := range ws {
 			m[w] = true

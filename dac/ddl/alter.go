@@ -64,7 +64,7 @@ func (w *Work) Alteration(source, target *model.Element, differs []string) Chang
 		c.Replace = indexChangeOf(w.Source, w.Target, c).replace
 	case "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlEdgeConstraint":
 		c.Replace = slices.ContainsFunc(differs, func(p string) bool { return p != "IsDisabled" && p != "IsNotTrusted" })
-	case "SqlDefaultConstraint", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex":
+	case "SqlDefaultConstraint", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlFullTextIndex":
 		c.Replace = true
 	default:
 		c.Replace = replacesObject(w.Source, w.Target, c)
@@ -282,7 +282,8 @@ func (a *alteration) touched(p columnPair, name string, inMemory bool) Touch {
 			}
 		case "MaskingFunction":
 			x = Masked
-		case "IsRowGuidColumn", "IdentityIsNotForReplication", "IsHidden", "GeneratedAlwaysType":
+		case "IsRowGuidColumn", "IdentityIsNotForReplication", "IsHidden", "GeneratedAlwaysType",
+			"SensitivityLabel", "SensitivityLabelId", "SensitivityInformationType", "SensitivityInformationTypeId", "SensitivityRank":
 		default: // IsIdentity, its seed and increment, and what is not known
 			a.problems = append(a.problems, d+" of column "+name)
 		}
@@ -447,6 +448,7 @@ func alterTable(source, target *Generator, c Change, defaults map[string]*model.
 	b.smart = c.smart
 	b.alterColumns(table, a, samePeriod)
 	b.addColumns(alter, a, defaults)
+	b.classifyAll(table, a.added)
 	for _, sql := range rebind {
 		b.add(sql)
 	}
@@ -600,6 +602,9 @@ func (b *builder) alterColumns(table string, a *alteration, samePeriod bool) {
 		}
 		if c.IsRowGuidColumn && (p.differs["IsRowGuidColumn"] || p.isRewritten()) {
 			b.add(on(p.target) + "ADD ROWGUIDCOL;")
+		}
+		if slices.ContainsFunc(sensitivity, func(s string) bool { return p.differs[s] }) { // another ALTER leaves it
+			b.classify(table, c)
 		}
 	}
 }

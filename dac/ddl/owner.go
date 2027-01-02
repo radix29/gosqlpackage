@@ -9,7 +9,8 @@ import (
 )
 
 // owned are the words for what can be given another owner.
-var owned = map[string]string{"SqlSchema": "SCHEMA", "SqlRole": "ROLE", "SqlFullTextCatalog": "FULLTEXT CATALOG", "SqlFullTextStopList": "FULLTEXT STOPLIST", "SqlSearchPropertyList": "SEARCH PROPERTY LIST"}
+var owned = map[string]string{"SqlSchema": "SCHEMA", "SqlRole": "ROLE", "SqlFullTextCatalog": "FULLTEXT CATALOG", "SqlFullTextStopList": "FULLTEXT STOPLIST", "SqlSearchPropertyList": "SEARCH PROPERTY LIST",
+	"SqlMessageType": "MESSAGE TYPE", "SqlContract": "CONTRACT", "SqlService": "SERVICE", "SqlRemoteServiceBinding": "REMOTE SERVICE BINDING"}
 
 func ownerOf(e *model.Element) string { return cmp.Or(nameIn(e, "Authorizer"), "[dbo]") }
 

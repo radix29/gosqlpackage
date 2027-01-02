@@ -270,3 +270,24 @@ const (
 	BrokerEnabled  ServiceBrokerOption = 1
 	BrokerDisabled ServiceBrokerOption = 2
 )
+
+// MessageValidation is what a message of a type is checked for.
+type MessageValidation int
+
+// The checks of messages.
+const (
+	ValidateNone  MessageValidation = 0
+	ValidateEmpty MessageValidation = 2
+	WellFormedXML MessageValidation = 3
+	ValidXML      MessageValidation = 4 // by a schema collection
+)
+
+// MessageSender is who sends the messages of a type in a contract.
+type MessageSender int
+
+// The sides of a conversation.
+const (
+	SentByInitiator MessageSender = 1
+	SentByTarget    MessageSender = 2
+	SentByAny       MessageSender = 3
+)

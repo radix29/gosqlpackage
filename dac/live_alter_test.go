@@ -74,7 +74,7 @@ func alterCases(t *testing.T, file string, major int, fullText bool) (out []alte
 				t.Fatalf("%s: %s", c.name, line)
 			}
 		}
-		c.check = strings.NewReplacer("_@", "_"+c.schema, "$.", c.schema+".", "'$'", "'"+c.schema+"'").Replace(c.check)
+		c.check = strings.NewReplacer("_@", "_"+c.schema, "$.", c.schema+".", "'$'", "'"+c.schema+"'", "[$]", "["+c.schema+"]").Replace(c.check)
 		if skip {
 			continue
 		}
@@ -86,7 +86,7 @@ func alterCases(t *testing.T, file string, major int, fullText bool) (out []alte
 			t.Fatalf("%s is no pair", c.name)
 		}
 		for j, x := range []string{from, to} {
-			x = strings.NewReplacer("$.", c.schema+".", "'$'", "'"+c.schema+"'", "_@", "_"+c.schema).Replace(x)
+			x = strings.NewReplacer("$.", c.schema+".", "'$'", "'"+c.schema+"'", "[$]", "["+c.schema+"]", "_@", "_"+c.schema).Replace(x)
 			c.batches[j] = append([]string{"CREATE SCHEMA " + c.schema}, strings.Split(x, "\nGO\n")...)
 		}
 		out = append(out, c)
@@ -106,7 +106,7 @@ func only(m *model.Model, schema string) *model.Model {
 				name += n[0].Name()
 			}
 		}
-		if part.MatchString(name) || e.Type == "SqlFilegroup" {
+		if part.MatchString(name) || e.Type == "SqlFilegroup" || e.Type == "SqlDatabaseOptions" { // CONNECT is on the latter
 			out.Elements = append(out.Elements, e)
 		}
 	}

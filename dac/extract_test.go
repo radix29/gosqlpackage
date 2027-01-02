@@ -125,7 +125,9 @@ func TestUnpackScript(t *testing.T) {
 	if s := script(schema, nil); !strings.Contains(s, "GRANT ") || !strings.Contains(s, "\nGO\n") {
 		t.Error("no grants")
 	}
-	if s := script("testdata/packages/17/server.dacpac", nil); !strings.HasPrefix(s, "-- Not in this script: ") {
+	if s := script(schema, func(m *model.Model) {
+		m.Elements = append(m.Elements, &model.Element{Type: "SqlAggregate", Name: "[dbo].[A]"})
+	}); !strings.HasPrefix(s, "-- Not in this script: ") {
 		t.Errorf("%.200s", s)
 	}
 }

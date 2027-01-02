@@ -157,6 +157,7 @@ func (b *builder) create() {
 		b.inlinePart(e) // the table has it: only for what is wrong with it
 		return
 	}
+	b.refuse(b.target.Azure && slices.Contains(brokerTypes, e.Type), "Service Broker in Azure SQL Database")
 	switch e.Type {
 	case "SqlSchema":
 		create(b, b.schema)
@@ -170,6 +171,8 @@ func (b *builder) create() {
 		create(b, b.user)
 	case "SqlRole":
 		create(b, b.role)
+	case "SqlApplicationRole":
+		create(b, b.applicationRole)
 	case "SqlRoleMembership":
 		create(b, b.roleMembership)
 	case "SqlPermissionStatement":
@@ -208,6 +211,8 @@ func (b *builder) create() {
 		create(b, b.columnStoreIndex)
 	case "SqlXmlIndex":
 		create(b, b.xmlIndex)
+	case "SqlSelectiveXmlIndex":
+		create(b, b.selectiveIndex)
 	case "SqlSpatialIndex":
 		create(b, b.spatialIndex)
 	case "SqlStatistic":
@@ -246,6 +251,20 @@ func (b *builder) create() {
 		create(b, b.rule)
 	case "SqlDefault":
 		create(b, b.defaultObject)
+	case "SqlMessageType":
+		create(b, b.messageType)
+	case "SqlContract":
+		create(b, b.contract)
+	case "SqlQueue":
+		create(b, b.queue)
+	case "SqlService":
+		create(b, b.service)
+	case "SqlRemoteServiceBinding":
+		create(b, b.remoteServiceBinding)
+	case "SqlBrokerPriority":
+		create(b, b.brokerPriority)
+	case "SqlRoute":
+		create(b, b.route)
 	default:
 		b.unsupported("an object of this type")
 	}

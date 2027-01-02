@@ -21,7 +21,7 @@ func newLexicon(m *model.Model) lexicon {
 	for _, e := range m.Elements {
 		switch e.Type {
 		case "SqlTable", "SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
-			"SqlSynonym", "SqlSequence", "SqlUserDefinedDataType", "SqlTableType", "SqlXmlSchemaCollection":
+			"SqlSynonym", "SqlSequence", "SqlUserDefinedDataType", "SqlTableType", "SqlXmlSchemaCollection", "SqlQueue":
 			if p, err := model.SplitName(e.Name); err == nil && len(p) == 2 {
 				x.byName[x.key(p...)] = append(x.byName[x.key(p...)], e)
 			}

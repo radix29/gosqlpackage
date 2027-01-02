@@ -121,7 +121,7 @@ does not have, and where the head, the body and the foot of a package begin. `mo
 lists the names in a body, and `module.Calls` the calls in an expression.
 
 `dac/internal/catalog` reads a live database into a `model.Model` (`catalog.Read`), one query
-for each kind of thing, all on one session: all but Service Broker so far, written as
+for each kind of thing, all on one session, written as
 Extract does. What depends on what is written last (`dependency.go`), when all columns are known, and
 then the numbers that tell elements of one name apart (`number.go`).
 What a package of ours cannot have is found by `searches` (`inventory.go`) or on the way, and refused or left out with all

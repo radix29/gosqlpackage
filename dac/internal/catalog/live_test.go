@@ -36,12 +36,13 @@ var liveDSN = flag.String("livedb", "", "SQL Server DSN for the live tests")
 var typesRead = []string{
 	"SqlTable", "SqlTableType", "SqlUserDefinedDataType", "SqlXmlSchemaCollection", "SqlPrimaryKeyConstraint", "SqlUniqueConstraint",
 	"SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint", "SqlIndex", "SqlColumnStoreIndex",
-	"SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlPartitionFunction", "SqlPartitionScheme", "SqlFilegroup",
+	"SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex", "SqlStatistic", "SqlPartitionFunction", "SqlPartitionScheme", "SqlFilegroup",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlRule", "SqlDefault",
 	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlApplicationRole", "SqlRoleMembership", "SqlSchema", "SqlPermissionStatement", "SqlExtendedProperty",
 	"SqlSequence", "SqlSynonym", "SqlSecurityPolicy",
 	"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty",
+	"SqlMessageType", "SqlContract", "SqlQueue", "SqlService", "SqlRemoteServiceBinding", "SqlBrokerPriority",
 }
 
 // otherwise are the texts that are not those of Extract, on purpose, by source.
@@ -196,7 +197,7 @@ func TestLive(t *testing.T) {
 		const corpus = "../../testdata/corpus/"
 		for i, source := range []string{corpus + "empty.sql", corpus + "names.sql", corpus + "schema.sql", corpus + "types.sql", corpus + "options.sql",
 			corpus + "server.sql", corpus + "memory.sql", corpus + "unimportable.sql", corpus + "heads.sql", corpus + "attributes.sql", "../../ddl/testdata/extra.sql", "../../ddl/testdata/order.sql", "../../ddl/testdata/database.sql", "testdata/extra.sql", "testdata/modules.sql", "testdata/principals.sql",
-			corpus + "fulltext.sql", corpus + "search.sql", "testdata/fulltext.sql"} {
+			corpus + "fulltext.sql", corpus + "search.sql", "testdata/fulltext.sql", corpus + "broker.sql"} {
 			t.Run(source, func(t *testing.T) {
 				if major < 14 && (strings.HasSuffix(source, "fulltext.sql") || strings.HasSuffix(source, "search.sql")) {
 					t.Skip("the test server of 2016 has no full-text search")
@@ -332,8 +333,7 @@ func acceptedByScript(t *testing.T, tool *oracle.Tool, file string, want, got *m
 		t.Fatal(err)
 	}
 	diff = slices.DeleteFunc(diff, func(s string) bool {
-		return strings.Contains(s, "SENSITIVITY") || s == "Alter SqlTable [dbo].[Placed]" || // W36 reads them
-			strings.Contains(s, "[dbo].[VectorType]") // without dimensions in Extract's
+		return strings.Contains(s, "[dbo].[VectorType]") // without dimensions in Extract's
 	})
 	if !slices.Equal(diff, self) {
 		t.Errorf("Script finds\n%.3000s\nand in the package itself\n%.1000s", strings.Join(diff, "\n"), strings.Join(self, "\n"))
@@ -389,7 +389,6 @@ func onlyRead(m *model.Model) *model.Model {
 }
 
 func strip(e *model.Element) {
-	e.Properties = slices.DeleteFunc(e.Properties, func(p model.Property) bool { return strings.HasPrefix(p.Name, "Sensitivity") })
 	for i, r := range e.Relationships {
 		if !strings.HasSuffix(r.Name, "Dependencies") {
 			continue

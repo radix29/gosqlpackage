@@ -2,6 +2,8 @@ package catalog
 
 import (
 	"database/sql"
+	"maps"
+	"slices"
 
 	"github.com/radix29/gosqlpackage/dac/model"
 )
@@ -142,7 +144,7 @@ type index struct {
 	unique, ignoreDuplicates, padded, disabled, rowLocks, pageLocks bool
 	noRecompute, incremental, sequential, systemNamed               bool
 	filter                                                          sql.NullString
-	xmlType, xmlPrimary, xmlUsage                                   int
+	xmlType, xmlPrimary, xmlUsage, xmlPath                          int
 	cells                                                           sql.NullInt64
 	xMin, yMin, xMax, yMax                                          sql.NullFloat64
 	level                                                           [4]int
@@ -155,6 +157,10 @@ func (r *reader) indexes() error {
 	if err != nil {
 		return err
 	}
+	paths, namespaces, err := r.promotedPaths()
+	if err != nil {
+		return err
+	}
 	var all []*index
 	names := map[indexKey]string{}
 	err = r.query("indexes", `
@@ -162,7 +168,7 @@ SELECT i.object_id, i.index_id, i.type, i.type_desc, ISNULL(i.name, N''), ISNULL
 	i.is_unique, i.fill_factor, i.ignore_dup_key, i.is_padded, i.is_disabled, i.allow_row_locks, i.allow_page_locks,
 	CONVERT(bit, ISNULL(ISNULL(s.no_recompute, es.no_recompute), 0)), ISNULL(s.is_incremental, 0), `+r.since(15, "ISNULL(i.optimize_for_sequential_key, 0)", "CONVERT(bit, 0)")+`,
 	i.filter_definition, ISNULL(i.compression_delay, 0), ISNULL(CONVERT(int, h.bucket_count), 0),
-	ISNULL(x.xml_index_type, 0), ISNULL(x.using_xml_index_id, 0), ISNULL(ASCII(x.secondary_type), 0),
+	ISNULL(x.xml_index_type, 0), ISNULL(x.using_xml_index_id, 0), ISNULL(ASCII(x.secondary_type), 0), ISNULL(x.path_id, 0),
 	g.tessellation_scheme, g.bounding_box_xmin, g.bounding_box_ymin, g.bounding_box_xmax, g.bounding_box_ymax,
 	ISNULL(g.level_1_grid, 0), ISNULL(g.level_2_grid, 0), ISNULL(g.level_3_grid, 0), ISNULL(g.level_4_grid, 0), g.cells_per_object
 FROM sys.indexes i
@@ -178,7 +184,7 @@ WHERE i.is_hypothetical = 0 ORDER BY i.object_id, i.index_id`, func(scan func(..
 		var scheme sql.NullString
 		if err := scan(&x.key.object, &x.key.index, &x.kind, &x.kindName, &x.name, &x.space, &x.constraint, &x.systemNamed,
 			&x.unique, &x.fillFactor, &x.ignoreDuplicates, &x.padded, &x.disabled, &x.rowLocks, &x.pageLocks,
-			&x.noRecompute, &x.incremental, &x.sequential, &x.filter, &x.delay, &x.buckets, &x.xmlType, &x.xmlPrimary, &x.xmlUsage,
+			&x.noRecompute, &x.incremental, &x.sequential, &x.filter, &x.delay, &x.buckets, &x.xmlType, &x.xmlPrimary, &x.xmlUsage, &x.xmlPath,
 			&scheme, &x.xMin, &x.yMin, &x.xMax, &x.yMax, &x.level[0], &x.level[1], &x.level[2], &x.level[3], &x.cells); err != nil {
 			return err
 		}
@@ -222,12 +228,14 @@ WHERE i.is_hypothetical = 0 ORDER BY i.object_id, i.index_id`, func(scan func(..
 			err = x.rowstore(r, o)
 		case x.kind == clusteredColumnstore, x.kind == columnstore:
 			err = x.columnstore(r, o)
-		case x.kind == xmlIndex && x.xmlType < 2: // the others are selective ones
+		case x.kind == xmlIndex && x.xmlType < selectiveXML:
 			err = x.xml(r, o, names)
+		case x.kind == xmlIndex:
+			err = x.selective(r, o, names, paths, namespaces)
 		case x.kind == spatial:
 			err = x.spatial(r, o)
 		default:
-			typ := map[int]string{xmlIndex: "SqlSelectiveXmlIndex", vectorIndex: "SqlVectorIndex", jsonIndex: "SqlJsonIndex"}[x.kind]
+			typ := map[int]string{vectorIndex: "SqlVectorIndex", jsonIndex: "SqlJsonIndex"}[x.kind]
 			if typ == "" {
 				typ = "SqlIndex"
 			}
@@ -256,11 +264,15 @@ func (x *index) keyColumns(e *model.Element, part string, columns []*column) {
 
 // options are those that all but a columnstore index have.
 func (x *index) options(e *model.Element) {
+	x.lockOptions(e)
+	setBool(e, "DoRecomputeStatistics", !x.noRecompute, true)
+}
+
+func (x *index) lockOptions(e *model.Element) {
 	setInt(e, "FillFactor", x.fillFactor, 0)
 	setBool(e, "IsPadded", x.padded, false)
 	setBool(e, "DoAllowRowLocks", x.rowLocks, true)
 	setBool(e, "DoAllowPageLocks", x.pageLocks, true)
-	setBool(e, "DoRecomputeStatistics", !x.noRecompute, true)
 }
 
 // rowstore writes an index on rows, or the constraint that it is of.
@@ -359,6 +371,101 @@ func (x *index) xml(r *reader, o *object, names map[indexKey]string) error {
 	setBool(e, "IsDisabled", x.disabled, false)
 	x.options(e)
 	relateParts(e, "XmlCompressionOptions", r.xmlCompressed[x.key])
+	return nil
+}
+
+// selectiveXML is the first xml_index_type of a selective XML index.
+const selectiveXML = 2
+
+// promotedPaths reads the paths of selective XML indexes, by path_id, and their namespaces. The names of the paths are
+// those of the elements without the last part yet.
+func (r *reader) promotedPaths() (paths map[indexKey]map[int]*model.Element, namespaces map[indexKey][]*model.Element, err error) {
+	paths, namespaces = map[indexKey]map[int]*model.Element{}, map[indexKey][]*model.Element{}
+	err = r.query("namespaces of XML indexes", "SELECT object_id, index_id, is_default_uri, uri, prefix FROM sys.selective_xml_index_namespaces ORDER BY object_id, index_id, is_default_uri DESC, prefix", func(scan func(...any) error) error {
+		var key indexKey
+		var isDefault bool
+		var uri, prefix sql.NullString
+		if err := scan(&key.object, &key.index, &isDefault, &uri, &prefix); err != nil {
+			return err
+		}
+		e := &model.Element{Type: "SqlXmlNamespace"}
+		set(e, "NamespaceUri", uri.String)
+		if !isDefault {
+			set(e, "Prefix", prefix.String)
+		}
+		namespaces[key] = append(namespaces[key], e)
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	err = r.query("paths of XML indexes", `
+SELECT object_id, index_id, path_id, name, path, path_type_desc, ISNULL(xquery_type_description, N''), ISNULL(xquery_max_length, 0), is_node, is_singleton, ISNULL(user_type_id, 0), ISNULL(max_length, 0), ISNULL(precision, 0), ISNULL(scale, 0)
+FROM sys.selective_xml_index_paths ORDER BY object_id, index_id, path_id`, func(scan func(...any) error) error {
+		var key indexKey
+		var id, maxLength int
+		var name, path, kind, xquery string
+		var node, singleton bool
+		var typ typeUse
+		if err := scan(&key.object, &key.index, &id, &name, &path, &kind, &xquery, &maxLength, &node, &singleton, &typ.id, &typ.maxLength, &typ.precision, &typ.scale); err != nil {
+			return err
+		}
+		e := &model.Element{Type: "SqlPromotedNodePathForXQueryType", Name: name}
+		if kind == "SQL" {
+			e.Type = "SqlPromotedNodePathForSqlType"
+			specifier, err := r.typeSpecifier(typ)
+			if err != nil {
+				return err
+			}
+			relateParts(e, "Type", []*model.Element{specifier})
+		} else {
+			if node {
+				xquery = "node()"
+			}
+			if xquery != "" {
+				set(e, "Type", xquery)
+			}
+			if maxLength > 0 {
+				setInt(e, "MaxLength", maxLength, 0)
+			}
+		}
+		set(e, "NodePath", path)
+		setBool(e, "IsSingleton", singleton, false)
+		if paths[key] == nil {
+			paths[key] = map[int]*model.Element{}
+		}
+		paths[key][id] = e
+		return nil
+	})
+	return paths, namespaces, err
+}
+
+// selective writes a selective XML index, or a secondary one on a path of that.
+func (x *index) selective(r *reader, o *object, names map[indexKey]string, paths map[indexKey]map[int]*model.Element, namespaces map[indexKey][]*model.Element) error {
+	e := r.add("SqlSelectiveXmlIndex", o.path(x.name))
+	relate(e, "IndexedObject", refer(o.path()))
+	relateColumns(e, "Column", x.keys)
+	if x.xmlType == selectiveXML {
+		set(e, "IsPrimary", "True")
+		relateParts(e, "XmlNamespaces", namespaces[x.key])
+		var parts []*model.Element
+		for _, id := range slices.Sorted(maps.Keys(paths[x.key])) {
+			p := paths[x.key][id]
+			p.Name = o.path(x.name, p.Name)
+			parts = append(parts, p)
+		}
+		relateParts(e, "PromotedPaths", parts)
+	} else {
+		primary := indexKey{x.key.object, x.xmlPrimary}
+		name, path := names[primary], paths[primary][x.xmlPath]
+		if name == "" || path == nil {
+			return changed("primary XML index", x.xmlPrimary)
+		}
+		relate(e, "UsingPrimarySelectiveXmlIndex", refer(name))
+		relate(e, "ForPrimaryPromotedPath", refer(path.Name)) // it has its full name by now: the primary one comes first
+	}
+	setBool(e, "IsDisabled", x.disabled, false)
+	x.lockOptions(e)
 	return nil
 }
 

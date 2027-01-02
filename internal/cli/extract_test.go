@@ -85,7 +85,11 @@ func TestExtractOptions(t *testing.T) {
 
 func TestExtractUnpacks(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
-	r, err := Read([]string{"/a:Extract", "/sf:../../dac/testdata/packages/17/server.dacpac", "/tf:" + dir}, Env{})
+	file := strings.TrimSuffix(testPackage(t, `<Element Type="SqlAggregate" Name="[dbo].[Q]" />`, nil, 0), ".bacpac")
+	if err := os.Rename(file+".bacpac", file+".dacpac"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Read([]string{"/a:Extract", "/sf:" + file + ".dacpac", "/tf:" + dir}, Env{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func TestExtractUnpacks(t *testing.T) {
 	if got := rowsOf(res, "files"); !strings.HasSuffix(got, "|model.sql") || !strings.Contains(got, "model.xml|") {
 		t.Errorf("files: %s", got)
 	}
-	if got := rowsOf(res, "unsupported"); !strings.Contains(got, "Queue [dbo].[Q]") || len(res.Warnings) != 1 {
+	if got := rowsOf(res, "unsupported"); !strings.Contains(got, "Aggregate [dbo].[Q]") || len(res.Warnings) != 1 {
 		t.Errorf("unsupported: %s, %v", got, res.Warnings)
 	}
 	if _, err := Run(context.Background(), r); err == nil || err.(*output.Error).Code != output.CodeBlocked {

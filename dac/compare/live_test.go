@@ -105,6 +105,9 @@ func TestLiveOptions(t *testing.T) {
 		}
 		for _, g := range groups {
 			k := g[0].String()
+			if strings.HasPrefix(k, "SqlTypeSpecifier") && strings.HasSuffix(file, "broker.dacpac") {
+				continue // of the columns of a queue, which are the same in each and not compared
+			}
 			if jobs[k] == nil {
 				all = append(all, k)
 			}

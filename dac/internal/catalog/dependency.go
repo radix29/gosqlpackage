@@ -74,11 +74,14 @@ type entries struct {
 	seen map[string]bool
 }
 
-func (s *entries) add(n model.Entry) {
+func (s *entries) add(n model.Entry) { s.addAs("", n) }
+
+// addAs adds a reference to something of a kind whose names others can have too.
+func (s *entries) addAs(kind string, n model.Entry) {
 	if s.seen == nil {
 		s.seen = map[string]bool{}
 	}
-	if name := n.Name(); !s.seen[name] {
+	if name := kind + n.Name(); !s.seen[name] {
 		s.seen[name] = true
 		s.all = append(s.all, n)
 	}
@@ -223,7 +226,7 @@ func (r *reader) bodyDependencies(m *sqlModule) error {
 		if base := r.synonymOf[id]; base != 0 {
 			id = base
 		}
-		if o := r.objects[id]; o != nil && d.column == 0 && !(bound && d.schemaBound) {
+		if o := r.objects[id]; o != nil && d.column == 0 && !(bound && d.schemaBound) && !(o.kind == queue && r.isOnlyReceived(names, d.name)) {
 			s.sources = append(s.sources, &source{object: o, schema: d.schema, name: d.name})
 		}
 	}
@@ -252,7 +255,7 @@ func (r *reader) bodyDependencies(m *sqlModule) error {
 			}
 		}
 	}
-	for _, n := range names {
+	for _, n := range notReceived(names) {
 		if p, ok := m.parameters[r.fold(n.Parts[0])]; ok {
 			to.add(refer(p))
 			continue
@@ -264,6 +267,10 @@ func (r *reader) bodyDependencies(m *sqlModule) error {
 			to.add(refer(c.path))
 		}
 	}
+	r.brokerNamed(names, func(n model.Entry, kind string) {
+		r.meant[n.Reference] = kind
+		to.addAs(kind, n)
+	})
 	relationship := "BodyDependencies"
 	if m.head.Kind == module.View {
 		relationship = "QueryDependencies"

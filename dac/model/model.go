@@ -148,7 +148,8 @@ const (
 	annOnline           = "OnlinePropertyAnnotation"
 	annUnresolved       = "PersistedResolvableAnnotation"
 	annInlineConstraint = "SqlInlineConstraintAnnotation"
-	annGloballyScoped   = "GloballyScoped" // a login that a project declares
+	annGloballyScoped   = "GloballyScoped"                // a login that a project declares
+	annUndeployable     = "UndeployableElementAnnotation" // a user whose login is gone, a signature
 	annInlineIndex      = "SqlInlineIndexAnnotation"
 	annModuleText       = "SysCommentsObjectAnnotation"
 )

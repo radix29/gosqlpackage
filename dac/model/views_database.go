@@ -95,7 +95,8 @@ type Role struct {
 // one that Microsoft puts there, not the role's.
 type ApplicationRole struct {
 	*Element
-	Password string
+	Password      string
+	DefaultSchema Entry // as that of a User
 }
 
 // RoleMembership is an element of type SqlRoleMembership.
@@ -174,12 +175,12 @@ type SecurityPredicate struct {
 	Operation        PredicateOperation
 }
 
-// MessageType is an element of type SqlMessageType. ValidationMethod is 0 for
-// NONE and 3 for WELL_FORMED_XML.
+// MessageType is an element of type SqlMessageType.
 type MessageType struct {
 	*Element
-	Authorizer       *Reference
-	ValidationMethod int
+	Authorizer          *Reference
+	ValidationMethod    MessageValidation
+	XmlSchemaCollection *Reference // of ValidXML
 }
 
 // Contract is an element of type SqlContract.
@@ -189,12 +190,13 @@ type Contract struct {
 	Messages   []ContractMessage `dac:"required"`
 }
 
-// ContractMessage is an element of type SqlContractMessageSpecifier. SentBy is 1
-// for the initiator and 2 for the target.
+// ContractMessage is an element of type SqlContractMessageSpecifier. IsDefault is that it is the
+// message type [DEFAULT], which every database has.
 type ContractMessage struct {
 	*Element
 	MessageType Reference `dac:"required"`
-	SentBy      int
+	SentBy      MessageSender
+	IsDefault   bool
 }
 
 // Queue is an element of type SqlQueue. Its columns are the same for every queue.
@@ -204,26 +206,31 @@ type Queue struct {
 	Columns                        []Column
 	IsStatusOn                     bool `dac:"default=True"`
 	IsRetentionOn                  bool
-	IsPoisonMessageHandlingEnabled bool `dac:"default=True"`
-	IsActivationOn                 bool
-	ActivationProcedure            *Reference
-	MaxQueueReaders                int
-	IsOwner                        bool // EXECUTE AS OWNER
+	IsPoisonMessageHandlingEnabled bool  `dac:"default=True"`
+	IsActivationOn                 *bool // this and MaxQueueReaders are there when there is a procedure
+	ActivationProcedure            Entry // unresolved when the procedure is gone, which the server allows
+	MaxQueueReaders                *int
+	IsOwner, IsSelf                bool       // EXECUTE AS; Extract has the User for SELF
+	User                           *Reference // EXECUTE AS this one
 	Filegroup                      *Reference
 }
 
 // Service is an element of type SqlService.
 type Service struct {
 	*Element
-	Authorizer *Reference
-	Queue      Reference `dac:"required"`
-	Contracts  []Reference
+	Authorizer         *Reference
+	Queue              Reference `dac:"required"`
+	Contracts          []Reference
+	UseDefaultContract bool // the contract [DEFAULT] is not among Contracts
 }
 
-// BrokerPriority is an element of type SqlBrokerPriority.
+// BrokerPriority is an element of type SqlBrokerPriority. What is missing of the contract and the
+// services stands for any.
 type BrokerPriority struct {
 	*Element
 	Contract      *Reference
+	LocalService  *Reference
+	RemoteService string
 	PriorityLevel int `dac:"default=5"`
 }
 
@@ -234,4 +241,16 @@ type RemoteServiceBinding struct {
 	WithUser      Reference `dac:"required"`
 	Service       string    `dac:"required"`
 	IsAnonymousOn bool
+}
+
+// Route is an element of type SqlRoute. Extract writes one only with what is of the server too;
+// a package from a project has those of its author. In the first Lifetime is the seconds that are left.
+type Route struct {
+	*Element
+	Authorizer               *Reference
+	Service                  string
+	BrokerInstanceIdentifier string
+	Lifetime                 int
+	Address                  string `dac:"required"`
+	MirrorAddress            string
 }

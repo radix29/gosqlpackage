@@ -1,6 +1,7 @@
 package ddl
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -186,8 +187,11 @@ func TestCreateAllStages(t *testing.T) {
 
 func TestCreateAllRefuses(t *testing.T) {
 	m := corpusModel(t, "17/server")
+	for _, e := range m.Elements { // the corpus has none that is refused
+		e.Type = cmp.Or(map[string]string{"SqlQueue": "SqlEventNotification", "SqlApplicationRole": "SqlCertificate"}[e.Type], e.Type)
+	}
 	out, err := New(m, model.Platform{}).CreateAll(m.Elements)
-	if out != nil || !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "SqlQueue") || !strings.Contains(err.Error(), "SqlApplicationRole") {
+	if out != nil || !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "SqlEventNotification") || !strings.Contains(err.Error(), "SqlCertificate") {
 		t.Errorf("%d statements, %v", len(out), err)
 	}
 

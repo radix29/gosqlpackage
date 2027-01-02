@@ -70,6 +70,7 @@ func (b *builder) table(t model.Table) {
 		sql += " TEXTIMAGE_ON [default]"
 	}
 	b.add(sql+with(options)+";", scripts...).Settings.AnsiNulls = t.IsAnsiNullsOn
+	b.classifyAll(name, t.Columns)
 
 	option := func(option string, value int) *Statement {
 		return b.add(fmt.Sprintf("EXEC sys.sp_tableoption %s, N'%s', %d;", tsql.QuoteLiteral(name), option, value))
@@ -127,8 +128,6 @@ func (b *builder) column(c model.Column) string {
 	default:
 		b.unsupported("the generated column %s", name)
 	}
-	b.refuse(c.SensitivityLabel+c.SensitivityLabelId+c.SensitivityInformationType+c.SensitivityInformationTypeId != "" || c.SensitivityRank != 0,
-		"the sensitivity classification of "+name)
 	s := name + " " + b.dataType(c.TypeSpecifier) + b.collate(c.Collation)
 	if c.IsSparse {
 		s += " SPARSE"

@@ -31,7 +31,7 @@ type Alert struct {
 	Message string
 	// Blocks is a [DataIssue] for which Microsoft's stops if the table has any row. What it is silent about is in the others.
 	Blocks bool
-	// Table is that of the target whose rows a DataIssue is about.
+	// Table is that of the target whose rows a DataIssue is about; nil if it is about conversations of Service Broker.
 	Table *model.Element
 }
 
@@ -71,6 +71,9 @@ func (w Work) Alerts(changes []Change) []Alert {
 			}
 			continue
 		}
+		if c.Source != nil && c.Target != nil && c.Source.Type == "SqlContract" && c.differing()["Messages"] {
+			out = append(out, Alert{Kind: DataIssue, Element: c.Target, Message: "The contract " + c.Target.Name + " is made anew for other messages, and its conversations end, with the messages that wait."})
+		}
 		if c.Source != nil && !c.Refresh && (c.Target == nil || c.Replace) {
 			if t := holder(c.maker(w.Source, w.Target), c.Source); t != nil {
 				clustered[t] = true
@@ -80,6 +83,10 @@ func (w Work) Alerts(changes []Change) []Alert {
 	}
 	for _, c := range changes {
 		if c.Target == nil || c.action() != Drop && !c.Replace {
+			continue
+		}
+		if what := conversations[c.Target.Type]; what != "" {
+			out = append(out, Alert{Kind: DataIssue, Element: c.Target, Message: fmt.Sprintf("The %s %s is dropped, and its conversations end, with the messages that wait.", what, c.Target.Name)})
 			continue
 		}
 		on := w.Target.On(c.Target)
@@ -97,6 +104,9 @@ func (w Work) Alerts(changes []Change) []Alert {
 	}
 	return out
 }
+
+// conversations are the types that take their conversations along when they go, without a word of the server.
+var conversations = map[string]string{"SqlContract": "contract", "SqlService": "service", "SqlQueue": "queue"}
 
 func indexName(e *model.Element) string {
 	if name := constraintNameIn(e); name != "" {

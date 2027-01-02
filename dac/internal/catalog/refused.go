@@ -61,9 +61,9 @@ type thing struct{ name, kind string }
 // can have the name of a user.
 var goneKinds = map[string]string{
 	"SqlTable": "", "SqlFileTable": "", "SqlExternalTable": "", "SqlView": "", "SqlProcedure": "", "SqlScalarFunction": "", "SqlInlineTableValuedFunction": "",
-	"SqlMultiStatementTableValuedFunction": "", "SqlAggregate": "", "SqlQueue": "", "SqlDmlTrigger": "", "SqlUser": "",
+	"SqlMultiStatementTableValuedFunction": "", "SqlAggregate": "", "SqlDmlTrigger": "", "SqlUser": "",
 	"SqlUserDefinedType": "SqlType", "SqlPartitionFunction": "SqlPartitionFunction", "SqlDatabaseDdlTrigger": "SqlDatabaseDdlTrigger",
-	"SqlJsonIndex": "SqlIndexBase", "SqlSelectiveXmlIndex": "SqlIndexBase", "SqlVectorIndex": "SqlIndexBase",
+	"SqlJsonIndex": "SqlIndexBase", "SqlVectorIndex": "SqlIndexBase",
 	// Export refuses these.
 	"SqlSearchPropertyList": "SqlSearchPropertyList", "SqlFullTextIndex": "SqlFullTextIndex",
 }
@@ -149,7 +149,7 @@ func (r *reader) goneBehind(e *model.Element, relationship string, n model.Entry
 	if n.Reference == nil || n.Reference.External != "" || n.Reference.Name == "" {
 		return "", "", false
 	}
-	kinds := []string{kindMeant(e, relationship, n.Reference.Name)}
+	kinds := []string{r.kindMeant(e, relationship, n.Reference)}
 	if kinds[0] == "" && (isDependency(relationship) || relationship == "ForObject") {
 		kinds = append(kinds, "SqlType")
 	}

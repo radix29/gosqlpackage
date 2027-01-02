@@ -47,7 +47,7 @@ func (g *Generator) Supported(elements []*model.Element, refused map[*model.Elem
 		if x.Bound {
 			needs = append(needs, need{x.From, x.To})
 		}
-		if why[x.From] == nil && tooEarly(x, batches) {
+		if why[x.From] == nil && tooEarly(x, elements, batches) {
 			why[x.From] = fmt.Errorf("%w: %s", ErrUnsupported, needsLate(elements[x.To]))
 		}
 	}

@@ -243,7 +243,7 @@ func (s *liveServer) toPlan(t *testing.T, name, database string) *sql.Conn {
 	return c
 }
 
-var planned = strings.Fields("names schema types attributes fulltext search memory database order extra")
+var planned = strings.Fields("names schema types attributes fulltext search memory database order extra broker")
 
 // TestLivePlanAround plans changes that others are in the way of, and that modules have to be read again for. What only the
 // target has, and is not to be dropped, has to be there afterwards: Microsoft's Publish loses it.

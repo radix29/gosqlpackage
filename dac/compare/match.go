@@ -64,7 +64,7 @@ func (c *comparer) match() (pairs []pair, gone []*model.Element) {
 		}
 	}
 	for _, e := range c.target.Elements {
-		if !c.skipped(e.Type) && matched[e] == nil && !serverMade(e) {
+		if !c.skipped(e.Type) && matched[e] == nil && !serverMade(e) && !onRoute(e) {
 			gone = append(gone, e)
 		}
 	}
@@ -74,6 +74,21 @@ func (c *comparer) match() (pairs []pair, gone []*model.Element) {
 // serverMade is the index of a graph table, which a package built from a project does not have.
 func serverMade(e *model.Element) bool {
 	return e.Type == "SqlIndex" && strings.Contains(e.Name, "[GRAPH_UNIQUE_INDEX_") && internalName.MatchString(e.Name)
+}
+
+// onRoute is a route of Service Broker, or something on one. The package of a database has none, so one that only the
+// target has says nothing (docs/decisions.md).
+func onRoute(e *model.Element) bool {
+	switch e.Type {
+	case "SqlRoute":
+		return true
+	case "SqlPermissionStatement":
+		what, _, _ := strings.Cut(e.Name, "]") // [Grant.Alter.Route
+		return strings.HasSuffix(what, ".Route")
+	case "SqlExtendedProperty":
+		return strings.HasPrefix(e.Name, "[SqlRoute].")
+	}
+	return false
 }
 
 func (c *comparer) key(s *side, e *model.Element) objectKey {

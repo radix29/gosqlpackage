@@ -44,6 +44,7 @@ var written = []string{
 	"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList", "SqlSearchProperty", "SqlFullTextIndex",
 	"SqlView", "SqlProcedure", "SqlScalarFunction", "SqlInlineTableValuedFunction", "SqlMultiStatementTableValuedFunction",
 	"SqlDmlTrigger", "SqlDatabaseDdlTrigger", "SqlSequence", "SqlSynonym", "SqlXmlSchemaCollection", "SqlRule", "SqlDefault", "SqlSecurityPolicy",
+	"SqlApplicationRole", "SqlSelectiveXmlIndex", "SqlMessageType", "SqlContract", "SqlQueue", "SqlService", "SqlRemoteServiceBinding", "SqlBrokerPriority", "SqlRoute",
 	"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions", "SqlLogin", "SqlUser", "SqlRole", "SqlRoleMembership", "SqlPermissionStatement", "SqlExtendedProperty",
 }
 
@@ -346,11 +347,8 @@ func TestCorpusRefusals(t *testing.T) {
 			}
 		}
 	}
-	want := []string{
-		"the sensitivity classification of",
-	}
-	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
-		t.Errorf("refused:\n%s\nwant\n%s", strings.Join(g, "\n"), strings.Join(want, "\n"))
+	if len(got) > 0 {
+		t.Errorf("refused:\n%s", strings.Join(slices.Sorted(maps.Keys(got)), "\n"))
 	}
 }
 
@@ -379,6 +377,9 @@ func TestNothingIsOverlooked(t *testing.T) {
 		"ColumnSpecifications": func(e *model.Element, _ string) bool {
 			return e.Type == "SqlColumnStoreIndex" && isTrue(e, "IsClustered")
 		},
+		"IsActivationOn":  func(_ *model.Element, v string) bool { return v == "True" },                             // the server's default
+		"IsDefault":       func(e *model.Element, _ string) bool { return e.Type == "SqlContractMessageSpecifier" }, // its name is [DEFAULT]
+		"MaxQueueReaders": func(_ *model.Element, v string) bool { return v == "0" },
 		// Automatic grids: the scheme says it.
 		"GridDensityLevel1": func(_ *model.Element, v string) bool { return v == "0" },
 		"GridDensityLevel2": func(_ *model.Element, v string) bool { return v == "0" },
@@ -414,13 +415,16 @@ func TestNothingIsOverlooked(t *testing.T) {
 	idle["DoAllowRowLocks"], idle["DoAllowPageLocks"] = noLocks, noLocks
 	idle["FilegroupForTextImage"] = func(e *model.Element, _ string) bool { return inMemory(e) }
 	seen := 0
-	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "17/fulltext", "17/search", "17/memory", "projects/shop",
+	for _, file := range []string{"13/schema", "14/options", "17/schema", "17/options", "17/types", "17/names", "17/server", "17/broker", "projects/broker", "17/fulltext", "17/search", "17/memory", "projects/shop",
 		"projects/e2e_comprehensive", "projects/index_options", "projects/constraint_nocheck", "projects/instead_of_triggers", "projects/view_options", "projects/temporal_tables", "projects/principals", "projects/security_objects"} {
 		m := corpusModel(t, file)
 		g := New(m, model.Platform{})
 		for _, top := range m.Elements {
 			if !slices.Contains(written, top.Type) {
 				continue
+			}
+			if top.Type == "SqlQueue" { // every queue has the same columns
+				top.Relationships = slices.DeleteFunc(top.Relationships, func(r model.Relationship) bool { return r.Name == "Columns" })
 			}
 			create := g.Create
 			if table := g.inlineIn(top); table != nil {
@@ -611,7 +615,7 @@ func TestDefaultPermissionsAreRevoked(t *testing.T) {
 func TestSecretBatches(t *testing.T) {
 	m := corpusModel(t, "projects/principals")
 	n := 0
-	for _, e := range m.Elements {
+	for _, e := range append(m.Elements, corpusModel(t, "projects/broker").Index().Named("[app]")...) { // an application role
 		out, err := New(m, model.Platform{}).Create(e)
 		if err != nil {
 			t.Error(err)
@@ -626,7 +630,7 @@ func TestSecretBatches(t *testing.T) {
 			}
 		}
 	}
-	if n != 3 {
+	if n != 4 {
 		t.Errorf("%d passwords", n)
 	}
 }

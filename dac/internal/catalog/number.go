@@ -12,25 +12,34 @@ func kindOf(typ string) string {
 	switch typ {
 	case "SqlUserDefinedDataType", "SqlTableType":
 		return "SqlType"
-	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlStatistic":
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex", "SqlStatistic":
 		return "SqlIndexBase"
 	case "SqlSchema", "SqlLogin", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger", "SqlXmlSchemaCollection",
-		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty":
+		"SqlFullTextCatalog", "SqlFullTextStopList", "SqlFullTextIndex", "SqlSearchPropertyList", "SqlSearchProperty",
+		"SqlMessageType", "SqlContract", "SqlService", "SqlRemoteServiceBinding", "SqlBrokerPriority", "SqlRoute":
 		return typ
 	}
 	return ""
 }
 
-// kindMeant is the kind of what a relationship of e refers to by a name.
-func kindMeant(e *model.Element, relationship, name string) string {
+// kindMeant is the kind of what a relationship of e refers to by r.
+func (r *reader) kindMeant(e *model.Element, relationship string, to *model.Reference) string {
+	if kind := r.meant[to]; kind != "" {
+		return kind
+	}
+	name := to.Name
 	switch relationship {
 	case "Schema", "DefaultSchema":
 		return "SqlSchema"
-	case "Login", "PartitionFunction", "PartitionScheme", "Type", "XmlSchemaCollection", "SearchPropertyList":
+	case "Login", "PartitionFunction", "PartitionScheme", "Type", "XmlSchemaCollection", "SearchPropertyList", "MessageType", "Contract":
 		return "Sql" + relationship
 	case "Filegroup", "DefaultFilegroup", "FilegroupForTextImage":
 		return "SqlFilegroup"
-	case "UsingPrimaryXmlIndex":
+	case "Contracts":
+		return "SqlContract"
+	case "LocalService":
+		return "SqlService"
+	case "UsingPrimaryXmlIndex", "UsingPrimarySelectiveXmlIndex":
 		return "SqlIndexBase"
 	case "Catalog", "StopList":
 		return "SqlFullText" + relationship
@@ -53,7 +62,7 @@ func kindMeant(e *model.Element, relationship, name string) string {
 		}
 		switch class {
 		case "SqlSchema", "SqlType", "SqlXmlSchemaCollection", "SqlIndexBase", "SqlFilegroup", "SqlPartitionFunction", "SqlPartitionScheme", "SqlDatabaseDdlTrigger",
-			"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList":
+			"SqlFullTextCatalog", "SqlFullTextStopList", "SqlSearchPropertyList", "SqlMessageType", "SqlContract", "SqlService", "SqlRemoteServiceBinding", "SqlRoute":
 			return class
 		}
 	default:
@@ -118,7 +127,7 @@ func (r *reader) number() {
 						continue
 					}
 					if of := shared[r.fold(n.Reference.Name)]; of != nil {
-						if to := of[kindMeant(e, x.Name, n.Reference.Name)]; to != nil {
+						if to := of[r.kindMeant(e, x.Name, n.Reference)]; to != nil {
 							n.Reference.ID = to.ID
 						}
 					}

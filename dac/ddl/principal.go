@@ -131,6 +131,18 @@ func (b *builder) role(r model.Role) {
 	b.add(sql + ";")
 }
 
+// applicationRole has the password of the package, as a login: that of Extract nobody knows.
+func (b *builder) applicationRole(r model.ApplicationRole) {
+	if r.Password == "" {
+		b.unsupported("an application role without a password")
+	}
+	sql := "CREATE APPLICATION ROLE " + b.name(r.Name, 1) + " WITH PASSWORD = " + tsql.QuoteLiteral(r.Password)
+	if s := r.DefaultSchema.Name(); s != "" {
+		sql += ", DEFAULT_SCHEMA = " + b.name(s, 1)
+	}
+	b.add(sql + ";").Secret = true
+}
+
 func (b *builder) roleMembership(m model.RoleMembership) {
 	b.add("ALTER ROLE " + b.name(m.Role.Name, 1) + " ADD MEMBER " + b.name(m.Member.Name, 1) + ";")
 }

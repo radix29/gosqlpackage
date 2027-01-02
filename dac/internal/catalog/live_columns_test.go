@@ -54,7 +54,7 @@ func TestLiveColumns(t *testing.T) {
 	live := connect(t)
 	f := catalog(t, nil)
 	f.Info.ProductVersion = live.smo.Info().ProductVersion
-	if _, _, err := Read(t.Context(), f.Server().DatabaseRef("d"), Options{}); err != nil {
+	if _, _, err := Read(t.Context(), f.Server().DatabaseRef("d"), Options{Routes: true}); err != nil {
 		t.Fatal(err)
 	}
 	used := map[string]bool{}

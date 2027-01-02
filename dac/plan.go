@@ -596,7 +596,7 @@ func (o *PublishOptions) drops(typ string) bool {
 	switch typ {
 	case "SqlPrimaryKeyConstraint", "SqlUniqueConstraint", "SqlForeignKeyConstraint", "SqlCheckConstraint", "SqlDefaultConstraint", "SqlEdgeConstraint":
 		return o.DropConstraintsNotInSource
-	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSpatialIndex", "SqlFullTextIndex":
+	case "SqlIndex", "SqlColumnStoreIndex", "SqlXmlIndex", "SqlSelectiveXmlIndex", "SqlSpatialIndex", "SqlFullTextIndex":
 		return o.DropIndexesNotInSource
 	case "SqlStatistic":
 		return o.DropStatisticsNotInSource
@@ -608,7 +608,7 @@ func (o *PublishOptions) drops(typ string) bool {
 		return o.DropPermissionsNotInSource
 	case "SqlRoleMembership":
 		return o.DropRoleMembersNotInSource
-	case "SqlLogin", "SqlFilegroup", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions":
+	case "SqlLogin", "SqlFilegroup", "SqlRoute", "SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions":
 		return false // Microsoft's does not drop these either
 	}
 	return o.DropObjectsNotInSource
@@ -618,6 +618,8 @@ func (o *PublishOptions) drops(typ string) bool {
 // Those that we do not create have none.
 var objectTypes = func() map[string][]string {
 	m := map[string][]string{
+		"ApplicationRoles": {"SqlApplicationRole"}, "BrokerPriorities": {"SqlBrokerPriority"}, "Contracts": {"SqlContract"}, "MessageTypes": {"SqlMessageType"},
+		"Queues": {"SqlQueue"}, "RemoteServiceBindings": {"SqlRemoteServiceBinding"}, "Routes": {"SqlRoute"}, "Services": {"SqlService"},
 		"DatabaseOptions": {"SqlDatabaseOptions", "SqlGenericDatabaseScopedConfigurationOptions"}, "DatabaseRoles": {"SqlRole"}, "DatabaseTriggers": {"SqlDatabaseDdlTrigger"},
 		"Defaults": {"SqlDefault"}, "ExtendedProperties": {"SqlExtendedProperty"}, "Filegroups": {"SqlFilegroup"}, "FullTextCatalogs": {"SqlFullTextCatalog"},
 		"FullTextStoplists": {"SqlFullTextStopList"}, "Logins": {"SqlLogin"}, "PartitionFunctions": {"SqlPartitionFunction"}, "PartitionSchemes": {"SqlPartitionScheme"},
@@ -627,12 +629,12 @@ var objectTypes = func() map[string][]string {
 		"UserDefinedDataTypes": {"SqlUserDefinedDataType"}, "UserDefinedTableTypes": {"SqlTableType"}, "Users": {"SqlUser"}, "Views": {"SqlView"},
 		"XmlSchemaCollections": {"SqlXmlSchemaCollection"},
 	}
-	for _, name := range []string{"Aggregates", "ApplicationRoles", "Assemblies", "AssemblyFiles", "AsymmetricKeys", "Audits", "BrokerPriorities", "Certificates",
-		"ClrUserDefinedTypes", "ColumnEncryptionKeys", "ColumnMasterKeys", "Contracts", "Credentials", "CryptographicProviders", "DatabaseAuditSpecifications",
+	for _, name := range []string{"Aggregates", "Assemblies", "AssemblyFiles", "AsymmetricKeys", "Audits", "Certificates",
+		"ClrUserDefinedTypes", "ColumnEncryptionKeys", "ColumnMasterKeys", "Credentials", "CryptographicProviders", "DatabaseAuditSpecifications",
 		"DatabaseEncryptionKeys", "DatabaseScopedCredentials", "DatabaseWorkloadGroups", "Endpoints", "ErrorMessages", "EventNotifications", "EventSessions",
 		"ExternalDataSources", "ExternalFileFormats", "ExternalLanguages", "ExternalLibraries", "ExternalModels", "ExternalStreamingJobs", "ExternalStreams",
-		"ExternalTables", "Files", "FileTables", "LinkedServerLogins", "LinkedServers", "MasterKeys", "MessageTypes", "Queues", "RemoteServiceBindings", "Routes",
-		"ServerAuditSpecifications", "ServerRoleMembership", "ServerRoles", "ServerTriggers", "Services", "Signatures", "SymmetricKeys", "WorkloadClassifiers"} {
+		"ExternalTables", "Files", "FileTables", "LinkedServerLogins", "LinkedServers", "MasterKeys",
+		"ServerAuditSpecifications", "ServerRoleMembership", "ServerRoles", "ServerTriggers", "Signatures", "SymmetricKeys", "WorkloadClassifiers"} {
 		m[name] = nil
 	}
 	folded := make(map[string][]string, len(m))

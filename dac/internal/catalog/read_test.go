@@ -96,7 +96,7 @@ func catalog(t *testing.T, replace map[string]gosmotest.Responder) *gosmotest.Fa
 	}
 	f.On("FROM sys.columns c", gosmotest.Rows(column(1, "a", false, nil), column(2, "b", true, "([a]+(1))")))
 	rows("FROM sys.indexes i\n", int64(7), int64(0), int64(0), "HEAP", "", int64(1), "", false, false, int64(0), false, false, false, true, true,
-		false, false, false, nil, int64(0), int64(0), int64(0), int64(0), int64(0), nil, nil, nil, nil, nil, int64(0), int64(0), int64(0), int64(0), nil)
+		false, false, false, nil, int64(0), int64(0), int64(0), int64(0), int64(0), int64(0), nil, nil, nil, nil, nil, int64(0), int64(0), int64(0), int64(0), nil)
 	f.On("FROM sys.", gosmotest.Rows())
 	return f
 }

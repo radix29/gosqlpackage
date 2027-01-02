@@ -89,7 +89,7 @@ func TestNotInBacpac(t *testing.T) {
 	_, m = openPackage(t, "testdata/packages/17/options.dacpac")
 	got := texts(notInBacpac(m))
 	slices.Sort(got)
-	want := []string{`[NT AUTHORITY\SYSTEM] it is a Windows login`, "[guests] it is a user of a Windows account", "[sys_acc] it is a user of a Windows account"}
+	want := []string{`[NT AUTHORITY\SYSTEM] it is a Windows login`, "[dbo].[Q] Azure SQL Database has no Service Broker", "[guests] it is a user of a Windows account", "[sys_acc] it is a user of a Windows account"}
 	if !slices.Equal(got, want) {
 		t.Errorf("options: %q", got)
 	}

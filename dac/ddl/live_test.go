@@ -96,10 +96,10 @@ func (s *liveServer) session(t *testing.T, name, options string) *sql.Conn {
 	return c
 }
 
-func (s *liveServer) extract(t *testing.T, database string) *model.Model {
+func (s *liveServer) extract(t *testing.T, database string, properties ...string) *model.Model {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "x.dacpac")
-	if err := s.tool.Extract(t.Context(), s.Server, database, file); err != nil {
+	if err := s.tool.Extract(t.Context(), s.Server, database, file, properties...); err != nil {
 		t.Fatal(err)
 	}
 	return readPackage(t, file)
@@ -108,8 +108,8 @@ func (s *liveServer) extract(t *testing.T, database string) *model.Model {
 func TestLiveCreate(t *testing.T) {
 	s := live(t)
 	t.Run("all", func(t *testing.T) {
-		for _, name := range []string{"schema", "options", "types", "names", "heads", "attributes", "fulltext", "search", "memory", "extra", "database", "order", "shop", "blind_order", "blind_schema",
-			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables"} {
+		for _, name := range []string{"schema", "options", "types", "names", "heads", "attributes", "fulltext", "search", "memory", "extra", "database", "order", "broker", "server", "shop", "blind_order", "blind_schema",
+			"e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables", "broker_project"} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				switch name {
@@ -128,6 +128,8 @@ func TestLiveCreate(t *testing.T) {
 					s.blind(t, fmt.Sprintf("../testdata/packages/%d/schema.dacpac", s.major))
 				case "shop":
 					s.shop(t)
+				case "broker_project":
+					s.project(t, "broker")
 				case "e2e_comprehensive", "body_dependencies_aliases", "index_options", "constraint_nocheck", "instead_of_triggers", "view_options", "security_objects", "temporal_tables":
 					if name == "body_dependencies_aliases" && s.major < 14 {
 						t.Skip("STRING_AGG is new in 2017")
@@ -461,20 +463,24 @@ func (s *liveServer) project(t *testing.T, name string) {
 		p := e.Property("AuthenticationType")
 		return p != nil && p.Value == "4" // the test servers have no Microsoft Entra ID
 	})
-	database := "gosmo_ddl_" + name
+	database := "gosmo_ddl_project_" + name // broker is the name of two
 	s.build(t, s.session(t, database, ""), m, false)
 	names := func(m *model.Model) []string {
 		var out []string
 		for _, e := range m.Elements {
 			// A project does not tell what the server grants to public.
-			if slices.Contains(written, e.Type) && !strings.HasPrefix(e.Name, "[Grant.ViewAnyColumn") {
+			if slices.Contains(written, e.Type) && !strings.HasPrefix(e.Name, "[Grant.ViewAnyColumn") && e.Name != "[AutoCreatedLocal]" {
 				out = append(out, e.Type+" "+e.Name)
 			}
 		}
 		slices.Sort(out)
 		return out
 	}
-	if got, want := names(s.extract(t, database)), names(m); !slices.Equal(got, want) {
+	var properties []string
+	if slices.ContainsFunc(m.Elements, func(e *model.Element) bool { return e.Type == "SqlRoute" }) {
+		properties = []string{"ExtractApplicationScopedObjectsOnly=False", "IgnorePermissions=False", "IgnoreExtendedProperties=False", "IgnoreUserLoginMappings=False"} // else it has no routes
+	}
+	if got, want := names(s.extract(t, database, properties...)), names(m); !slices.Equal(got, want) {
 		only := func(a, b []string) string {
 			return strings.Join(slices.DeleteFunc(slices.Clone(a), func(n string) bool { return slices.Contains(b, n) }), "\n")
 		}

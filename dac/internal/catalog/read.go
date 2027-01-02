@@ -36,6 +36,9 @@ type Options struct {
 	// IgnoreLogins makes each user of a login one without, and IgnoreServerObjects leaves the
 	// logins themselves out, which a user then names all the same.
 	IgnoreLogins, IgnoreServerObjects bool
+	// Routes has those of Service Broker in the model, with what is on them. Extract loses them without a word, but
+	// they are in the way of what a package from a project creates. Without this they are listed.
+	Routes bool
 
 	// LeaveOut, unless nil, finds more that the package cannot have, in the whole model but for the numbers of its
 	// elements. It is left out as what AllowUnsupportedObjects leaves out, each element with what needs it.
@@ -49,7 +52,7 @@ type Options struct {
 // [RefusedError], or left out of the model and listed if o allows that. What Extract loses too
 // is only listed, as [Refused.Lost].
 func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []Refused, error) {
-	r := &reader{ctx: ctx, o: o, gone: map[thing]string{}, objects: map[int]*object{}, bound: map[int]*model.Element{}, unnamed: map[string]*model.Element{}}
+	r := &reader{ctx: ctx, o: o, gone: map[thing]string{}, objects: map[int]*object{}, inBodies: map[thing]bool{}, meant: map[*model.Reference]string{}, bound: map[int]*model.Element{}, unnamed: map[string]*model.Element{}}
 	info := db.Server().Info()
 	r.major = info.VersionMajor
 	if info.IsAzure() { // its version number says nothing
@@ -65,7 +68,8 @@ func Read(ctx context.Context, db *gosmo.Database, o Options) (*model.Model, []R
 		r.ctx, r.conn = ctx, conn
 		for _, read := range []func() error{
 			r.database, r.principals, r.schemas, r.inventory, r.memberships, r.dataSpaces, r.databaseOptions, r.types, r.partitionFunctions, r.partitionSchemes, r.xmlSchemas,
-			r.tables, r.tableTypes, r.modules, r.parameters, r.triggerEvents, r.dependencies, r.sequences, r.synonyms, r.columns, r.bindings,
+			r.tables, r.tableTypes, r.modules, r.parameters, r.triggerEvents, r.dependencies, r.sequences, r.synonyms, r.columns, r.sensitivity, r.bindings,
+			r.messageTypes, r.contracts, r.queues, r.services, r.remoteServiceBindings, r.brokerPriorities, r.routes,
 			r.defaults, r.checks, r.compression, r.xmlCompression, r.indexes, r.fullText, r.foreignKeys, r.edgeConstraints, r.statistics,
 			r.securityPolicies, r.permissions, r.extendedProperties,
 		} {
@@ -115,6 +119,9 @@ type reader struct {
 	synonymOf        map[int]int               // the object behind a synonym of this database
 	refused          []Refused
 	gone             map[thing]string // the types of what is refused as a whole
+	inBodies         map[thing]bool   // the objects of Service Broker
+	// meant is the kind, as in kindOf, of what a dependency of one part is to, unless that is a partition function.
+	meant map[*model.Reference]string
 }
 
 // object is what has columns.
@@ -145,6 +152,7 @@ const (
 	view
 	inlineFunction
 	tableFunction
+	queue
 )
 
 // path is the full name of the object, or of a part of it.
@@ -238,7 +246,7 @@ func (r *reader) object(id, schema int, name string, kind objectKind) (*object, 
 		return nil, changed("schema", schema)
 	}
 	o := &object{kind: kind, schema: s, name: name, columns: map[int]*column{}}
-	if typ := map[objectKind]string{table: "SqlTable", tableType: "SqlTableType"}[kind]; typ != "" {
+	if typ := map[objectKind]string{table: "SqlTable", tableType: "SqlTableType", queue: "SqlQueue"}[kind]; typ != "" {
 		o.Element = r.add(typ, o.path())
 		relate(o.Element, "Schema", r.schema(schema))
 	}

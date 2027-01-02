@@ -9,7 +9,7 @@ phase 2 but for its 10 GB run (`docs/open-threads.md`); W13 (`dac/internal/modul
 W15 and W16 (`dac/internal/catalog`) the same day; W17 (there too), W44 and W18 (`dac/extract.go`,
 `dac/unpack.go`) 2027-01-01, and with them phase 3; W19 (`dac/verify.go`), W20 (`dac/export_rows.go`) and W21
 (`dac/export_parts.go`) and W22 (`dac/export.go`) the same day, and with them phase 4 but for its 10 GB run (`docs/open-threads.md`); W23 and W24 the same day,
-and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02. Next: W36. Facts it rests on: `docs/format.md`.
+and with them phase 5; W26 and W27 (`dac/compare`) and W28 (`internal/cli/compare.go`) the same day, and with them phase 6; W29 (`dac/plan.go`, `dac/ddl/drop.go`, `dac/ddl/migrate.go`) and W30 (`dac/ddl/around.go`, `dac/ddl/refresh.go`) and W31 (`dac/ddl/alter.go`, `dac/ddl/alter_index.go`, `dac/ddl/settle.go`) and W32 (`dac/ddl/alter_object.go`, `alter_value.go`, `owner.go`) and W33 (`dac/ddl/rebuild.go`) and W34 (`dac/ddl/alert.go`, `dac/ddl/convert.go`) the same day; W35 (`dac/script.go`, `dac/report.go`, `dac/refactor.go`, `internal/cli/script.go`) 2027-01-02; W36 (`dac/ddl/broker.go`, `dac/internal/catalog/broker.go`) the same day, and with it phase 8, without signatures. Next: W37. Facts it rests on: `docs/format.md`.
 
 Goal: a **drop-in replacement** for Microsoft's sqlpackage, with the same
 functionality and command line, and **much faster** than the original
@@ -133,10 +133,11 @@ with a list.
 | Full-text catalogs, indexes, stoplists, search property lists | v1 B | common, AdventureWorks included; gosmo reads them |
 | Service Broker: message types, contracts, queues, services, routes, bindings, priorities | v1 C | Microsoft's Extract writes them |
 | Memory-optimized tables, native modules | v1 B | WideWorldImporters; needs a filegroup on import |
-| Selective XML indexes, plain signatures, application roles | v1 C | small |
+| Selective XML indexes, application roles | v1 C | small |
 | Assemblies, CLR types, aggregates, CLR modules | later | binaries, trust settings, and a driver panic on their columns |
 | Column master and encryption keys, encrypted columns | later | the metadata is easy; moving encrypted rows needs its own design |
 | Certificates, asymmetric and symmetric keys, database credentials, encryption keys, master keys | later | secrets are not in packages; a stub needs a decision |
+| Signatures of modules | later | each needs a certificate or a key (W36) |
 | External tables, data sources, file formats | later | PolyBase; little to test on |
 | Ledger tables, JSON and vector indexes | later | no packages seen yet |
 | Database audit specifications, event sessions, event notifications | later | gosmo reads the first two; rarely packaged |
@@ -542,8 +543,8 @@ database in which the strict oracle finds no difference.
 
 ### Phase 8: the remaining object types
 
-- **W36 (M)** v1 C: Service Broker, plain signatures, application roles,
-  selective XML indexes, classifications, through every layer.
+- **W36 (M)** Done. v1 C: Service Broker, application roles,
+  selective XML indexes, classifications, through every layer. Signatures wait for certificates and keys: `docs/decisions.md`.
 
 *Usable:* those databases stop being refused by every action so far.
 

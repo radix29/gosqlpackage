@@ -26,7 +26,7 @@ func (s *liveServer) model(t *testing.T, database string) *model.Model {
 func TestLiveCompare(t *testing.T) {
 	t.Parallel()
 	s := live(t)
-	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "heads", "fulltext", "search", "memory"} {
+	for _, name := range []string{"empty", "names", "schema", "types", "attributes", "heads", "fulltext", "search", "memory", "broker"} {
 		t.Run(name, func(t *testing.T) {
 			s.skipWithout(t, name)
 			t.Parallel()

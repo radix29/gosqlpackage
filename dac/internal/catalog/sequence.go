@@ -88,7 +88,7 @@ func fitsDotNet(value string) bool {
 var maxDecimal, _ = new(big.Int).SetString("79228162514264337593543950335", 10)
 
 // synonyms reads them and finds the objects behind them, as a text can name the columns of
-// those.
+// those. Extract does not find a queue behind one.
 func (r *reader) synonyms() error {
 	r.synonymOf = map[int]int{}
 	return r.query("synonyms", `
@@ -98,7 +98,7 @@ FROM sys.synonyms s
 CROSS APPLY (SELECT PARSENAME(s.base_object_name, 4) AS srv, PARSENAME(s.base_object_name, 3) AS db, PARSENAME(s.base_object_name, 2) AS sch, PARSENAME(s.base_object_name, 1) AS obj,
 	CONVERT(bit, IIF(PARSENAME(s.base_object_name, 4) IS NULL AND DB_ID(PARSENAME(s.base_object_name, 3)) = DB_ID(), 1, 0)) AS own) n
 CROSS APPLY (SELECT QUOTENAME(COALESCE(n.sch, IIF(n.own = 1, N'dbo', SCHEMA_NAME(s.schema_id)))) + N'.' + QUOTENAME(n.obj) AS here, QUOTENAME(ISNULL(n.sch, N'dbo')) + N'.' + QUOTENAME(n.obj) AS dbo) q
-LEFT JOIN sys.objects o ON n.srv IS NULL AND (n.db IS NULL OR n.own = 1) AND o.object_id = COALESCE(OBJECT_ID(q.here), OBJECT_ID(q.dbo))
+LEFT JOIN sys.objects o ON n.srv IS NULL AND (n.db IS NULL OR n.own = 1) AND o.object_id = COALESCE(OBJECT_ID(q.here), OBJECT_ID(q.dbo)) AND o.type <> 'SQ'
 LEFT JOIN sys.types t ON n.srv IS NULL AND (n.db IS NULL OR n.own = 1) AND o.object_id IS NULL AND t.is_user_defined = 1 AND t.user_type_id = COALESCE(TYPE_ID(q.here), TYPE_ID(q.dbo))
 ORDER BY s.object_id`, func(scan func(...any) error) error {
 		var id, schema, base, baseSchema int

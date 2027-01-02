@@ -124,7 +124,9 @@ func TestLiveGuards(t *testing.T) {
 			for _, x := range cases {
 				if x.ours != nil {
 					those := only(less, x.schema).Elements
-					less.Elements = slices.DeleteFunc(less.Elements, func(e *model.Element) bool { return e.Type != "SqlFilegroup" && slices.Contains(those, e) })
+					less.Elements = slices.DeleteFunc(less.Elements, func(e *model.Element) bool {
+						return e.Type != "SqlFilegroup" && e.Type != "SqlDatabaseOptions" && slices.Contains(those, e)
+					})
 				}
 			}
 			writeModel(t, files[1], file, less)

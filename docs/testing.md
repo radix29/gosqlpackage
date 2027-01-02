@@ -94,6 +94,21 @@ with the tools taking turns, the same start for both (a new database, or a resto
 - Checked: Microsoft's DeployReport finds nothing to do after the new WideWorldImporters and after the 8 changes, by either tool, and the tables have as many rows as the source.
 - On 2025 a `DELETE` of many rows can wait long for `PAGELATCH_EX`, with either tool: 104 s (ours) and 124 s (MS) were seen over rows, outside of these runs.
 
+## Speed of Import and Export
+
+Measured 2027-01-02 (W51) on 2025, sqlpackage 170.4.83.3, default options, two runs of each, one after another. The database has 10.5 GB: 40 million rows with two indexes, a foreign key and a check, a heap of
+5 million, 200,000 rows with a `varbinary(max)` of 12 KB, and two values of 262 MB. Seconds, then the highest peak in MB. All imports are of our package (3.7 GB), also Microsoft's.
+
+| Case | Ours, Linux | Ours, Windows (win11cli) | MS, Linux |
+|---|---|---|---|
+| Export | 138, 2,635 | 313–317, 2,620 | 170–187, 781 |
+| Import | 252–290, 1,318 | 328–365, 1,566 | 433–444, 872 |
+
+- The peaks are those of the two large values (`docs/open-threads.md` § Export); after them Export stays at about 140 MB and Import at 60, however long it runs.
+- Checked: after an import from each system the server finds the same row counts, checksums, trust of the constraints and indexes as in the source.
+- Ctrl+C on both systems, at 3, 8 and 40 s of Export and at 5, 60 and 200 s and in the index rebuild of Import: exit 130 after 0.02 to 2.8 s, no file left by Export, the database online and the warning that it is incomplete.
+  The server can still be rolling back for a moment after an Import that is cancelled in its first large value.
+
 ## Fuzzing
 
 A change to the container reader runs `FuzzOpen` in `./dac/dacpac`; one to

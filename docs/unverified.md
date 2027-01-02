@@ -9,7 +9,7 @@ Checks that could not be run. Those that need Azure are in § Azure.
   libraries, languages and streams, event sessions of Azure SQL Database, an index on an expression, and the options that only a
   contained database has. The queries run; no database had one.
 - Publish of rows into a table that is replicated or tracked by change data capture (`delete` in `dac/replace_rows.go`): the server truncates neither, so a `DELETE` is used.
-- The program has not been run on Windows or macOS.
+- The program has not been run on macOS. On Windows only Export and Import were (W51).
 - Signing in with Windows authentication, Kerberos or Microsoft Entra: only the refusals
   were seen, there being no domain or tenant to test with.
 - The scoped configuration `LEDGER_DIGEST_STORAGE_ENDPOINT`, which the server takes only with an Azure storage account: refused. The versions in which the

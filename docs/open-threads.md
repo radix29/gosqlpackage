@@ -54,13 +54,14 @@ planned steps are in `docs/plan.md` § Steps.
 
 ## Export
 
-- The 10 GB run of phase 4 (`docs/plan.md` § Verification) is not done, for want of disk as with that of Import. The largest so far is 570 MB (W21).
+- **Large values take more memory than with Microsoft's** (W51, two `varbinary(max)` of 262 MB): 2.1 to 2.7 GB at the peak against 0.8 GB, and 1.5 GB with `GOMEMLIMIT=700MiB`, so it is not only garbage.
+  Import has 1.3 to 1.6 GB against 0.9 GB. Without them it is about 140 and 60 MB. Suspected, not profiled: `readPLPType` and `makeRowData` of go-mssqldb, and `Reader.file` of `dac/bcp`, grow a buffer by doubling.
+  Take a heap profile first.
+- Export is slower from Windows (win11cli) than from Linux: 313 and 317 s against 138 s for 10 GB, with 29 MB/s received against 54. The antivirus was idle and the program used less processor time. Find what it waits for;
+  Microsoft's was not run there, so whether ours is still the faster one on Windows is not known.
 
 ## Import
 
-- The 10 GB run of phase 2 (`docs/plan.md` § Verification) is not done, for want of disk on the test
-  server. 800,000 rows in a 45 MB bacpac, three indexes, on 2025: 7.4 and 7.9 s with 38 MB of memory,
-  against 15.2 and 15.5 s with 300 MB of Microsoft's.
 - `PreserveIdentityLastValues` does nothing for a memory-optimized table but warn, as `DBCC CHECKIDENT` does not take one. A row that is inserted with the
   last value under `IDENTITY_INSERT` and rolled back moves the identity (seen on 2025): it needs a value for each `NOT NULL` column that the checks take.
 - Progress is only in the diagnostic log. Microsoft's prints phases and tables to stdout.

@@ -21,3 +21,4 @@ Checks that could not be run.
   others came (`configurations` in `dac/ddl/options.go`) are from Microsoft's documentation, but for what 2017 and 2025 have.
 - A script for Azure SQL Database: only the statements in place of `USE` were read through. The backup of `BackupDatabaseBeforeChanges` in a script: the path that it makes was seen on 2025, the `BACKUP` itself not run.
 - A script in SSMS in its SQLCMD mode: all runs were with the ODBC `sqlcmd` 18.
+- `Plan.Run` in Azure SQL Database: a new database with its service tier, logins in `master`, and that it refuses single-user mode and a backup, by its documentation.

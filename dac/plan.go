@@ -117,6 +117,9 @@ type Plan struct {
 	Stays    map[*model.Element]bool
 
 	source    *model.Model // as it was given
+	target    *model.Model // the same, with what was left out of it
+	leftOut   []ddl.Refused
+	deployed  []string
 	platform  model.Platform
 	variables map[string]string
 	written   map[*model.Element][][2]string // see model.Substitute
@@ -182,7 +185,7 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 	if err != nil {
 		return nil, err
 	}
-	given := source
+	given, was := source, target
 	source, written := source.Substitute(o.Variables)
 	target = withoutRefactorLog(source, target)
 	refused, whole := unknownOf(target)
@@ -229,6 +232,7 @@ func newPlan(ctx context.Context, source, target *model.Model, o PublishOptions)
 		return nil, err
 	}
 	p.source, p.platform, p.written, p.variables = given, platform, written, o.Variables
+	p.target, p.leftOut, p.deployed = was, o.LeftOut, o.Deployed
 	return p, nil
 }
 

@@ -70,5 +70,12 @@ Decisions about the design are in `docs/plan.md` § Decisions the plan makes and
 - **Routes are left alone as Microsoft's leaves them**: created if the target has none of that name, never altered or dropped, and no difference if only the target has them. Extract warns that it loses them, where Microsoft's is silent.
 - **A service keeps its conversations when its contracts change**: `ALTER SERVICE`, where Microsoft's drops and creates it. A contract with other messages is taken out of the services that have it and put back, so that
   only its own conversations end, for which there is an alert.
+- **Publish stops if the target is no longer as it was when the plan was made** (`ErrChanged`), also for a grant or a statistic. What goes with the rows, such as the last value of a sequence, does not count.
+- **A failed or cancelled Publish opens the database to all again and switches its triggers on**. The transaction that is open is rolled back, and nothing else is undone.
+- **`LongRunningCommandTimeout` is the limit of each statement that Publish runs**, and of the package's scripts, as any of them can go through rows; `CommandTimeout` is for reading the catalog and for the guards.
+- **With `CreateNewDatabase=True`, `BackupDatabaseBeforeChanges` backs up the database that goes**. The script has no backup then.
+- **A package's script that leaves a transaction open ends Publish with an error**: what it did would be rolled back without a word. So does a pre-deployment script that ends with `SET NOEXEC ON`. After either script the settings of the
+  session and its database are ours again; its temporary tables stay.
+- **What is wrong with the sqlcmd commands of a package's script is an error before anything runs**, `:r` and a variable without a value among them. `:on error ignore` has no effect: Microsoft's goes on then, but fails at the end all the same.
 - **Message types let go of a schema collection that is made anew** (`VALIDATION = NONE`), and hold it again afterwards.
 - **A queue whose activation procedure is gone is refused** by what creates it: the server takes none that is not there.

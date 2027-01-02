@@ -220,35 +220,43 @@ func (s *scripter) head() {
 
 var variableName = regexp.MustCompile(`^[^()\s"]+$`)
 
-func (s *scripter) variables() error {
-	type pair struct{ name, value string }
-	own := map[string]string{varDatabase: s.o.Database, varFilePrefix: s.o.Database, varDataPath: s.o.DataPath, varLogPath: s.o.LogPath}
-	all := []pair{{varDatabase, s.o.Database}}
+type scriptVariable struct{ name, value string }
+
+// scriptVariables is the variables that a script of the package can use, but for varMode, with their values.
+func (p *Plan) scriptVariables(o ScriptOptions) []scriptVariable {
+	own := map[string]string{varDatabase: o.Database, varFilePrefix: o.Database, varDataPath: o.DataPath, varLogPath: o.LogPath}
+	all := []scriptVariable{{varDatabase, o.Database}}
 	for _, name := range []string{varFilePrefix, varDataPath, varLogPath} {
-		value, ok := valueOf(s.p.variables, name)
+		value, ok := valueOf(p.variables, name)
 		if !ok {
 			value = own[name]
 		}
-		all = append(all, pair{name, value})
+		all = append(all, scriptVariable{name, value})
 	}
-	isOwn := func(name string) bool {
-		return slices.ContainsFunc(ownVariables, func(x string) bool { return strings.EqualFold(x, name) })
-	}
-	for _, name := range s.p.source.Variables() {
-		value, _ := valueOf(s.p.variables, name)
+	for _, name := range p.source.Variables() {
+		value, _ := valueOf(p.variables, name)
 		if !isOwn(name) {
-			all = append(all, pair{name, value})
+			all = append(all, scriptVariable{name, value})
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.p.variables)) {
-		if !isOwn(name) && !slices.ContainsFunc(all, func(p pair) bool { return strings.EqualFold(p.name, name) }) {
-			all = append(all, pair{name, s.p.variables[name]})
+	for _, name := range slices.Sorted(maps.Keys(p.variables)) {
+		if !isOwn(name) && !slices.ContainsFunc(all, func(x scriptVariable) bool { return strings.EqualFold(x.name, name) }) {
+			all = append(all, scriptVariable{name, p.variables[name]})
 		}
 	}
+	return all
+}
+
+// isOwn reports whether a variable is one that every script has.
+func isOwn(name string) bool {
+	return slices.ContainsFunc(ownVariables, func(x string) bool { return strings.EqualFold(x, name) })
+}
+
+func (s *scripter) variables() error {
 	if s.o.CommentVariables {
 		s.WriteString("/*\n")
 	}
-	for _, p := range all {
+	for _, p := range s.p.scriptVariables(s.o) {
 		if !variableName.MatchString(p.name) || strings.ContainsAny(p.value, "\r\n") || s.o.CommentVariables && strings.Contains(p.value, "*/") {
 			return fmt.Errorf("%w: the variable %q has a name or a value that a script cannot have", ErrOptions, p.name)
 		}
@@ -298,14 +306,26 @@ BEGIN
 END`)
 }
 
-func (s *scripter) create() error {
-	collation := ""
-	for _, e := range s.p.source.Elements {
+// databaseCollation is the collation of the database that m is of, or nothing.
+func databaseCollation(m *model.Model) (string, error) {
+	for _, e := range m.Elements {
 		if p := e.Property("Collation"); e.Type == "SqlDatabaseOptions" && p != nil {
-			if collation = " COLLATE " + p.Value; !collationName.MatchString(p.Value) {
-				return fmt.Errorf("%w: the collation %q", model.ErrFormat, p.Value)
+			if !collationName.MatchString(p.Value) {
+				return "", fmt.Errorf("%w: the collation %q", model.ErrFormat, p.Value)
 			}
+			return p.Value, nil
 		}
+	}
+	return "", nil
+}
+
+func (s *scripter) create() error {
+	collation, err := databaseCollation(s.p.source)
+	if err != nil {
+		return err
+	}
+	if collation != "" {
+		collation = " COLLATE " + collation
 	}
 	s.batch("USE [master];")
 	if s.o.Drop {
@@ -338,8 +358,12 @@ func (s *scripter) set(to model.ScriptSettings) {
 		return
 	}
 	s.settings = to
+	s.batch(setSettings(to))
+}
+
+func setSettings(to model.ScriptSettings) string {
 	onOff := map[bool]string{true: "ON", false: "OFF"}
-	s.WriteString("SET QUOTED_IDENTIFIER " + onOff[to.QuotedIdentifiers] + ";\nSET ANSI_NULLS " + onOff[to.AnsiNulls] + ";\nGO\n")
+	return "SET QUOTED_IDENTIFIER " + onOff[to.QuotedIdentifiers] + ";\nSET ANSI_NULLS " + onOff[to.AnsiNulls] + ";"
 }
 
 func (s *scripter) restoreSettings() { s.set(defaultSettings) }
@@ -436,17 +460,23 @@ func (s *scripter) text(sql string, written [][2]string) string {
 	return sql
 }
 
-// refactorLog notes what of the rename log is done, where Microsoft's tools look for it.
 func (s *scripter) refactorLog() {
-	keys := s.p.RefactorKeys()
-	if len(keys) == 0 {
-		return
+	for _, b := range s.p.noteRefactorings() {
+		s.batch(b)
 	}
-	s.batch("IF OBJECT_ID(N'dbo.__RefactorLog') IS NULL\nBEGIN\n\tCREATE TABLE [dbo].[__RefactorLog] (OperationKey uniqueidentifier NOT NULL PRIMARY KEY);\n" +
-		"\tEXEC sp_addextendedproperty N'microsoft_database_tools_support', N'refactoring log', N'schema', N'dbo', N'table', N'__RefactorLog';\nEND")
+}
+
+// noteRefactorings is the batches that note what of the rename log is done, where Microsoft's tools look for it.
+func (p *Plan) noteRefactorings() []string {
+	keys := p.RefactorKeys()
+	if len(keys) == 0 {
+		return nil
+	}
 	var out []string
 	for _, k := range keys {
 		out = append(out, "IF NOT EXISTS (SELECT * FROM [dbo].[__RefactorLog] WHERE OperationKey = '"+k+"')\n\tINSERT [dbo].[__RefactorLog] (OperationKey) VALUES ('"+k+"');")
 	}
-	s.batch(strings.Join(out, "\n"))
+	return []string{"IF OBJECT_ID(N'dbo.__RefactorLog') IS NULL\nBEGIN\n\tCREATE TABLE [dbo].[__RefactorLog] (OperationKey uniqueidentifier NOT NULL PRIMARY KEY);\n" +
+		"\tEXEC sp_addextendedproperty N'microsoft_database_tools_support', N'refactoring log', N'schema', N'dbo', N'table', N'__RefactorLog';\nEND",
+		strings.Join(out, "\n")}
 }

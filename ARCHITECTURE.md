@@ -152,6 +152,10 @@ source (`Model.Substitute`), which notes what it replaced, so that the script ca
 `Plan.Script` (`dac/script.go`) writes the plan for sqlcmd and `Plan.Report` (`dac/report.go`) as a DeployReport. `Statement.Alone` is what cannot be in a transaction. `internal/cli/script.go` is the two actions: it
 reads both sides, the package's scripts and `dbo.__RefactorLog`, and maps the properties, `profile.go` the publish profile.
 
+`Plan.Run` (`dac/run.go`) makes the changes itself. Before the first it reads the target again and compares it with the one of the plan, and asks the guards; up to there, and after a backup that failed, there is no result. Then all is on one
+session, which single-user mode and temporary tables of the package's scripts need: `ddl.Run` over the statements, or, in transactions, one after the other. Whatever ends it, `giveBack` rolls back, switches the triggers on and lets all users in, on
+another session if its own is gone. `batchesOf` (`dac/sqlcmd.go`) does what sqlcmd does with the package's scripts.
+
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every

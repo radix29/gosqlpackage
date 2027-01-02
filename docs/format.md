@@ -726,6 +726,9 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   columns have no other name (12352), and the rest from 2017.
 - **What sqlpackage refuses** is a source for a newer version than the target, or for SQL Server with a target in Azure, unless `AllowIncompatiblePlatform`; Azure to SQL Server is taken. And one that ignores the case of names for a target that
   does not (SQL72030), unless `VerifyCollationCompatibility=False`.
+- **What Publish does with the package's own scripts** (2025): `GO 3` runs the batch three times; `:setvar` counts; `:on error ignore` goes on after an error, and sqlpackage fails at the end; `:r` is "not supported"; `!!` goes to the
+  server, which refuses it; `GO;` is a call of a procedure `GO`. A variable without a value is an error, but not in a comment. `DatabaseName`, `DefaultFilePrefix`, `DefaultDataPath` and `__IsSqlCmdEnabled` have values. A batch goes on after
+  a `RAISERROR`, and no other batch runs after it. Messages of `PRINT` are shown. Not seen: what it leaves after a failure in single-user mode or with the triggers off.
 - Without an effect on the script: `VerifyDeployment`, `RegisterDataTierApplication`, `DatabaseEdition` and its like, `UnmodifiableObjectWarnings`, `PreserveIdentityLastValues`, `ScriptFileSize`, `IgnoreFileSize`; and rows in the package.
 - **DeployReport**: `DeploymentReport` (`…/dac/DeployReport/2012/02`) with
   `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`

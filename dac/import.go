@@ -358,18 +358,23 @@ func (im *importer) database(ctx context.Context) error {
 	} else if im.o.Edition != "" || im.o.ServiceObjective != "" || im.o.MaxSizeGB != 0 {
 		im.result.Notes = append(im.result.Notes, "The edition, service objective and maximum size are only for Azure SQL Database: they have no effect here.")
 	}
-	limited, cancel := within(ctx, im.o.LongCommandTimeout)
+	im.result.Created, err = createDatabase(ctx, im.s, req, im.o.LongCommandTimeout)
+	return err
+}
+
+// createDatabase reports whether the database is there, which it can be with an error too: the connection broke, or ctx
+// ended, just after.
+func createDatabase(ctx context.Context, s *gosmo.Server, req gosmo.CreateDatabaseRequest, limit time.Duration) (bool, error) {
+	limited, cancel := within(ctx, limit)
 	defer cancel()
-	if _, err = im.s.CreateDatabase(limited, req); err != nil {
-		// It can be there all the same: the connection broke, or ctx ended, just after.
-		look, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		_, gone := im.s.DatabaseByName(look, im.name)
-		im.result.Created = gone == nil
-		return err
+	_, err := s.CreateDatabase(limited, req)
+	if err == nil {
+		return true, nil
 	}
-	im.result.Created = true
-	return nil
+	look, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_, gone := s.DatabaseByName(look, req.Name)
+	return gone == nil, err
 }
 
 // existing refuses a database with objects, as Microsoft's Import does, which counts

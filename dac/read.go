@@ -45,6 +45,12 @@ func ReadModel(ctx context.Context, db *gosmo.Database, o ReadOptions) (*ReadRes
 	return res, nil
 }
 
+// ReadTarget reads the schema of a database that is to be changed, for [NewPlan]: all of it, whatever the options of the plan
+// leave alone, as some of that has to be put back. [Plan.Run] reads it again, to see whether it is still the same. 0 is no limit.
+func ReadTarget(ctx context.Context, db *gosmo.Database, commandTimeout time.Duration) (*ReadResult, error) {
+	return ReadModel(ctx, db, ReadOptions{AllowUnsupportedObjects: true, Permissions: true, Routes: true, CommandTimeout: commandTimeout})
+}
+
 // ReadPackageModel reads the schema in p, after its checksum.
 func ReadPackageModel(ctx context.Context, p *dacpac.Package) (*model.Model, error) {
 	err := p.VerifyModel()

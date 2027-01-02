@@ -202,8 +202,7 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 			if o.Deployed, err = dac.DeployedRefactorings(limited, db); err != nil {
 				return nil, nil, target.fail(err)
 			}
-			// All of it, whatever the options leave alone: some of that has to be put back.
-			got, err := dac.ReadModel(ctx, db, dac.ReadOptions{AllowUnsupportedObjects: true, Permissions: true, Routes: true, CommandTimeout: r.timeouts.command})
+			got, err := dac.ReadTarget(ctx, db, r.timeouts.command)
 			if err != nil {
 				return nil, nil, target.fail(err)
 			}

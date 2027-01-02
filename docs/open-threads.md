@@ -93,7 +93,8 @@ planned features are in `docs/plan.md`, its open questions there too.
 - An index or key in a read-only filegroup cannot be dropped (3740, 1924), which `Work.Around` does not know: the plan fails when it runs. `IsReadOnly` of the filegroup tells.
 - A split partition takes over the compression of the one that it is cut from. When the source has another there, without a difference in the numbers of the partitions, only the next Publish sees it.
 - With `ScriptDatabaseCollation=True` the columns that had the old collation by default keep it, and only the next Publish sees that.
-- The planner needs the permissions of the target to put them back after another owner or a replacement: W37 has to read it with `ReadOptions.Permissions`, whatever `IgnorePermissions` says.
+- `$(DatabaseName)` in an object of a package is compared as it is written, so that each Publish alters the object again: `deployment` in `internal/cli/script.go` has to add the name of the target to `PublishOptions.Variables`
+  (found in W37, by reading; `Plan.Run` and sqlcmd put in the value all the same).
 - A rule or default that is also bound to a table that only the target has, and keeps, stays among `Plan.Changes` of each Publish, without a statement.
 
 - A function or procedure that is gone, while a view that reads it stays and is read by it, cannot be created again: the server binds the view first (4413). `Work.Around` only sees

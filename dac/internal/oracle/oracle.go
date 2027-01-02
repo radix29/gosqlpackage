@@ -135,6 +135,57 @@ func (t *Tool) Publish(ctx context.Context, s Server, file, database string, pro
 	return t.run(ctx, "Publish", args...)
 }
 
+// DriftReport is what sqlpackage says has changed in a database since it was registered: "Additions Object Name Parent Type", with the
+// number for permissions and extended properties.
+func (t *Tool) DriftReport(ctx context.Context, s Server, database string) ([]string, error) {
+	dir, err := os.MkdirTemp("", "oracle")
+	if err != nil {
+		return nil, fmt.Errorf("oracle: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "drift.xml")
+	if err := t.run(ctx, "DriftReport", append(s.target(ctx, database), "/OutputPath:"+file)...); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("oracle: %w", err)
+	}
+	return DriftItems(b)
+}
+
+// DriftItems lists what is in a DriftReport, as [Tool.DriftReport] does.
+func DriftItems(report []byte) ([]string, error) {
+	type items struct {
+		All []struct {
+			XMLName xml.Name
+			Attrs   []xml.Attr `xml:",any,attr"`
+		} `xml:",any"`
+	}
+	var r struct {
+		XMLName                            xml.Name `xml:"http://schemas.microsoft.com/sqlserver/dac/DriftReport/2012/02 DriftReport"`
+		Additions, Removals, Modifications items
+	}
+	if err := xml.Unmarshal(bytes.TrimPrefix(report, []byte("\ufeff")), &r); err != nil {
+		return nil, fmt.Errorf("oracle: read drift report: %w", err)
+	}
+	var out []string
+	for _, x := range []struct {
+		name string
+		items
+	}{{"Additions", r.Additions}, {"Removals", r.Removals}, {"Modifications", r.Modifications}} {
+		for _, i := range x.All {
+			line := x.name + " " + i.XMLName.Local
+			for _, a := range i.Attrs {
+				line += " " + a.Name.Local + "=" + a.Value
+			}
+			out = append(out, line)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 // strict makes Script notice everything it can. By default it plans nothing
 // for a package that has lost a table, a procedure and every permission.
 var strict = []string{

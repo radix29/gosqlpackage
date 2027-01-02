@@ -70,6 +70,8 @@ Commands: `CLAUDE.md` § Build & verify.
   each other into `order.sql`. A statement that the server refuses at first fails the test,
   but for the `blind_` cases, whose packages have no dependencies.
 
+- A change to `dac/drift.go` or `dac/register.go` runs the `TestLiveDrift` tests of `./dac` and `TestLiveRegister` of `./internal/cli`, on every version: each tool reads what the other registered.
+
 ## Fuzzing
 
 A change to the container reader runs `FuzzOpen` in `./dac/dacpac`; one to

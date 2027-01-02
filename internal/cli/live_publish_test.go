@@ -6,13 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
-
-// with is a and more, in a slice of its own.
-func with(a []string, more ...string) []string { return slices.Concat(a, more) }
 
 // TestLivePublish makes a database of a project, changes it, and is stopped in each way that leaves it alone.
 func TestLivePublish(t *testing.T) {

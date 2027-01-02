@@ -257,7 +257,7 @@ func TestTables(t *testing.T) {
 				}
 			}
 		}
-		if h := Help(a.action); !strings.Contains(h, a.help) || (a.run == nil) != strings.Contains(h, "not available") {
+		if h := Help(a.action); !strings.Contains(h, a.help) || a.run == nil {
 			t.Errorf("help of %s:\n%s", a.name, h)
 		}
 	}

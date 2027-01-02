@@ -33,9 +33,7 @@ const (
 	all      = allDB | Inspect
 )
 
-// actions is every action with what it does, in the order of help. run is nil
-// until its step of docs/plan.md is done: the reader knows its command
-// line, and nothing else does.
+// actions is every action with what it does, in the order of help.
 var actions = []struct {
 	action Action
 	name   string
@@ -48,7 +46,7 @@ var actions = []struct {
 	{Publish, "Publish", "Bring a database to the schema of a DACPAC", publish},
 	{Script, "Script", "Write the script that Publish would run", script},
 	{DeployReport, "DeployReport", "Report what Publish would change", script},
-	{DriftReport, "DriftReport", "Report what changed in a database since it was registered", nil},
+	{DriftReport, "DriftReport", "Report what changed in a database since it was registered", driftReport},
 	{Inspect, "Inspect", "Check a DACPAC or BACPAC and show what is in it, offline", inspect},
 	{Compare, "Compare", "List what differs between two schemas, each of a package or a database", compareSchema},
 }
@@ -71,13 +69,11 @@ func (a Action) handler() handler {
 	return nil
 }
 
-// actionNames is the names of the actions, of those that run or of all.
-func actionNames(available bool) []string {
+// actionNames is the names of the actions.
+func actionNames() []string {
 	var out []string
 	for _, a := range actions {
-		if !available || a.run != nil {
-			out = append(out, a.name)
-		}
+		out = append(out, a.name)
 	}
 	return out
 }
@@ -142,7 +138,7 @@ const (
 // parameters is every parameter but /? and /version, which end the reading.
 // Those without a short name are ours.
 var parameters = []parameter{
-	{name: paramAction, short: "a", actions: all, kind: choice, values: actionNames(false), help: "What to do"},
+	{name: paramAction, short: "a", actions: all, kind: choice, values: actionNames(), help: "What to do"},
 	{name: paramSourceFile, short: "sf", actions: Extract | Import | deploys | Inspect | Compare, help: "The package to read"},
 	{name: "SourceServerName", short: "ssn", actions: inDB, help: "Server of the source database"},
 	{name: "SourceDatabaseName", short: "sdn", actions: inDB, help: "The source database"},

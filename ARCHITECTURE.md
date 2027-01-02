@@ -157,6 +157,10 @@ session, which single-user mode and temporary tables of the package's scripts ne
 another session if its own is gone. `batchesOf` (`dac/sqlcmd.go`) does what sqlcmd does with the package's scripts.
 `internal/cli/publish.go` is the action: the `deployment` of `script.go`, whose connection it goes on with, and the codes of what ends a run.
 
+`dac.Register` (`dac/register.go`) keeps the schema of a database in `msdb`, as a package in the form of Microsoft's registration (`asRegistered`), and `dac.ReadRegistration` reads what either tool put there. `dac.FindDrift` (`dac/drift.go`) compares
+that with the database and sorts what differs into what Microsoft's calls drift (`drifts`) and `Others`; `Drift.Report` writes the DriftReport. `internal/cli/drift.go` is the action, and the two steps of a Publish that registers: one before the files
+and the changes, one after them.
+
 `dac/internal/permission` has the numbers that a package gives to permissions, for `ddl` and `catalog`.
 
 `dac.Inspect(ctx, p)` does all of this to check a package: the checksum, every

@@ -6,9 +6,8 @@ in Go: one executable for Linux, macOS and Windows, with no .NET. It takes
 SqlPackage's command line and works with its DACPAC and BACPAC files. The goal is
 a drop-in replacement that does the same and is much faster.
 
-**Early development.** Today `/Action:Extract`, `/Action:Export`, `/Action:Import`, `/Action:Publish`, `/Action:Script`, `/Action:DeployReport`, `/Action:Inspect` and `/Action:Compare` run;
-DriftReport is planned (`docs/plan.md`). There are no releases
-yet.
+**Early development.** Today `/Action:Extract`, `/Action:Export`, `/Action:Import`, `/Action:Publish`, `/Action:Script`, `/Action:DeployReport`, `/Action:DriftReport`, `/Action:Inspect` and `/Action:Compare` run
+(`docs/cli.md`). There are no releases yet.
 
 ```sh
 gosqlpackage /Action:Inspect /SourceFile:app.bacpac
@@ -19,6 +18,7 @@ gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswor
 gosqlpackage /a:Compare /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD
 gosqlpackage /a:Script /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD /dsp:deploy.sql /drp:report.xml
 gosqlpackage /a:Publish /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD
+gosqlpackage /a:DriftReport /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD /op:drift.xml
 gosqlpackage /?
 ```
 

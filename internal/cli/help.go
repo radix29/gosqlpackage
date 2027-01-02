@@ -14,6 +14,7 @@ var Examples = []string{
 	"gosqlpackage /a:Import /sf:app.bacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD",
 	"gosqlpackage /a:Compare /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD",
 	"gosqlpackage /a:Publish /sf:app.dacpac /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD",
+	"gosqlpackage /a:DriftReport /tsn:server /tdn:app /tu:sa /TargetPasswordEnv:SQL_PASSWORD /op:drift.xml",
 }
 
 // Help is the text for /?, about one action or, with 0, about all.
@@ -22,19 +23,11 @@ func Help(a Action) string {
 	if a == 0 {
 		b.WriteString("Usage: gosqlpackage /Action:<action> [/<Name>:<value>...] [@<response file>]\n\n" +
 			"Works with DACPAC and BACPAC packages, with the command line of Microsoft's sqlpackage.\n\nActions:\n")
-		var rows, soon [][2]string
+		var rows [][2]string
 		for _, x := range actions {
-			if x.run != nil {
-				rows = append(rows, [2]string{x.name, x.help})
-			} else {
-				soon = append(soon, [2]string{x.name, x.help})
-			}
+			rows = append(rows, [2]string{x.name, x.help})
 		}
 		writeRows(&b, rows)
-		if len(soon) > 0 {
-			b.WriteString("\nNot available yet:\n")
-			writeRows(&b, soon)
-		}
 		b.WriteString("\nParameters start with /, - or --, in any case; /? and /version are two more.\n" +
 			"A value with spaces goes in quotes. The options of the other commands are not read.\n")
 	} else {
@@ -43,10 +36,6 @@ func Help(a Action) string {
 			if x.action == a {
 				b.WriteString(x.help + ".\n")
 			}
-		}
-		if a.handler() == nil {
-			b.WriteString("It is not available in this version of gosqlpackage yet.\n")
-			return b.String()
 		}
 		b.WriteString("\nParameters:\n")
 		var rows [][2]string

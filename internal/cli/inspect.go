@@ -22,12 +22,7 @@ type handler func(context.Context, *Request) (*output.Result, error)
 
 // Run runs the action of a command line that [Read] took.
 func Run(ctx context.Context, r *Request) (*output.Result, error) {
-	run := r.Action.handler()
-	if run == nil {
-		return nil, usage("Available: "+strings.Join(actionNames(true), ", ")+".",
-			"the %s action is not available in this version of gosqlpackage", r.Action)
-	}
-	res, err := run(ctx, r)
+	res, err := r.Action.handler()(ctx, r)
 	if res != nil {
 		res.Warnings = append(slices.Clone(r.Warnings), res.Warnings...)
 	}

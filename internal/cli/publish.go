@@ -16,8 +16,9 @@ import (
 // publish is /Action:Publish: the plan of Script, run. When it fails after the first change, the database is left as it is, and the result
 // shows what was done.
 func publish(ctx context.Context, r *Request) (*output.Result, error) {
-	if r.property("RegisterDataTierApplication") == "True" {
-		return nil, usage("Leave it out, or write /p:RegisterDataTierApplication=False.", "/p:RegisterDataTierApplication=True is not supported yet")
+	registers := r.property("RegisterDataTierApplication") == "True"
+	if !registers {
+		r.withoutEffect("without /p:RegisterDataTierApplication=True", "BlockWhenDriftDetected")
 	}
 	files, err := r.planFiles()
 	if err != nil {
@@ -36,6 +37,11 @@ func publish(ctx context.Context, r *Request) (*output.Result, error) {
 	defer d.server.Close()
 	if !d.script.Create || !d.platform.Azure {
 		r.withoutEffect("but for a new Azure SQL Database", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize")
+	}
+	if registers {
+		if err := d.beforeRegistering(ctx, r, res); err != nil {
+			return res, err
+		}
 	}
 	if err := d.write(files, res); err != nil { // first, as with Microsoft's: they are there also if it fails
 		return res, err
@@ -61,6 +67,9 @@ func publish(ctx context.Context, r *Request) (*output.Result, error) {
 	d.ran(res, got, err)
 	if len(messages.Rows) > 0 {
 		res.Sets = append(res.Sets, messages.done())
+	}
+	if err == nil && registers {
+		return res, d.register(ctx, r, res)
 	}
 	return res, publishError(err, got != nil)
 }

@@ -2,8 +2,7 @@
 
 `gosqlpackage` takes the command line of Microsoft's sqlpackage, so that one
 which works there works with `gosqlpackage` in its place. Today the actions are
-`Extract`, `Export`, `Import`, `Publish`, `Script`, `DeployReport`, and ours, `Inspect` and `Compare`; `DriftReport` is read and checked in full, then
-refused (exit 2) until its step of `docs/plan.md`.
+`Extract`, `Export`, `Import`, `Publish`, `Script`, `DeployReport`, `DriftReport`, and ours, `Inspect` and `Compare`.
 
 ## Syntax
 
@@ -226,11 +225,26 @@ profile, the rename log and what is refused are as there; the target is a databa
 - `/DeployScriptPath:` and `/DeployReportPath:` are written before the changes, and stay when these fail.
 - A SQLCMD variable without a value is an error.
 - **Rows in the package are not loaded yet**: such a package is `UNSUPPORTED` (11). `/p:AllowUnsupportedObjects=True` publishes the schema alone. Microsoft's puts them in the place of the rows of the target.
-- `/p:RegisterDataTierApplication=True` is refused, and `/p:BlockWhenDriftDetected=` has no effect yet: whether a registered database has drifted is not looked at.
+- **`/p:RegisterDataTierApplication=True`** registers the database in `msdb` after the changes, with the schema that it has then and the name and version of the package. If it is registered already and has
+  changed since (§ DriftReport), Publish is `BLOCKED` before the first change, with the set `drift`; `/p:BlockWhenDriftDetected=False` goes on. Only a Publish that registers looks, as with Microsoft's, and not with
+  `/p:CreateNewDatabase=True`. A login that may not register is refused before the first change: a new registration needs `dbcreator`, another one `sysadmin` or the owner of the database.
 - `/p:CommandTimeout=` is for reading the catalog and for the guards, `/p:LongRunningCommandTimeout=` for each statement and each batch of the package's scripts.
 
-Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`. Sets: those of Script, and if there are any `messages`
+Record: that of Script (`script` and `report` are null without a file), and `backup`, `statements`, `applied`, `complete`, and `registered` when it was to be. Sets: those of Script, and if there are any `messages`
 of the package's scripts (`phase`, `message`) and `failed` (`action`, `type`, `object`). The diagnostic log has the progress.
+
+## DriftReport
+
+`gosqlpackage /Action:DriftReport /TargetServerName:… /TargetDatabaseName:… /OutputPath:drift.xml`: what changed in a database since it was registered, by Publish of either tool, in the XML of Microsoft's.
+Nothing is changed. That there is drift is no error: exit 0, `drifted` true. A database that is not registered is `NOT_FOUND` (8). It takes no property; the login has to be `sysadmin` or the owner of the database.
+
+- **What counts** is what Microsoft's counts: tables, views, modules, what is on tables, types, sequences, synonyms, schemas, users, roles, their members, and permissions and extended properties of these. What does not, such as
+  options of the database, files, partition functions, triggers on the database and its own permissions, is in the set `others`, with a warning, and not in the report.
+- What is on a new table, or was on one that is gone, has no item of its own.
+- Objects that are not supported are in the set `unsupported`; no drift of them is seen.
+
+Record: `database`, `name` and `version` as registered, `drifted`, `additions`, `removals`, `modifications`, `report`. Sets: `drift` (`change`, which is `Addition`, `Removal` or `Modification`, `type`, `object`), and if there are any
+`others` (the same columns) and `unsupported`.
 
 ## Output
 

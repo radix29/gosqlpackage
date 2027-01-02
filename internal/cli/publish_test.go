@@ -4,12 +4,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/radix29/gosqlpackage/dac"
 	"github.com/radix29/gosqlpackage/internal/output"
 )
+
+// with is a and more, in a slice of its own.
+func with(a []string, more ...string) []string { return slices.Concat(a, more) }
 
 // asDacpac gives a package of testPackage the other extension.
 func asDacpac(t *testing.T, file string) string {
@@ -32,7 +37,6 @@ func TestPublishRefuses(t *testing.T) {
 		{"/sf:" + rows, 11, "has rows of tables"},
 		{"/sf:" + rows + " /p:AllowUnsupportedObjects=True", 3, "127.0.0.1"},
 		{"/sf:" + shopFile, 2, "have no value: Region"},
-		{"/sf:" + emptyFile + " /p:RegisterDataTierApplication=True", 2, "not supported yet"},
 		{"/sf:" + emptyFile + " /p:DatabaseMaximumSize=-1", 2, "DatabaseMaximumSize"},
 		{"/sf:x.bacpac", 2, ".dacpac"},
 		{"/sf:" + emptyFile + " /dsp:" + t.TempDir(), 2, "is a folder"},
@@ -42,6 +46,33 @@ func TestPublishRefuses(t *testing.T) {
 		if exit != c.exit || !strings.Contains(stdout+stderr, c.want) {
 			t.Errorf("%s: exit %d: %s", c.args, exit, stderr)
 		}
+	}
+}
+
+func TestRegistrationError(t *testing.T) {
+	for err, want := range map[error]output.Code{dac.ErrNotRegistered: output.CodeNotFound, dac.ErrRegistrar: output.CodePermissionDenied, errors.New("other"): output.CodeGeneralError} {
+		e, ok := errors.AsType[*output.Error](registrationError(fmt.Errorf("x: %w", err), nothingChanged))
+		if !ok || e.Code != want || !strings.HasSuffix(e.Hint, nothingChanged) {
+			t.Errorf("%v: %+v", err, e)
+		}
+	}
+}
+
+// What DriftReport refuses without asking a server, and its limits, as it takes no property.
+func TestDriftReportRefuses(t *testing.T) {
+	to := []string{"/a:DriftReport", "/tsn:127.0.0.1,9", "/tdn:shop", "/tu:u", "/tp:x"}
+	for _, c := range []struct {
+		arg  string
+		exit int
+		want string
+	}{{"/q", 2, "needs /OutputPath"}, {"/op:" + t.TempDir(), 2, "is a folder"}, {"/op:" + t.TempDir() + "/x.xml", 3, "127.0.0.1"}} {
+		if exit, stdout, stderr := runMain(with(to, c.arg)...); exit != c.exit || !strings.Contains(stdout+stderr, c.want) {
+			t.Errorf("%s: exit %d: %s", c.arg, exit, stderr)
+		}
+	}
+	r, err := Read(to, Env{})
+	if err != nil || r.timeouts.lock != 60000 || r.timeouts.command != time.Minute || r.timeouts.long != 0 {
+		t.Errorf("%+v, %v", r.timeouts, err)
 	}
 }
 

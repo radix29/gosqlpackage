@@ -295,7 +295,11 @@ func (c *connection) finishString(r *Request, param string, values map[string]st
 
 func (r *Request) readTimeouts() error {
 	seconds := func(name string) int {
-		n, _ := strconv.Atoi(r.property(name)) // checkProperties has read it
+		text := r.property(name)
+		if findProperty(r.Action, name) == nil && name != "LongRunningCommandTimeout" { // DriftReport takes no property
+			text = findProperty(Publish, name).def
+		}
+		n, _ := strconv.Atoi(text) // checkProperties has read it
 		return n
 	}
 	command := seconds("CommandTimeout")

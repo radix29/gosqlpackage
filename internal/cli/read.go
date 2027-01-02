@@ -118,7 +118,7 @@ func Read(argv []string, env Env) (*Request, error) {
 		}
 	}
 	if r.Action == 0 {
-		return r, usage(helpHint, "no /Action: given; it is one of %s", strings.Join(actionNames(false), ", "))
+		return r, usage(helpHint, "no /Action: given; it is one of %s", strings.Join(actionNames(), ", "))
 	}
 	if err := r.readProfile(env); err != nil {
 		return r, err
@@ -184,7 +184,7 @@ func (r *Request) scan(words []string) {
 }
 
 func actionOf(name string) Action {
-	return actions[slices.IndexFunc(actionNames(false), func(n string) bool { return n == name })].action
+	return actions[slices.IndexFunc(actionNames(), func(n string) bool { return n == name })].action
 }
 
 func (r *Request) parameter(words []string, i int, word string) error {

@@ -90,8 +90,8 @@ func (r *Request) planFiles() ([]planFile, error) {
 		return nil, usage("Leave out one of them.", "/OutputPath is given, and so is /DeployScriptPath or /DeployReportPath")
 	case out != "":
 		files = append(files, planFile{"OutputPath", out, r.Action == Script})
-	case r.Action == DeployReport:
-		return nil, usage(helpHint, "the DeployReport action needs /OutputPath:")
+	case r.Action == DeployReport, r.Action == DriftReport:
+		return nil, usage(helpHint, "the %s action needs /OutputPath:", r.Action)
 	case script == "" && report == "" && r.Action == Script:
 		return nil, usage(helpHint, "the Script action needs /OutputPath:, /DeployScriptPath: or /DeployReportPath:")
 	}
@@ -129,6 +129,8 @@ type deployment struct {
 	platform model.Platform
 	server   *gosmo.Server // of the target, for Publish, which closes it; nil otherwise
 	exists   bool          // the database, when it was planned
+	target   dac.ReadResult
+	metadata dacpac.Metadata // of the source
 }
 
 // What an error says that comes before all else.
@@ -148,7 +150,7 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 	if publishes {
 		nothing = nothingChanged
 	} else {
-		r.withoutEffect("in a script, as with Microsoft's", "RegisterDataTierApplication", "PreserveIdentityLastValues", "ScriptFileSize", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize")
+		r.withoutEffect("in a script, as with Microsoft's", "RegisterDataTierApplication", "BlockWhenDriftDetected", "PreserveIdentityLastValues", "ScriptFileSize", "DatabaseEdition", "DatabaseServiceObjective", "DatabaseMaximumSize")
 	}
 	source := &schemaSide{name: "Source"}
 	target := &schemaSide{name: "Target"}
@@ -272,7 +274,7 @@ func (r *Request) deployment(ctx context.Context) (*deployment, *output.Result, 
 	slog.Info("planned", "statements", len(d.plan.Statements), "elapsed", time.Since(start))
 	r.planned(res, d, target)
 	if publishes {
-		d.server = target.s
+		d.server, d.target = target.s, target.ReadResult
 	}
 	return d, res, nil
 }
@@ -311,6 +313,7 @@ func (r *Request) readSource(ctx context.Context, source *schemaSide, d *deploym
 		if r.Value("ModelFilePath") != "" {
 			return nil, usage("", "/ModelFilePath is only for /SourceFile")
 		}
+		d.metadata = dacpac.Metadata{Name: source.conn.options.Database}
 		return source.read(ctx, r, o.Compare)
 	}
 	p, err := openPackage(paramSourceFile, r.Value(paramSourceFile))
@@ -318,6 +321,7 @@ func (r *Request) readSource(ctx context.Context, source *schemaSide, d *deploym
 		return nil, err
 	}
 	defer p.Close()
+	d.metadata = p.Metadata
 	if name := r.Value("ModelFilePath"); name != "" {
 		source.Model, err = readModelFile(name)
 	} else if source.Model, err = dac.ReadPackageModel(ctx, p); err != nil {

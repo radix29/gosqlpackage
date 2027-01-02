@@ -736,10 +736,7 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   `Alerts` (`DataMotion`, `CreateClusteredIndex`, `DropClusteredIndex`, `DataIssue`; that a column is to take no `NULL` is only in the script) and `Operations`
   (`Drop`, `Create`, `Alter`, `Rename`, `MoveSchema`, `TableRebuild`, `Refresh`, `UnbindTable`, `RebindTable`, `UnbindSchemabinding`, `RebindSchemabinding`) of `Item Value Type`. An `Issue` of an item has the `Id` of a `DataIssue`. A new
   constraint without a name is `Check Constraint: unnamed constraint on [s].[t]`, or `Default Constraint:`, `Foreign Key:`; a permission is only `Permission`. Options of the database are not in it.
-- **DriftReport**: `DriftReport` (`…/dac/DriftReport/2012/02`) with
-  `Additions`, `Removals`, `Modifications` of `Object Name Parent Type`. It
-  needs a registered database: `RegisterDataTierApplication` stores the package
-  as a zip in `msdb.dbo.sysdac_instances_internal.type_stream`.
+- **DriftReport** and what it needs: § Registration and drift.
 - Defaults that destroy: constraints, indexes, DML triggers, statistics and
   extended properties missing from the package **are dropped** by default.
   `CreateNewDatabase=True` emits `DROP DATABASE`.
@@ -753,6 +750,24 @@ From scripts and reports generated against drifted databases. [O] unless noted.
   `SqlCmdVariable Include` + `Value`; a `DefaultValue` alone is no value. Unknown elements are accepted, a wrong value is an error, and without the
   namespace of MSBuild the whole file is passed over. `TargetConnectionString` counts when the command line names no server, even beside `/tf:`. `<ExcludeTables>True` is there for
   `/p:ExcludeObjectType=Tables`; `ExcludeObjectTypes` in a profile does nothing.
+
+### Registration and drift
+
+Seen with 170.4.83.3 on 2025, and in `TestLiveDrift` on every version. [O]
+
+- `RegisterDataTierApplication=True` stores a DACPAC in `msdb.dbo.sysdac_instances_internal.type_stream`, by `sp_sysdac_add_instance`, and the next time by `sp_sysdac_update_instance`: the same `instance_id` and `date_created`.
+  `type_name`, `type_version` and `description` are of `DacMetadata.xml`; `instance_name` is the database. Each run is in `sysdac_history_internal` too, and one that was stopped stays `pending` there. The view `sysdac_instances` shows the stream
+  only to `sysadmin` and the owner of the database. Dropping the database leaves the row.
+- **The package is not the one that was published**, but made of the database afterwards, and not as Extract makes it: the permissions, routes and files are in it; `Login` of a user, and a `DefaultSchema` that is not there, are an empty `Entry`;
+  `EXECUTE AS SELF` is the `User`; `IsInline` and `IsInlineable` of a function are what the server would do; `SqlTriggerType` of `AFTER` is 2. With names in place of these, DriftReport sees drift where there is none.
+- **`BlockWhenDriftDetected` (True by default) only counts beside `RegisterDataTierApplication=True`**: "Database has drifted from its registered data-tier application", before the first change. A Publish without it goes on over any drift, and
+  leaves the older registration. Script looks at neither. An extended property is enough to block.
+- **The report**: `DriftReport` (`…/dac/DriftReport/2012/02`) with `Additions`, `Removals` and `Modifications` of `Object Name Parent Type`, `Permission SecurableName SecurableParent SecurableType Count` and `ExtendedProperty HostName HostParent HostType Count`.
+  `Name` is the last part, `Parent` the schema, the table or the role; `Name` is empty for a member and for a constraint that the server named. A column that changed is an item beside its table.
+- **No drift**: options, files, filegroups, partition schemes and functions, DDL triggers, permissions and extended properties of the database, XML schema collections, XML and selective XML indexes, edge constraints, rules, defaults, full-text catalogs, search property lists,
+  security policies, message types, contracts and services; fill factor and padding, white space, and that a constraint is not trusted. The order of columns is drift. Of a new or dropped queue it has the columns, and of a columnstore
+  index and a changed key `SqlIndexedColumnSpecification` without a name, which blocks as well.
+- **`FOR SYSTEM_TIME ALL` is missing in the text of a view**, in the registration and in Extract's package: `SELECT id FROM dbo.t`.
 
 ### What the server does beside a drop
 

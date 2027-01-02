@@ -170,14 +170,3 @@ func TestInspectFindings(t *testing.T) {
 		}
 	}
 }
-
-func TestRunNotAvailable(t *testing.T) {
-	r, err := Read([]string{"/a:DriftReport", "/tsn:s"}, Env{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Run(context.Background(), r)
-	if e, ok := err.(*output.Error); !ok || e.Code != output.CodeUsageError || !strings.Contains(e.Hint, "Inspect") {
-		t.Errorf("%v", err)
-	}
-}
